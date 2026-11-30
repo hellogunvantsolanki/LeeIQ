@@ -1,5 +1,5 @@
 /**
- * LintIQ — settings.js
+ * LeeIQ — settings.js
  * Shared controller for settings-profile.html, settings-editor.html, and settings-dashboard.html.
  * Depends on: shared.js (API, supabaseClient, currentUser, initAuth, getDisplayUsername, getInitials, escapeHtml)
  */
@@ -41,7 +41,7 @@ function getDefaultProfile() {
     github,
     email,
     location: "",
-    bio: "LintIQ Bug Hunter",
+    bio: "LeeIQ Bug Hunter",
     website: github ? `https://github.com/${github}` : "",
     language: "python",
   };
@@ -84,7 +84,7 @@ function updateProfileCardUI(profile, cloudStats = null) {
 
   if (el("card-avatar-initials")) el("card-avatar-initials").textContent = initials;
   if (el("card-display-name")) el("card-display-name").textContent = cleanName;
-  if (el("card-display-bio")) el("card-display-bio").textContent = (profile.bio || "LintIQ Bug Hunter").trim();
+  if (el("card-display-bio")) el("card-display-bio").textContent = (profile.bio || "LeeIQ Bug Hunter").trim();
   if (el("card-primary-stack")) el("card-primary-stack").textContent = RUNTIME_LABELS[profile.language] || "Python 3.11";
   if (el("card-location")) el("card-location").textContent = profile.location || "Not set";
 
@@ -99,7 +99,7 @@ function updateProfileCardUI(profile, cloudStats = null) {
 
   if (el("settings-footer-account")) {
     el("settings-footer-account").textContent = currentUser?.id
-      ? `Account: ${currentUser.id.slice(0, 8)}… · LintIQ`
+      ? `Account: ${currentUser.id.slice(0, 8)}… · LeeIQ`
       : "Session: Local Guest · Sign in to sync cloud progress";
   }
 
@@ -148,7 +148,7 @@ function saveSettingsProfile(event) {
     github: el("input-github")?.value.trim() || "",
     email: el("input-email")?.value.trim() || "",
     location: el("input-location")?.value.trim() || "",
-    bio: el("input-bio")?.value.trim() || "LintIQ Bug Hunter",
+    bio: el("input-bio")?.value.trim() || "LeeIQ Bug Hunter",
     website: el("input-website")?.value.trim() || "",
     language: el("input-lang")?.value || "python",
   };
@@ -229,7 +229,7 @@ function initEditorSettingsPage() {
   const footerMeta = document.getElementById("settings-footer-account");
   if (footerMeta) {
     footerMeta.textContent = currentUser?.id
-      ? `Account: ${currentUser.id.slice(0, 8)}… · LintIQ`
+      ? `Account: ${currentUser.id.slice(0, 8)}… · LeeIQ`
       : "Session: Local Guest · Preferences saved locally";
   }
 }
@@ -328,7 +328,7 @@ async function initDashboardSettingsPage() {
   authContentEl?.classList.remove("hidden");
   authContentEl?.classList.add("flex");
   if (sessionBadge) sessionBadge.textContent = "Live telemetry";
-  if (footerMeta) footerMeta.textContent = `Account: ${currentUser.id.slice(0, 8)}… · LintIQ`;
+  if (footerMeta) footerMeta.textContent = `Account: ${currentUser.id.slice(0, 8)}… · LeeIQ`;
 
   const displayName = getDisplayUsername(currentUser);
   const acctNameEl = document.getElementById("dashboard-account-name");
@@ -413,7 +413,7 @@ function exportSettingsBackup() {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = "lintiq-profile-backup.json";
+  a.download = "leeiq-profile-backup.json";
   a.click();
   URL.revokeObjectURL(url);
 }

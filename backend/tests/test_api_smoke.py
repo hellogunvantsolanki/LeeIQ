@@ -234,7 +234,7 @@ def test_validate_minimal_patch_allows_bug_fix_and_rejects_rewrite():
     assert bad_res["valid"] is False
     assert bad_res["reason"] == "rewrite_detected"
     assert "Rewrite detected (" in bad_res["message"]
-    assert "LintIQ requires patching the existing buggy code rather than rewriting from scratch." in bad_res["message"]
+    assert "LeeIQ requires patching the existing buggy code rather than rewriting from scratch." in bad_res["message"]
 
     # Deleting all starter code must be rejected immediately
     empty_res = runner.validate_minimal_patch(starter, "")
