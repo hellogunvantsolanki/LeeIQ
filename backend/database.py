@@ -2,6 +2,7 @@ import os
 import re
 import json
 import time
+import uuid
 import base64
 import atexit
 import random
@@ -20,21 +21,47 @@ logger = logging.getLogger(__name__)
 
 DB_PATH = Path("problems.db")
 INTERVIEW_DB_PATH = Path("interview_problems.db")
+REAL_WORLD_DB_PATH = Path("real_world_problems.db")
+VALID_MODES = ("practice", "interview", "real_world")
 LANGUAGE_VARIANTS_DB_PATH = Path("language_variants.db")
+RUNTIME_DB_PATH = Path("runtime_state.db")
 AI_PROBLEM_ID_THRESHOLD = 100000
 _LANG_VARIANTS_INIT_LOCK = threading.Lock()
 _LANG_VARIANTS_WAL_INITIALIZED_PATHS: Set[str] = set()
+_RUNTIME_INIT_LOCK = threading.Lock()
+_RUNTIME_WAL_INITIALIZED_PATHS: Set[str] = set()
 _SUPABASE_TRANSLATIONS_DISABLED = False
+_SUPABASE_SUBMISSIONS_DISABLED = False
+_SUPABASE_SESSIONS_DISABLED = False
+
+INTERVIEW_TIME_LIMITS: Dict[str, int] = {
+    "Very Easy": 420,
+    "Easy": 600,
+    "Medium": 900,
+    "Hard": 1200,
+}
+INTERVIEW_DEFAULT_TIME_LIMIT_SEC = 900
+INTERVIEW_GRACE_SECONDS = 10
 
 
 def normalize_mode(mode: Optional[str]) -> str:
-    """Canonicalizes catalog mode to 'interview' or 'practice' (default)."""
-    return "interview" if str(mode or "").strip().lower() == "interview" else "practice"
+    """Canonicalizes catalog mode to 'practice', 'interview', or 'real_world'."""
+    norm = str(mode or "").strip().lower()
+    if norm == "interview":
+        return "interview"
+    if norm in ("real_world", "real-world", "real world", "realworld"):
+        return "real_world"
+    return "practice"
 
 
 def get_problem_db_path(mode: Optional[str] = None) -> Path:
     """Returns the SQLite catalog Path corresponding to the active mode."""
-    return INTERVIEW_DB_PATH if normalize_mode(mode) == "interview" else DB_PATH
+    norm = normalize_mode(mode)
+    if norm == "interview":
+        return INTERVIEW_DB_PATH
+    if norm == "real_world":
+        return REAL_WORLD_DB_PATH
+    return DB_PATH
 
 # Strict allow-lists (eliminates PostgREST filter / wildcard injection — Bug #4)
 ALLOWED_CATEGORIES: Dict[str, str] = {
@@ -51,7 +78,33 @@ ALLOWED_CATEGORIES: Dict[str, str] = {
     "simple strings": "Simple Strings",
     "simple lists": "Simple Lists",
     "basic functions": "Basic Functions",
+    "fintech": "Fintech",
+    "fintech & payments": "Fintech",
+    "e-commerce": "E-Commerce",
+    "e-commerce & retail": "E-Commerce",
+    "saas security": "SaaS Security",
+    "saas & api security (owasp)": "SaaS Security",
+    "logistics": "Logistics",
+    "logistics & booking": "Logistics",
+    "healthcare": "Healthcare",
+    "healthcare & compliance": "Healthcare",
 }
+
+ALLOWED_SECTORS: Dict[str, str] = {
+    "fintech": "Fintech",
+    "fintech & payments": "Fintech",
+    "e-commerce": "E-Commerce",
+    "e-commerce & retail": "E-Commerce",
+    "ecommerce": "E-Commerce",
+    "saas security": "SaaS Security",
+    "saas & api security (owasp)": "SaaS Security",
+    "logistics": "Logistics",
+    "logistics & booking": "Logistics",
+    "healthcare": "Healthcare",
+    "healthcare & compliance": "Healthcare",
+}
+
+_SAFE_FILTER_TEXT_RE = re.compile(r"^[A-Za-z0-9 &/_()-]{1,64}$")
 
 ALLOWED_DIFFICULTIES: Dict[str, str] = {
     "very easy": "Very Easy",
@@ -160,6 +213,33 @@ def validate_difficulty_filter(difficulty: Optional[str]) -> Optional[str]:
     return canonical
 
 
+def validate_sector_filter(sector: Optional[str]) -> Optional[str]:
+    """Returns canonical Real-World sector name, None for 'All', or raises ValueError on invalid input."""
+    if not sector:
+        return None
+    cleaned = sector.strip()
+    norm = cleaned.lower()
+    if norm in ("", "all", "all sectors"):
+        return None
+    canonical = ALLOWED_SECTORS.get(norm)
+    if canonical is None:
+        raise ValueError("Invalid sector filter.")
+    return canonical
+
+
+def validate_bug_category_filter(bug_category: Optional[str]) -> Optional[str]:
+    """Returns safe Real-World bug_category string, None for 'All', or raises ValueError on invalid characters."""
+    if not bug_category:
+        return None
+    cleaned = bug_category.strip()
+    norm = cleaned.lower()
+    if norm in ("", "all", "all bug types"):
+        return None
+    if not _SAFE_FILTER_TEXT_RE.match(cleaned):
+        raise ValueError("Invalid bug_category filter.")
+    return cleaned
+
+
 def _sanitize_username(raw_name: Optional[str]) -> str:
     cleaned = re.sub(r"[\x00-\x1f\x7f]", "", str(raw_name or "")).strip()
     return (cleaned[:40] or "Engineer")
@@ -252,7 +332,104 @@ def verify_supabase_token(access_token: Optional[str]) -> Optional[Dict[str, Any
 
 
 def get_connection() -> sqlite3.Connection:
-    return sqlite3.connect(DB_PATH, timeout=10.0)
+    return get_runtime_connection()
+
+
+def get_runtime_connection() -> sqlite3.Connection:
+    """Opens runtime_state.db with WAL mode and initialized user/session/submission tables."""
+    db_path = Path(RUNTIME_DB_PATH)
+    resolved_key = str(db_path.resolve())
+    if resolved_key not in _RUNTIME_WAL_INITIALIZED_PATHS:
+        ensure_runtime_db()
+    conn = sqlite3.connect(db_path, timeout=10.0)
+    conn.execute("PRAGMA busy_timeout=10000;")
+    return conn
+
+
+def ensure_runtime_db() -> None:
+    """Initializes runtime_state.db tables safely without modifying read-only catalog DBs."""
+    db_path = Path(RUNTIME_DB_PATH)
+    resolved_key = str(db_path.resolve())
+    with _RUNTIME_INIT_LOCK:
+        if resolved_key in _RUNTIME_WAL_INITIALIZED_PATHS:
+            return
+        conn = sqlite3.connect(db_path, timeout=10.0)
+        try:
+            conn.execute("PRAGMA busy_timeout=10000;")
+            conn.execute("PRAGMA journal_mode=WAL;")
+            conn.execute("PRAGMA synchronous=NORMAL;")
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS user_profiles (
+                    id TEXT PRIMARY KEY,
+                    username TEXT NOT NULL DEFAULT 'Engineer',
+                    streak INTEGER DEFAULT 0,
+                    max_streak INTEGER DEFAULT 0,
+                    last_streak_date TEXT,
+                    score INTEGER DEFAULT 0,
+                    solves INTEGER DEFAULT 0,
+                    tier TEXT DEFAULT 'free',
+                    last_active TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS user_solves (
+                    user_id TEXT NOT NULL,
+                    mode TEXT NOT NULL DEFAULT 'practice',
+                    problem_id INTEGER NOT NULL,
+                    best_points INTEGER DEFAULT 0,
+                    best_grade TEXT DEFAULT 'Refactor',
+                    solved_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (user_id, mode, problem_id)
+                )
+            """)
+            # Migrate legacy user_solves without mode column if present
+            solve_cols = {r[1] for r in conn.execute("PRAGMA table_info(user_solves)").fetchall()}
+            if "mode" not in solve_cols:
+                conn.execute("ALTER TABLE user_solves ADD COLUMN mode TEXT NOT NULL DEFAULT 'practice'")
+            conn.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_runtime_user_solves_mode ON user_solves (user_id, mode, problem_id)"
+            )
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS user_submissions (
+                    id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL,
+                    mode TEXT NOT NULL DEFAULT 'practice',
+                    problem_id INTEGER NOT NULL,
+                    problem_title TEXT NOT NULL DEFAULT '',
+                    difficulty TEXT NOT NULL DEFAULT 'Medium',
+                    language TEXT NOT NULL DEFAULT 'python',
+                    status TEXT NOT NULL,
+                    elapsed_seconds INTEGER NOT NULL DEFAULT 0,
+                    xp_awarded INTEGER NOT NULL DEFAULT 0,
+                    patch_grade TEXT,
+                    session_id TEXT,
+                    created_at TEXT NOT NULL
+                )
+            """)
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_runtime_submissions_user_ts ON user_submissions (user_id, created_at DESC)"
+            )
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS interview_sessions (
+                    id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL,
+                    mode TEXT NOT NULL DEFAULT 'interview',
+                    problem_id INTEGER NOT NULL,
+                    started_at TEXT NOT NULL,
+                    expires_at TEXT NOT NULL,
+                    submitted_at TEXT,
+                    elapsed_seconds INTEGER,
+                    status TEXT NOT NULL DEFAULT 'active'
+                )
+            """)
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_runtime_sessions_lookup ON interview_sessions (user_id, mode, problem_id, status)"
+            )
+            conn.execute("DELETE FROM user_profiles WHERE id LIKE 'mock_%' OR id LIKE 'test_%'")
+            conn.commit()
+            _RUNTIME_WAL_INITIALIZED_PATHS.add(resolved_key)
+        finally:
+            conn.close()
 
 
 def get_catalog_connection(mode: Optional[str] = None) -> sqlite3.Connection:
@@ -288,101 +465,8 @@ def _supabase_headers(
 
 
 def init_db() -> None:
-    conn = get_connection()
-    try:
-        cursor = conn.cursor()
-
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS problems (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                title TEXT NOT NULL,
-                description TEXT NOT NULL,
-                difficulty TEXT NOT NULL,
-                category TEXT DEFAULT 'Algorithms',
-                tags TEXT DEFAULT '[]',
-                language TEXT DEFAULT 'python',
-                buggy_code TEXT NOT NULL,
-                test_cases TEXT NOT NULL,
-                hint TEXT NOT NULL
-            )
-        """)
-
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS user_profiles (
-                id TEXT PRIMARY KEY,
-                username TEXT NOT NULL,
-                streak INTEGER DEFAULT 0,
-                score INTEGER DEFAULT 0,
-                solves INTEGER DEFAULT 0,
-                tier TEXT DEFAULT 'free',
-                last_active TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        """)
-
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS user_solves (
-                user_id TEXT NOT NULL,
-                problem_id INTEGER NOT NULL,
-                best_points INTEGER DEFAULT 0,
-                best_grade TEXT DEFAULT 'Refactor',
-                solved_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                PRIMARY KEY (user_id, problem_id)
-            )
-        """)
-
-        cursor.execute("PRAGMA table_info(problems)")
-        existing_cols = {row[1] for row in cursor.fetchall()}
-
-        if "hint" not in existing_cols:
-            cursor.execute("ALTER TABLE problems ADD COLUMN hint TEXT DEFAULT 'Inspect edge cases and loop bounds.'")
-        if "category" not in existing_cols:
-            cursor.execute("ALTER TABLE problems ADD COLUMN category TEXT DEFAULT 'Algorithms'")
-        if "tags" not in existing_cols:
-            cursor.execute("ALTER TABLE problems ADD COLUMN tags TEXT DEFAULT '[]'")
-        if "language" not in existing_cols:
-            cursor.execute("ALTER TABLE problems ADD COLUMN language TEXT DEFAULT 'python'")
-
-        cursor.execute("DELETE FROM user_profiles WHERE id LIKE 'mock_%' OR id LIKE 'test_%'")
-
-        for prob in CURATED_PROBLEMS:
-            cursor.execute("SELECT id FROM problems WHERE title = ?", (prob["title"],))
-            existing = cursor.fetchone()
-            if existing:
-                cursor.execute("""
-                    UPDATE problems
-                    SET description = ?, difficulty = ?, category = ?, tags = ?, language = ?,
-                        buggy_code = ?, test_cases = ?, hint = ?
-                    WHERE id = ?
-                """, (
-                    prob["description"],
-                    prob["difficulty"],
-                    prob["category"],
-                    json.dumps(prob["tags"]),
-                    prob["language"],
-                    prob["buggy_code"],
-                    json.dumps(prob["test_cases"]),
-                    prob["hint"],
-                    existing[0],
-                ))
-            else:
-                cursor.execute("""
-                    INSERT INTO problems (title, description, difficulty, category, tags, language, buggy_code, test_cases, hint)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """, (
-                    prob["title"],
-                    prob["description"],
-                    prob["difficulty"],
-                    prob["category"],
-                    json.dumps(prob["tags"]),
-                    prob["language"],
-                    prob["buggy_code"],
-                    json.dumps(prob["test_cases"]),
-                    prob["hint"],
-                ))
-
-        conn.commit()
-    finally:
-        conn.close()
+    """Initializes runtime SQLite state strictly outside read-only catalog databases."""
+    ensure_runtime_db()
 
 
 # ---------------------------------------------------------------------------
@@ -688,8 +772,13 @@ def fetch_random_problem(
                 params.append(int(exclude_id))
 
             where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+            table_cols = {c[1] for c in cursor.execute("PRAGMA table_info(problems)").fetchall()}
+            extra_cols = []
+            extra_cols.append("sector" if "sector" in table_cols else "NULL AS sector")
+            extra_cols.append("bug_category" if "bug_category" in table_cols else "NULL AS bug_category")
+            extra_cols.append("followup_question" if "followup_question" in table_cols else "NULL AS followup_question")
             sql = f"""
-                SELECT id, title, description, difficulty, category, tags, language, buggy_code, test_cases, hint
+                SELECT id, title, description, difficulty, category, tags, language, buggy_code, test_cases, hint, {', '.join(extra_cols)}
                 FROM problems
                 {where_clause}
                 ORDER BY RANDOM()
@@ -710,7 +799,7 @@ def fetch_random_problem(
     tags = json.loads(row[5]) if isinstance(row[5], str) else (row[5] or [])
     test_cases = json.loads(row[8]) if isinstance(row[8], str) else (row[8] or [])
 
-    return {
+    result_obj = {
         "id": row[0],
         "title": row[1],
         "description": row[2],
@@ -722,6 +811,13 @@ def fetch_random_problem(
         "test_cases": test_cases,
         "hint": row[9],
     }
+    if row[10]:
+        result_obj["sector"] = row[10]
+    if row[11]:
+        result_obj["bug_category"] = row[11]
+    if row[12]:
+        result_obj["followup_question"] = row[12]
+    return result_obj
 
 
 def fetch_problem_eval_data(
@@ -764,6 +860,30 @@ def fetch_problem_hint(problem_id: int, mode: Optional[str] = None) -> Optional[
     finally:
         conn.close()
     return row[0] if (row and row[0]) else None
+
+
+def fetch_real_world_post_solve_details(problem_id: int) -> Optional[Dict[str, Optional[str]]]:
+    """Fetches post-solve incident metadata (root_cause & followup_question) strictly after passing."""
+    conn = None
+    try:
+        conn = get_catalog_connection("real_world")
+        conn.row_factory = sqlite3.Row
+        row = conn.execute("SELECT * FROM problems WHERE id = ?", (int(problem_id),)).fetchone()
+        if not row:
+            return None
+        keys = set(row.keys())
+        return {
+            "sector": str(row["sector"] or row["category"] or "") if "sector" in keys else str(row["category"] or ""),
+            "bug_category": str(row["bug_category"] or "") if "bug_category" in keys else "",
+            "root_cause": str(row["root_cause"] or "") if "root_cause" in keys else "",
+            "followup_question": str(row["followup_question"] or "") if "followup_question" in keys else "",
+        }
+    except Exception as exc:
+        logger.debug("Post-solve details lookup skipped for real_world #%s: %s", problem_id, exc)
+        return None
+    finally:
+        if conn:
+            conn.close()
 
 
 # ---------------------------------------------------------------------------
@@ -878,7 +998,7 @@ def fetch_user_solve_history(
     access_token: Optional[str] = None,
     limit: int = 1000,
 ) -> List[Dict[str, Any]]:
-    """Fetches real solve timestamps & grades from Supabase user_solves (with SQLite fallback)."""
+    """Fetches real solve timestamps, modes & grades from Supabase user_solves (with runtime SQLite fallback)."""
     if not is_valid_user_id(user_id):
         return []
 
@@ -889,7 +1009,7 @@ def fetch_user_solve_history(
             "/rest/v1/user_solves",
             params={
                 "user_id": f"eq.{user_id}",
-                "select": "problem_id,best_points,best_grade,solved_at",
+                "select": "problem_id,mode,best_points,best_grade,solved_at",
                 "order": "solved_at.desc",
                 "limit": str(min(2000, max(1, int(limit)))),
             },
@@ -898,6 +1018,21 @@ def fetch_user_solve_history(
                 use_service_role=use_srv or not bool(access_token),
             ),
         )
+        if resp.status_code == 400:
+            # Fallback if Supabase table hasn't added `mode` column yet
+            resp = _SUPABASE_HTTP.get(
+                "/rest/v1/user_solves",
+                params={
+                    "user_id": f"eq.{user_id}",
+                    "select": "problem_id,best_points,best_grade,solved_at",
+                    "order": "solved_at.desc",
+                    "limit": str(min(2000, max(1, int(limit)))),
+                },
+                headers=_supabase_headers(
+                    access_token=None if use_srv else access_token,
+                    use_service_role=use_srv or not bool(access_token),
+                ),
+            )
         if resp.status_code == 200:
             data = resp.json()
             if isinstance(data, list):
@@ -906,6 +1041,7 @@ def fetch_user_solve_history(
                         continue
                     rows_out.append({
                         "problem_id": int(r["problem_id"]),
+                        "mode": normalize_mode(r.get("mode")),
                         "best_points": int(r.get("best_points") or 0),
                         "best_grade": str(r.get("best_grade") or "Refactor"),
                         "solved_at": _normalize_iso_utc(r.get("solved_at")),
@@ -916,11 +1052,11 @@ def fetch_user_solve_history(
 
     conn = None
     try:
-        conn = get_connection()
+        conn = get_runtime_connection()
         cursor = conn.cursor()
         cursor.execute(
             """
-            SELECT problem_id, best_points, best_grade, solved_at
+            SELECT problem_id, COALESCE(mode, 'practice'), best_points, best_grade, solved_at
             FROM user_solves
             WHERE user_id = ?
             ORDER BY solved_at DESC
@@ -928,9 +1064,10 @@ def fetch_user_solve_history(
             """,
             (user_id, min(2000, max(1, int(limit)))),
         )
-        for pid, pts, grade, ts in cursor.fetchall():
+        for pid, row_mode, pts, grade, ts in cursor.fetchall():
             rows_out.append({
                 "problem_id": int(pid),
+                "mode": normalize_mode(row_mode),
                 "best_points": int(pts or 0),
                 "best_grade": str(grade or "Refactor"),
                 "solved_at": _normalize_iso_utc(ts),
@@ -1149,26 +1286,32 @@ def compute_rank_tier(score: int, raw_tier: Optional[str] = None) -> str:
 def _enrich_recent_solves_metadata(solve_rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     if not solve_rows:
         return []
-    pids = sorted({int(r["problem_id"]) for r in solve_rows if r.get("problem_id") is not None})
-    meta_map: Dict[int, Dict[str, str]] = {}
+    pids_by_mode: Dict[str, List[int]] = {m: [] for m in VALID_MODES}
+    for r in solve_rows:
+        if r.get("problem_id") is not None:
+            pids_by_mode[normalize_mode(r.get("mode"))].append(int(r["problem_id"]))
 
-    if pids:
+    meta_map: Dict[Tuple[str, int], Dict[str, str]] = {}
+    for catalog_mode in VALID_MODES:
+        unique_pids = sorted(set(pids_by_mode[catalog_mode]))
+        if not unique_pids:
+            continue
         conn = None
         try:
-            conn = get_connection()
-            placeholders = ",".join("?" for _ in pids)
+            conn = get_catalog_connection(catalog_mode)
+            placeholders = ",".join("?" for _ in unique_pids)
             rows = conn.execute(
                 f"SELECT id, title, difficulty, category FROM problems WHERE id IN ({placeholders})",
-                pids,
+                unique_pids,
             ).fetchall()
             for r_id, title, diff, cat in rows:
-                meta_map[int(r_id)] = {
+                meta_map[(catalog_mode, int(r_id))] = {
                     "title": str(title or f"Challenge #{r_id}"),
                     "difficulty": normalize_difficulty_label(diff, default="Medium"),
                     "category": str(cat or "General"),
                 }
         except Exception as exc:
-            logger.warning("SQLite metadata enrichment failed: %s", exc)
+            logger.debug("SQLite metadata enrichment skipped for %s: %s", catalog_mode, exc)
         finally:
             if conn:
                 conn.close()
@@ -1176,7 +1319,8 @@ def _enrich_recent_solves_metadata(solve_rows: List[Dict[str, Any]]) -> List[Dic
     enriched: List[Dict[str, Any]] = []
     for r in solve_rows:
         pid = int(r["problem_id"])
-        meta = meta_map.get(pid)
+        row_mode = normalize_mode(r.get("mode"))
+        meta = meta_map.get((row_mode, pid))
         if not meta and pid >= AI_PROBLEM_ID_THRESHOLD:
             ai_prob = _fetch_supabase_ai_problem_by_id(pid)
             if ai_prob:
@@ -1187,6 +1331,7 @@ def _enrich_recent_solves_metadata(solve_rows: List[Dict[str, Any]]) -> List[Dic
                 }
         enriched.append({
             "problem_id": pid,
+            "mode": row_mode,
             "title": meta["title"] if meta else f"Challenge #{pid}",
             "difficulty": meta["difficulty"] if meta else "",
             "category": meta["category"] if meta else "",
@@ -1476,7 +1621,7 @@ def fetch_public_profile_dossier(identifier: str) -> Optional[Dict[str, Any]]:
 
     conn = None
     try:
-        conn = get_connection()
+        conn = get_catalog_connection("practice")
         rows = conn.execute(
             "SELECT id, title, difficulty, category, tags FROM problems ORDER BY id ASC"
         ).fetchall()
@@ -1633,6 +1778,9 @@ def fetch_public_profile_dossier(identifier: str) -> Optional[Dict[str, Any]]:
 
 
 def _upsert_supabase_profile(profile: Dict[str, Any], access_token: Optional[str] = None) -> bool:
+    """Server-only Supabase profile write using SUPABASE_SERVICE_ROLE_KEY (never client JWTs)."""
+    if not has_supabase_service_key():
+        return False
     try:
         payload = {
             "id": profile["id"],
@@ -1643,15 +1791,13 @@ def _upsert_supabase_profile(profile: Dict[str, Any], access_token: Optional[str
             "tier": profile.get("tier", "free"),
             "last_active": datetime.now(timezone.utc).isoformat(),
         }
-        use_srv = has_supabase_service_key()
         resp = _SUPABASE_HTTP.post(
             "/rest/v1/user_profiles",
             params={"on_conflict": "id"},
             json=payload,
             headers=_supabase_headers(
-                access_token=None if use_srv else access_token,
                 prefer="resolution=merge-duplicates,return=minimal",
-                use_service_role=use_srv or not bool(access_token),
+                use_service_role=True,
             ),
         )
         return resp.status_code in (200, 201, 204)
@@ -1663,14 +1809,16 @@ def _upsert_supabase_profile(profile: Dict[str, Any], access_token: Optional[str
 def _upsert_sqlite_profile(profile: Dict[str, Any]) -> None:
     conn = None
     try:
-        conn = get_connection()
+        conn = get_runtime_connection()
         cursor = conn.cursor()
         cursor.execute("""
-            INSERT INTO user_profiles (id, username, streak, score, solves, tier, last_active)
-            VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+            INSERT INTO user_profiles (id, username, streak, max_streak, last_streak_date, score, solves, tier, last_active)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
             ON CONFLICT(id) DO UPDATE SET
                 username = excluded.username,
                 streak = excluded.streak,
+                max_streak = MAX(COALESCE(user_profiles.max_streak, 0), COALESCE(excluded.max_streak, 0)),
+                last_streak_date = COALESCE(excluded.last_streak_date, user_profiles.last_streak_date),
                 score = excluded.score,
                 solves = excluded.solves,
                 tier = excluded.tier,
@@ -1679,6 +1827,8 @@ def _upsert_sqlite_profile(profile: Dict[str, Any]) -> None:
             profile["id"],
             _sanitize_username(profile["username"]),
             int(profile["streak"]),
+            int(profile.get("max_streak") or profile["streak"] or 0),
+            profile.get("last_streak_date"),
             int(profile["score"]),
             int(profile["solves"]),
             profile.get("tier", "free"),
@@ -1695,42 +1845,63 @@ def _get_previous_solve(
     user_id: str,
     problem_id: int,
     access_token: Optional[str] = None,
+    mode: str = "practice",
 ) -> Optional[Tuple[int, str]]:
-    """Checks permanent Supabase Postgres user_solves first, falling back to local SQLite."""
+    """Checks permanent solve existence for (user_id, mode, problem_id) in Supabase or runtime SQLite."""
     if not is_valid_user_id(user_id):
         return None
+    norm_mode = normalize_mode(mode)
 
-    try:
-        resp = _SUPABASE_HTTP.get(
-            "/rest/v1/user_solves",
-            params={
-                "user_id": f"eq.{user_id}",
-                "problem_id": f"eq.{int(problem_id)}",
-                "select": "best_points,best_grade",
-                "limit": "1",
-            },
-            headers=_supabase_headers(
-                access_token=access_token,
-                use_service_role=not bool(access_token),
-            ),
-        )
-        if resp.status_code == 200:
-            rows = resp.json()
-            if isinstance(rows, list) and rows:
-                r = rows[0]
-                return int(r.get("best_points") or 0), str(r.get("best_grade") or "Refactor")
-            if isinstance(rows, list):
-                return None
-    except Exception as exc:
-        logger.warning("Supabase _get_previous_solve failed: %s", exc)
+    if SUPABASE_URL and SUPABASE_KEY:
+        try:
+            use_srv = has_supabase_service_key()
+            resp = _SUPABASE_HTTP.get(
+                "/rest/v1/user_solves",
+                params={
+                    "user_id": f"eq.{user_id}",
+                    "mode": f"eq.{norm_mode}",
+                    "problem_id": f"eq.{int(problem_id)}",
+                    "select": "best_points,best_grade",
+                    "limit": "1",
+                },
+                headers=_supabase_headers(
+                    access_token=None if use_srv else access_token,
+                    use_service_role=use_srv or not bool(access_token),
+                ),
+            )
+            if resp.status_code == 400 and norm_mode == "practice":
+                # Legacy Supabase schema fallback when user_solves lacks mode column
+                resp = _SUPABASE_HTTP.get(
+                    "/rest/v1/user_solves",
+                    params={
+                        "user_id": f"eq.{user_id}",
+                        "problem_id": f"eq.{int(problem_id)}",
+                        "select": "best_points,best_grade",
+                        "limit": "1",
+                    },
+                    headers=_supabase_headers(
+                        access_token=None if use_srv else access_token,
+                        use_service_role=use_srv or not bool(access_token),
+                    ),
+                )
+            if resp.status_code == 200:
+                rows = resp.json()
+                if isinstance(rows, list) and rows:
+                    r = rows[0]
+                    return int(r.get("best_points") or 0), str(r.get("best_grade") or "Refactor")
+                if isinstance(rows, list) and use_srv:
+                    # Also check local runtime SQLite mirror below before declaring unsolved
+                    pass
+        except Exception as exc:
+            logger.warning("Supabase _get_previous_solve failed: %s", exc)
 
     conn = None
     try:
-        conn = get_connection()
+        conn = get_runtime_connection()
         cursor = conn.cursor()
         cursor.execute(
-            "SELECT best_points, best_grade FROM user_solves WHERE user_id = ? AND problem_id = ?",
-            (user_id, int(problem_id)),
+            "SELECT best_points, best_grade FROM user_solves WHERE user_id = ? AND COALESCE(mode, 'practice') = ? AND problem_id = ?",
+            (user_id, norm_mode, int(problem_id)),
         )
         row = cursor.fetchone()
         if row:
@@ -1749,43 +1920,63 @@ def _save_problem_solve(
     best_points: int,
     best_grade: str,
     access_token: Optional[str] = None,
+    mode: str = "practice",
 ) -> None:
-    """Persists solve record to Supabase Postgres (survives Render deploys) + local SQLite cache."""
+    """Persists solve record server-side via SUPABASE_SERVICE_ROLE_KEY + runtime_state.db."""
     if not is_valid_user_id(user_id):
         return
+    norm_mode = normalize_mode(mode)
 
-    try:
-        _SUPABASE_HTTP.post(
-            "/rest/v1/user_solves",
-            params={"on_conflict": "user_id,problem_id"},
-            json={
-                "user_id": user_id,
-                "problem_id": int(problem_id),
-                "best_points": int(best_points),
-                "best_grade": best_grade,
-                "solved_at": datetime.now(timezone.utc).isoformat(),
-            },
-            headers=_supabase_headers(
-                access_token=access_token,
-                prefer="resolution=merge-duplicates,return=minimal",
-                use_service_role=not bool(access_token),
-            ),
-        )
-    except Exception as exc:
-        logger.warning("Supabase _save_problem_solve failed: %s", exc)
+    if has_supabase_service_key():
+        try:
+            resp = _SUPABASE_HTTP.post(
+                "/rest/v1/user_solves",
+                params={"on_conflict": "user_id,mode,problem_id"},
+                json={
+                    "user_id": user_id,
+                    "mode": norm_mode,
+                    "problem_id": int(problem_id),
+                    "best_points": int(best_points),
+                    "best_grade": best_grade,
+                    "solved_at": datetime.now(timezone.utc).isoformat(),
+                },
+                headers=_supabase_headers(
+                    prefer="resolution=merge-duplicates,return=minimal",
+                    use_service_role=True,
+                ),
+            )
+            if resp.status_code == 400 and norm_mode == "practice":
+                # Fallback if Supabase table still uses (user_id, problem_id) constraint
+                _SUPABASE_HTTP.post(
+                    "/rest/v1/user_solves",
+                    params={"on_conflict": "user_id,problem_id"},
+                    json={
+                        "user_id": user_id,
+                        "problem_id": int(problem_id),
+                        "best_points": int(best_points),
+                        "best_grade": best_grade,
+                        "solved_at": datetime.now(timezone.utc).isoformat(),
+                    },
+                    headers=_supabase_headers(
+                        prefer="resolution=merge-duplicates,return=minimal",
+                        use_service_role=True,
+                    ),
+                )
+        except Exception as exc:
+            logger.warning("Supabase _save_problem_solve failed: %s", exc)
 
     conn = None
     try:
-        conn = get_connection()
+        conn = get_runtime_connection()
         cursor = conn.cursor()
         cursor.execute("""
-            INSERT INTO user_solves (user_id, problem_id, best_points, best_grade, solved_at)
-            VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
-            ON CONFLICT(user_id, problem_id) DO UPDATE SET
-                best_points = excluded.best_points,
+            INSERT INTO user_solves (user_id, mode, problem_id, best_points, best_grade, solved_at)
+            VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+            ON CONFLICT(user_id, mode, problem_id) DO UPDATE SET
+                best_points = MAX(user_solves.best_points, excluded.best_points),
                 best_grade = excluded.best_grade,
                 solved_at = CURRENT_TIMESTAMP
-        """, (user_id, int(problem_id), int(best_points), best_grade))
+        """, (user_id, norm_mode, int(problem_id), int(best_points), best_grade))
         conn.commit()
     except Exception as exc:
         logger.warning("SQLite _save_problem_solve failed: %s", exc)
@@ -1803,9 +1994,12 @@ def record_user_solve(
     problem_id: Optional[int] = None,
     patch_grade: Optional[str] = None,
     daily_multiplier: int = 1,
+    mode: str = "practice",
 ) -> Optional[Dict[str, Any]]:
+    """Awards XP idempotently for (user_id, mode, problem_id); re-solves award 0 duplicate XP."""
     if not is_valid_user_id(user_id):
         return None
+    norm_mode = normalize_mode(mode)
 
     clean_name = _sanitize_username(username)
     existing = fetch_user_profile(user_id, access_token=access_token)
@@ -1816,7 +2010,6 @@ def record_user_solve(
     curr_tier = existing["tier"] if existing else "free"
     curr_max_streak = int(existing.get("max_streak") or 0) if existing else 0
 
-    # Derive authoritative IST last_streak_date & active streak from solve history unless explicitly provided
     if existing and "last_streak_date" in existing:
         prev_last_date = existing.get("last_streak_date")
         prev_effective_streak = get_effective_streak(curr_streak, prev_last_date)
@@ -1834,33 +2027,22 @@ def record_user_solve(
     )
 
     grade_label = patch_grade or "Refactor"
-    prev_solve = (
-        _get_previous_solve(user_id, problem_id, access_token=access_token)
-        if problem_id is not None
-        else None
-    )
+    prev_solve = None
+    if problem_id is not None:
+        try:
+            prev_solve = _get_previous_solve(user_id, problem_id, access_token=access_token, mode=norm_mode)
+        except TypeError:
+            prev_solve = _get_previous_solve(user_id, problem_id, access_token=access_token)
 
     already_solved = prev_solve is not None
     upgraded_grade = False
-
     safe_daily_mult = 2 if int(daily_multiplier or 1) == 2 else 1
 
     if prev_solve is not None:
-        prev_best_points, _ = prev_solve
-        candidate_points = calculate_solve_points(
-            next_streak=max(1, new_streak),
-            time_seconds=time_seconds,
-            multiplier=multiplier,
-        ) * safe_daily_mult
-        if candidate_points > prev_best_points:
-            points_earned = candidate_points - prev_best_points
-            upgraded_grade = True
-            _save_problem_solve(user_id, problem_id, candidate_points, grade_label, access_token=access_token)
-        else:
-            points_earned = 0
-
+        # Strict XP idempotency: re-solving the same (user_id, mode, problem_id) awards 0 XP
+        points_earned = 0
         new_solves = curr_solves
-        new_score = curr_score + points_earned
+        new_score = curr_score
     else:
         new_solves = curr_solves + 1
         points_earned = calculate_solve_points(
@@ -1870,7 +2052,23 @@ def record_user_solve(
         ) * safe_daily_mult
         new_score = curr_score + points_earned
         if problem_id is not None:
-            _save_problem_solve(user_id, problem_id, points_earned, grade_label, access_token=access_token)
+            try:
+                _save_problem_solve(
+                    user_id,
+                    problem_id,
+                    points_earned,
+                    grade_label,
+                    access_token=access_token,
+                    mode=norm_mode,
+                )
+            except TypeError:
+                _save_problem_solve(
+                    user_id,
+                    problem_id,
+                    points_earned,
+                    grade_label,
+                    access_token=access_token,
+                )
 
     updated_profile = {
         "id": user_id,
@@ -1889,7 +2087,7 @@ def record_user_solve(
 
     if points_earned > 0 or not already_solved or new_streak != curr_streak:
         _upsert_sqlite_profile(updated_profile)
-        cloud_ok = _upsert_supabase_profile(updated_profile, access_token=access_token)
+        cloud_ok = _upsert_supabase_profile(updated_profile)
         updated_profile["cloud_synced"] = cloud_ok
     else:
         updated_profile["cloud_synced"] = True
@@ -1922,64 +2120,807 @@ def reset_user_streak(
 
 
 def fetch_top_leaderboard(limit: int = 10) -> List[Dict[str, Any]]:
-    safe_limit = min(50, max(1, int(limit)))
+    page = fetch_leaderboard_page(limit=limit, offset=0)
+    return page.get("leaderboard", [])
+
+
+def _is_missing_supabase_table(status_code: int, body_text: str, table_name: str) -> bool:
+    if status_code == 404:
+        return True
+    lowered = (body_text or "").lower()
+    return "pgrst205" in lowered or (
+        table_name in lowered and ("does not exist" in lowered or "could not find the table" in lowered)
+    )
+
+
+def _fetch_catalog_problem_meta(problem_id: int, mode: str = "practice") -> Dict[str, str]:
+    pid = int(problem_id)
+    norm_mode = normalize_mode(mode)
+    if pid >= AI_PROBLEM_ID_THRESHOLD:
+        prob = _fetch_supabase_ai_problem_by_id(pid)
+        if prob:
+            return {
+                "title": str(prob.get("title") or f"Challenge #{pid}"),
+                "difficulty": normalize_difficulty_label(prob.get("difficulty"), default="Medium"),
+                "category": str(prob.get("category") or "Algorithms"),
+            }
+    conn = None
     try:
-        resp = _SUPABASE_HTTP.get(
-            "/rest/v1/user_profiles",
-            params={
-                "select": "id,username,score,streak,solves,tier",
-                "id": "not.like.mock_*",
-                "order": "score.desc",
-                "limit": str(safe_limit + 5),
-            },
-            headers=_supabase_headers(),
-        )
-        if resp.status_code == 200:
-            cloud_rows = resp.json()
-            if isinstance(cloud_rows, list) and cloud_rows:
-                return [
-                    {
-                        "id": r["id"],
-                        "username": r.get("username", "Engineer"),
-                        "score": int(r.get("score") or 0),
-                        "streak": int(r.get("streak") or 0),
-                        "solves": int(r.get("solves") or 0),
-                        "tier": r.get("tier") or "free",
-                    }
-                    for r in cloud_rows
-                    if r.get("id") and not str(r.get("id")).startswith(("mock_", "test_"))
-                ][:safe_limit]
+        conn = get_catalog_connection(norm_mode)
+        row = conn.execute(
+            "SELECT title, difficulty, category FROM problems WHERE id = ?",
+            (pid,),
+        ).fetchone()
+        if row:
+            return {
+                "title": str(row[0] or f"Challenge #{pid}"),
+                "difficulty": normalize_difficulty_label(row[1], default="Medium"),
+                "category": str(row[2] or "General"),
+            }
     except Exception as exc:
-        logger.warning("Supabase leaderboard fetch failed, falling back to SQLite: %s", exc)
+        logger.debug("Catalog meta lookup failed for %s (%s): %s", pid, norm_mode, exc)
+    finally:
+        if conn:
+            conn.close()
+    return {"title": f"Challenge #{pid}", "difficulty": "Medium", "category": "General"}
+
+
+def record_submission_log(
+    user_id: str,
+    mode: str,
+    problem_id: int,
+    language: str,
+    status: str,
+    elapsed_seconds: int = 0,
+    xp_awarded: int = 0,
+    patch_grade: Optional[str] = None,
+    session_id: Optional[str] = None,
+    problem_title: Optional[str] = None,
+    difficulty: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Logs every authenticated solve/fail/rejected/timed_out attempt strictly server-side."""
+    global _SUPABASE_SUBMISSIONS_DISABLED
+    norm_mode = normalize_mode(mode)
+    sub_id = str(uuid.uuid4())
+    now_iso = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    meta = (
+        {"title": problem_title, "difficulty": normalize_difficulty_label(difficulty)}
+        if problem_title and difficulty
+        else _fetch_catalog_problem_meta(int(problem_id), norm_mode)
+    )
+    entry = {
+        "id": sub_id,
+        "user_id": user_id,
+        "mode": norm_mode,
+        "problem_id": int(problem_id),
+        "problem_title": str(meta["title"]),
+        "difficulty": normalize_difficulty_label(meta["difficulty"], default="Medium"),
+        "language": str(language or "python").strip().lower(),
+        "status": str(status or "failed"),
+        "elapsed_seconds": max(0, int(elapsed_seconds or 0)),
+        "xp_awarded": max(0, int(xp_awarded or 0)),
+        "patch_grade": patch_grade,
+        "session_id": session_id,
+        "created_at": now_iso,
+    }
+
+    if is_valid_user_id(user_id):
+        conn = None
+        try:
+            conn = get_runtime_connection()
+            conn.execute(
+                """
+                INSERT INTO user_submissions (
+                    id, user_id, mode, problem_id, problem_title, difficulty, language,
+                    status, elapsed_seconds, xp_awarded, patch_grade, session_id, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    entry["id"],
+                    entry["user_id"],
+                    entry["mode"],
+                    entry["problem_id"],
+                    entry["problem_title"],
+                    entry["difficulty"],
+                    entry["language"],
+                    entry["status"],
+                    entry["elapsed_seconds"],
+                    entry["xp_awarded"],
+                    entry["patch_grade"],
+                    entry["session_id"],
+                    entry["created_at"],
+                ),
+            )
+            conn.commit()
+        except Exception as exc:
+            logger.warning("SQLite record_submission_log failed: %s", exc)
+        finally:
+            if conn:
+                conn.close()
+
+        if (
+            not _SUPABASE_SUBMISSIONS_DISABLED
+            and SUPABASE_URL
+            and SUPABASE_KEY
+            and has_supabase_service_key()
+        ):
+            try:
+                resp = _SUPABASE_HTTP.post(
+                    "/rest/v1/user_submissions",
+                    headers=_supabase_headers(prefer="return=minimal", use_service_role=True),
+                    json=entry,
+                )
+                if resp.status_code not in (200, 201, 204) and _is_missing_supabase_table(
+                    resp.status_code, resp.text, "user_submissions"
+                ):
+                    _SUPABASE_SUBMISSIONS_DISABLED = True
+            except Exception as exc:
+                logger.debug("Supabase record_submission_log skipped: %s", exc)
+    return entry
+
+
+def fetch_user_submissions(user_id: str, limit: int = 30) -> List[Dict[str, Any]]:
+    global _SUPABASE_SUBMISSIONS_DISABLED
+    if not is_valid_user_id(user_id):
+        return []
+    safe_limit = min(200, max(1, int(limit)))
+
+    if (
+        not _SUPABASE_SUBMISSIONS_DISABLED
+        and SUPABASE_URL
+        and SUPABASE_KEY
+        and has_supabase_service_key()
+    ):
+        try:
+            resp = _SUPABASE_HTTP.get(
+                "/rest/v1/user_submissions",
+                params={
+                    "user_id": f"eq.{user_id}",
+                    "select": "id,mode,problem_id,problem_title,difficulty,language,status,elapsed_seconds,xp_awarded,patch_grade,created_at",
+                    "order": "created_at.desc",
+                    "limit": str(safe_limit),
+                },
+                headers=_supabase_headers(use_service_role=True),
+            )
+            if resp.status_code == 200:
+                rows = resp.json()
+                if isinstance(rows, list) and rows:
+                    return [
+                        {
+                            "id": r.get("id"),
+                            "mode": normalize_mode(r.get("mode")),
+                            "problem_id": int(r.get("problem_id") or 0),
+                            "problem_title": str(r.get("problem_title") or f"Challenge #{r.get('problem_id')}"),
+                            "difficulty": normalize_difficulty_label(r.get("difficulty")),
+                            "language": str(r.get("language") or "python"),
+                            "status": str(r.get("status") or "failed"),
+                            "elapsed_seconds": int(r.get("elapsed_seconds") or 0),
+                            "xp_awarded": int(r.get("xp_awarded") or 0),
+                            "patch_grade": r.get("patch_grade"),
+                            "created_at": _normalize_iso_utc(r.get("created_at")),
+                        }
+                        for r in rows
+                    ]
+            elif _is_missing_supabase_table(resp.status_code, resp.text, "user_submissions"):
+                _SUPABASE_SUBMISSIONS_DISABLED = True
+        except Exception as exc:
+            logger.debug("Supabase fetch_user_submissions skipped: %s", exc)
 
     conn = None
     try:
-        conn = get_connection()
-        cursor = conn.cursor()
-        cursor.execute("""
-            SELECT id, username, score, streak, solves, tier
-            FROM user_profiles
-            WHERE id NOT LIKE 'mock_%' AND id NOT LIKE 'test_%'
-            ORDER BY score DESC
+        conn = get_runtime_connection()
+        rows = conn.execute(
+            """
+            SELECT id, mode, problem_id, problem_title, difficulty, language, status,
+                   elapsed_seconds, xp_awarded, patch_grade, created_at
+            FROM user_submissions
+            WHERE user_id = ?
+            ORDER BY created_at DESC
             LIMIT ?
-        """, (safe_limit,))
+            """,
+            (user_id, safe_limit),
+        ).fetchall()
         return [
             {
                 "id": r[0],
-                "username": r[1],
-                "score": int(r[2] or 0),
-                "streak": int(r[3] or 0),
-                "solves": int(r[4] or 0),
-                "tier": r[5] or "free",
+                "mode": normalize_mode(r[1]),
+                "problem_id": int(r[2] or 0),
+                "problem_title": str(r[3] or f"Challenge #{r[2]}"),
+                "difficulty": normalize_difficulty_label(r[4]),
+                "language": str(r[5] or "python"),
+                "status": str(r[6] or "failed"),
+                "elapsed_seconds": int(r[7] or 0),
+                "xp_awarded": int(r[8] or 0),
+                "patch_grade": r[9],
+                "created_at": _normalize_iso_utc(r[10]),
             }
-            for r in cursor.fetchall()
+            for r in rows
         ]
     except Exception as exc:
-        logger.warning("SQLite leaderboard fetch failed: %s", exc)
+        logger.warning("SQLite fetch_user_submissions failed: %s", exc)
         return []
     finally:
         if conn:
             conn.close()
+
+
+def _aggregate_mode_solves_by_user(user_ids: List[str]) -> Dict[str, Dict[str, int]]:
+    out: Dict[str, Dict[str, int]] = {
+        uid: {m: 0 for m in VALID_MODES} for uid in user_ids
+    }
+    if not user_ids:
+        return out
+    conn = None
+    try:
+        conn = get_runtime_connection()
+        placeholders = ",".join("?" for _ in user_ids)
+        rows = conn.execute(
+            f"""
+            SELECT user_id, COALESCE(mode, 'practice'), COUNT(*)
+            FROM user_solves
+            WHERE user_id IN ({placeholders})
+            GROUP BY user_id, COALESCE(mode, 'practice')
+            """,
+            user_ids,
+        ).fetchall()
+        for uid, row_mode, cnt in rows:
+            if uid in out:
+                norm_m = normalize_mode(row_mode)
+                out[uid][norm_m] = out[uid].get(norm_m, 0) + int(cnt or 0)
+    except Exception as exc:
+        logger.debug("Mode solve aggregation skipped: %s", exc)
+    finally:
+        if conn:
+            conn.close()
+    return out
+
+
+def fetch_leaderboard_page(limit: int = 50, offset: int = 0) -> Dict[str, Any]:
+    """Returns real ranked users from Supabase / runtime SQLite with zero private PII or dummy rows."""
+    safe_limit = min(100, max(1, int(limit)))
+    safe_offset = max(0, int(offset))
+    clean_rows: List[Dict[str, Any]] = []
+    used_cloud = False
+
+    if SUPABASE_URL and SUPABASE_KEY:
+        try:
+            use_srv = has_supabase_service_key()
+            resp = _SUPABASE_HTTP.get(
+                "/rest/v1/user_profiles",
+                params={
+                    "select": "id,username,score,streak,solves,tier",
+                    "id": "not.like.mock_*",
+                    "order": "score.desc,solves.desc",
+                    "limit": "1000",
+                },
+                headers=_supabase_headers(use_service_role=use_srv),
+            )
+            if resp.status_code == 200:
+                raw_rows = resp.json()
+                if isinstance(raw_rows, list) and raw_rows:
+                    used_cloud = True
+                    clean_rows = [
+                        {
+                            "id": str(r["id"]),
+                            "username": str(r.get("username") or "Engineer"),
+                            "score": int(r.get("score") or 0),
+                            "streak": int(r.get("streak") or 0),
+                            "solves": int(r.get("solves") or 0),
+                            "tier": compute_rank_tier(int(r.get("score") or 0), r.get("tier")),
+                        }
+                        for r in raw_rows
+                        if r.get("id") and not str(r.get("id")).startswith(("mock_", "test_"))
+                    ]
+        except Exception as exc:
+            logger.warning("Supabase fetch_leaderboard_page failed, falling back to SQLite: %s", exc)
+
+    if not clean_rows and not used_cloud:
+        conn = None
+        try:
+            conn = get_runtime_connection()
+            rows = conn.execute(
+                """
+                SELECT id, username, score, streak, solves, tier
+                FROM user_profiles
+                WHERE id NOT LIKE 'mock_%' AND id NOT LIKE 'test_%'
+                ORDER BY score DESC, solves DESC
+                LIMIT 1000
+                """
+            ).fetchall()
+            clean_rows = [
+                {
+                    "id": str(r[0]),
+                    "username": str(r[1] or "Engineer"),
+                    "score": int(r[2] or 0),
+                    "streak": int(r[3] or 0),
+                    "solves": int(r[4] or 0),
+                    "tier": compute_rank_tier(int(r[2] or 0), r[5]),
+                }
+                for r in rows
+            ]
+        except Exception as exc:
+            logger.warning("SQLite fetch_leaderboard_page failed: %s", exc)
+        finally:
+            if conn:
+                conn.close()
+
+    clean_rows.sort(key=lambda item: (-item["score"], -item["solves"], item["username"].lower()))
+    total_count = len(clean_rows)
+    page_slice = clean_rows[safe_offset : safe_offset + safe_limit]
+    mode_counts = _aggregate_mode_solves_by_user([r["id"] for r in page_slice])
+
+    entries: List[Dict[str, Any]] = []
+    for idx, row in enumerate(page_slice, start=safe_offset + 1):
+        uid = row["id"]
+        mc = mode_counts.get(uid, {m: 0 for m in VALID_MODES})
+        total_solved = max(
+            row["solves"],
+            mc["practice"] + mc["interview"] + mc["real_world"],
+        )
+        entries.append({
+            "rank": idx,
+            "id": uid,
+            "user_id": uid,
+            "username": row["username"],
+            "display_name": row["username"],
+            "score": row["score"],
+            "total_xp": row["score"],
+            "solves": total_solved,
+            "total_solved": total_solved,
+            "practice_solved": mc["practice"],
+            "interview_solved": mc["interview"],
+            "real_world_solved": mc["real_world"],
+            "streak": row["streak"],
+            "current_streak": row["streak"],
+            "tier": row["tier"],
+        })
+
+    return {
+        "total": total_count,
+        "limit": safe_limit,
+        "offset": safe_offset,
+        "leaderboard": entries,
+    }
+
+
+def _build_difficulty_breakdown_and_totals(
+    solve_rows: List[Dict[str, Any]],
+) -> Tuple[Dict[str, int], Dict[str, Dict[str, int]]]:
+    mode_counts = {m: 0 for m in VALID_MODES}
+    diff_solved = {"Very Easy": 0, "Easy": 0, "Medium": 0, "Hard": 0}
+    diff_totals = {"Very Easy": 0, "Easy": 0, "Medium": 0, "Hard": 0}
+
+    diff_maps: Dict[str, Dict[int, str]] = {m: {} for m in VALID_MODES}
+
+    for mode_name, count_for_totals in (
+        ("practice", True),
+        ("interview", False),
+        ("real_world", False),
+    ):
+        conn = None
+        try:
+            conn = get_catalog_connection(mode_name)
+            seen_titles: Set[str] = set()
+            target_map = diff_maps[mode_name]
+            for pid, title, raw_diff in conn.execute(
+                "SELECT id, title, difficulty FROM problems ORDER BY id ASC"
+            ).fetchall():
+                norm_d = normalize_difficulty_label(raw_diff, default="Medium")
+                target_map[int(pid)] = norm_d
+                if count_for_totals:
+                    t_key = str(title or pid).strip()
+                    if t_key not in seen_titles:
+                        seen_titles.add(t_key)
+                        diff_totals[norm_d] = diff_totals.get(norm_d, 0) + 1
+        except Exception as exc:
+            logger.debug("Catalog diff summary skipped for %s: %s", mode_name, exc)
+        finally:
+            if conn:
+                conn.close()
+
+    seen_pairs: Set[Tuple[str, int]] = set()
+    for row in solve_rows:
+        pid = int(row.get("problem_id") or 0)
+        if pid <= 0:
+            continue
+        m = normalize_mode(row.get("mode"))
+        if (m, pid) in seen_pairs:
+            continue
+        seen_pairs.add((m, pid))
+        mode_counts[m] += 1
+        diff_label = diff_maps.get(m, {}).get(pid, "Medium")
+        if diff_label in diff_solved:
+            diff_solved[diff_label] += 1
+
+    breakdown = {
+        tier: {"solved": diff_solved[tier], "total": diff_totals[tier]}
+        for tier in ("Very Easy", "Easy", "Medium", "Hard")
+    }
+    return mode_counts, breakdown
+
+
+def fetch_profile_me_bundle(
+    user_id: str,
+    username: Optional[str] = None,
+    access_token: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Builds the authoritative authenticated /api/profile/me payload."""
+    profile = fetch_user_profile(user_id=user_id, access_token=access_token)
+    if not profile:
+        profile = ensure_user_profile(user_id=user_id, username=username)
+
+    solve_rows = fetch_user_solve_history(user_id=user_id, access_token=access_token, limit=2000)
+    submissions = fetch_user_submissions(user_id=user_id, limit=50)
+    activity = compute_activity_summary(solve_rows)
+    ist_streak = compute_ist_streak_summary(solve_rows)
+
+    if profile.get("last_streak_date") is not None:
+        effective_streak = get_effective_streak(
+            int(profile.get("streak") or 0),
+            profile.get("last_streak_date"),
+        )
+    elif solve_rows:
+        effective_streak = int(ist_streak["current_streak"] or 0)
+    else:
+        effective_streak = 0
+
+    max_streak = max(
+        int(activity.get("max_streak") or 0),
+        int(ist_streak.get("max_streak") or 0),
+        int(profile.get("max_streak") or 0),
+        effective_streak,
+    )
+    score_val = int(profile.get("score") or 0)
+    mode_counts, diff_breakdown = _build_difficulty_breakdown_and_totals(solve_rows)
+    total_solved = max(
+        int(profile.get("solves") or 0),
+        mode_counts["practice"] + mode_counts["interview"] + mode_counts["real_world"],
+    )
+
+    total_subs = len(submissions)
+    passed_subs = sum(1 for s in submissions if s.get("status") == "passed")
+    pass_rate = round((passed_subs / total_subs) * 100.0, 1) if total_subs > 0 else (100.0 if total_solved > 0 else 0.0)
+
+    rank_pos: Optional[int] = None
+    if score_val > 0 or total_solved > 0:
+        rank_pos, total_ranked = _compute_user_global_rank(user_id, score_val)
+    else:
+        _, total_ranked = _compute_user_global_rank(user_id, 0)
+
+    display_name = str(profile.get("username") or _sanitize_username(username))
+    tier_label = compute_rank_tier(score_val, profile.get("tier"))
+
+    return {
+        "identity": {
+            "id": user_id,
+            "username": display_name,
+            "display_name": display_name,
+            "initials": _make_initials(display_name),
+            "tier": tier_label,
+            "rank": rank_pos,
+            "total_ranked": total_ranked,
+        },
+        "id": user_id,
+        "username": display_name,
+        "display_name": display_name,
+        "tier": tier_label,
+        "rank": rank_pos,
+        "score": score_val,
+        "total_xp": score_val,
+        "solves": total_solved,
+        "total_solved": total_solved,
+        "practice_solved": mode_counts["practice"],
+        "interview_solved": mode_counts["interview"],
+        "real_world_solved": mode_counts["real_world"],
+        "streak": effective_streak,
+        "current_streak": effective_streak,
+        "max_streak": max_streak,
+        "pass_rate": pass_rate,
+        "total_submissions": total_subs,
+        "passed_submissions": passed_subs,
+        "total_active_days": int(activity.get("total_active_days") or 0),
+        "solve_dates": activity.get("solve_dates") or [],
+        "daily_activity": activity.get("daily_activity") or [],
+        "difficulty_breakdown": diff_breakdown,
+        "recent_submissions": submissions[:20],
+        "recent_solves": solve_rows[:20],
+    }
+
+
+def _parse_utc_dt(raw_ts: Any) -> Optional[datetime]:
+    if not raw_ts:
+        return None
+    s = str(raw_ts).strip()
+    if not s:
+        return None
+    try:
+        cleaned = s.replace(" ", "T")
+        if cleaned.endswith("Z"):
+            return datetime.fromisoformat(cleaned[:-1] + "+00:00").astimezone(timezone.utc)
+        dt = datetime.fromisoformat(cleaned)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except Exception:
+        return None
+
+
+def get_interview_time_limit_seconds(problem_id: int, mode: str = "interview") -> int:
+    meta = _fetch_catalog_problem_meta(int(problem_id), normalize_mode(mode))
+    return INTERVIEW_TIME_LIMITS.get(meta["difficulty"], INTERVIEW_DEFAULT_TIME_LIMIT_SEC)
+
+
+def _fetch_supabase_active_session(
+    user_id: str, mode: str, problem_id: int, session_id: Optional[str] = None
+) -> Optional[Dict[str, Any]]:
+    global _SUPABASE_SESSIONS_DISABLED
+    if (
+        _SUPABASE_SESSIONS_DISABLED
+        or not (SUPABASE_URL and SUPABASE_KEY and has_supabase_service_key())
+    ):
+        return None
+    params: Dict[str, str] = {
+        "user_id": f"eq.{user_id}",
+        "mode": f"eq.{mode}",
+        "problem_id": f"eq.{int(problem_id)}",
+        "select": "id,user_id,mode,problem_id,started_at,expires_at,submitted_at,elapsed_seconds,status",
+        "order": "started_at.desc",
+        "limit": "1",
+    }
+    if session_id:
+        params["id"] = f"eq.{session_id}"
+    else:
+        params["status"] = "eq.active"
+    try:
+        resp = _SUPABASE_HTTP.get(
+            "/rest/v1/interview_sessions",
+            params=params,
+            headers=_supabase_headers(use_service_role=True),
+        )
+        if resp.status_code == 200:
+            rows = resp.json()
+            if isinstance(rows, list) and rows:
+                return rows[0]
+            return None
+        if _is_missing_supabase_table(resp.status_code, resp.text, "interview_sessions"):
+            _SUPABASE_SESSIONS_DISABLED = True
+    except Exception as exc:
+        logger.debug("Supabase session fetch skipped: %s", exc)
+    return None
+
+
+def _upsert_supabase_session(session_row: Dict[str, Any]) -> None:
+    global _SUPABASE_SESSIONS_DISABLED
+    if (
+        _SUPABASE_SESSIONS_DISABLED
+        or not (SUPABASE_URL and SUPABASE_KEY and has_supabase_service_key())
+    ):
+        return
+    try:
+        resp = _SUPABASE_HTTP.post(
+            "/rest/v1/interview_sessions",
+            params={"on_conflict": "id"},
+            headers=_supabase_headers(prefer="resolution=merge-duplicates,return=minimal", use_service_role=True),
+            json=session_row,
+        )
+        if resp.status_code not in (200, 201, 204) and _is_missing_supabase_table(
+            resp.status_code, resp.text, "interview_sessions"
+        ):
+            _SUPABASE_SESSIONS_DISABLED = True
+    except Exception as exc:
+        logger.debug("Supabase session upsert skipped: %s", exc)
+
+
+def start_or_get_interview_session(
+    user_id: str,
+    mode: str,
+    problem_id: int,
+    time_limit_seconds: Optional[int] = None,
+) -> Dict[str, Any]:
+    """
+    Returns an existing unexpired active timed session for (user_id, mode, problem_id)
+    or creates a new server-clock session if none is active.
+    """
+    norm_mode = normalize_mode(mode)
+    pid = int(problem_id)
+    limit_sec = int(time_limit_seconds or get_interview_time_limit_seconds(pid, norm_mode))
+    now_utc = datetime.now(timezone.utc)
+
+    # Check existing active session in runtime SQLite (and Supabase)
+    existing: Optional[Dict[str, Any]] = None
+    conn = get_runtime_connection()
+    try:
+        row = conn.execute(
+            """
+            SELECT id, user_id, mode, problem_id, started_at, expires_at, submitted_at, elapsed_seconds, status
+            FROM interview_sessions
+            WHERE user_id = ? AND mode = ? AND problem_id = ? AND status = 'active'
+            ORDER BY started_at DESC
+            LIMIT 1
+            """,
+            (user_id, norm_mode, pid),
+        ).fetchone()
+        if row:
+            existing = {
+                "id": row[0],
+                "user_id": row[1],
+                "mode": row[2],
+                "problem_id": int(row[3]),
+                "started_at": row[4],
+                "expires_at": row[5],
+                "submitted_at": row[6],
+                "elapsed_seconds": row[7],
+                "status": row[8],
+            }
+    finally:
+        conn.close()
+
+    if existing is None:
+        existing = _fetch_supabase_active_session(user_id, norm_mode, pid)
+
+    if existing and existing.get("status") == "active":
+        exp_dt = _parse_utc_dt(existing.get("expires_at"))
+        start_dt = _parse_utc_dt(existing.get("started_at"))
+        if exp_dt and start_dt and now_utc <= exp_dt + timedelta(seconds=INTERVIEW_GRACE_SECONDS):
+            rem = max(0, int((exp_dt - now_utc).total_seconds()))
+            total_limit = max(1, int(round((exp_dt - start_dt).total_seconds())))
+            return {
+                "session_id": existing["id"],
+                "mode": norm_mode,
+                "problem_id": pid,
+                "started_at": start_dt.isoformat().replace("+00:00", "Z"),
+                "expires_at": exp_dt.isoformat().replace("+00:00", "Z"),
+                "time_limit_seconds": total_limit,
+                "remaining_seconds": rem,
+                "status": "active",
+            }
+        if exp_dt and start_dt:
+            expired_elapsed = max(0, int((now_utc - start_dt).total_seconds()))
+            finalize_interview_session(existing["id"], "expired", expired_elapsed, submitted_at=now_utc)
+
+    session_id = str(uuid.uuid4())
+    started_at_iso = now_utc.isoformat().replace("+00:00", "Z")
+    expires_at_dt = now_utc + timedelta(seconds=limit_sec)
+    expires_at_iso = expires_at_dt.isoformat().replace("+00:00", "Z")
+    record = {
+        "id": session_id,
+        "user_id": user_id,
+        "mode": norm_mode,
+        "problem_id": pid,
+        "started_at": started_at_iso,
+        "expires_at": expires_at_iso,
+        "submitted_at": None,
+        "elapsed_seconds": None,
+        "status": "active",
+    }
+
+    conn = get_runtime_connection()
+    try:
+        conn.execute(
+            """
+            INSERT INTO interview_sessions (
+                id, user_id, mode, problem_id, started_at, expires_at, submitted_at, elapsed_seconds, status
+            ) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, 'active')
+            """,
+            (session_id, user_id, norm_mode, pid, started_at_iso, expires_at_iso),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    _upsert_supabase_session(record)
+    return {
+        "session_id": session_id,
+        "mode": norm_mode,
+        "problem_id": pid,
+        "started_at": started_at_iso,
+        "expires_at": expires_at_iso,
+        "time_limit_seconds": limit_sec,
+        "remaining_seconds": limit_sec,
+        "status": "active",
+    }
+
+
+def get_interview_session_for_submit(
+    user_id: str,
+    mode: str,
+    problem_id: int,
+    session_id: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    norm_mode = normalize_mode(mode)
+    pid = int(problem_id)
+    conn = get_runtime_connection()
+    try:
+        if session_id:
+            row = conn.execute(
+                """
+                SELECT id, user_id, mode, problem_id, started_at, expires_at, submitted_at, elapsed_seconds, status
+                FROM interview_sessions
+                WHERE id = ? AND user_id = ? AND mode = ? AND problem_id = ?
+                LIMIT 1
+                """,
+                (session_id, user_id, norm_mode, pid),
+            ).fetchone()
+        else:
+            row = conn.execute(
+                """
+                SELECT id, user_id, mode, problem_id, started_at, expires_at, submitted_at, elapsed_seconds, status
+                FROM interview_sessions
+                WHERE user_id = ? AND mode = ? AND problem_id = ? AND status = 'active'
+                ORDER BY started_at DESC
+                LIMIT 1
+                """,
+                (user_id, norm_mode, pid),
+            ).fetchone()
+        if row:
+            return {
+                "id": row[0],
+                "user_id": row[1],
+                "mode": row[2],
+                "problem_id": int(row[3]),
+                "started_at": row[4],
+                "expires_at": row[5],
+                "submitted_at": row[6],
+                "elapsed_seconds": row[7],
+                "status": row[8],
+            }
+    finally:
+        conn.close()
+
+    return _fetch_supabase_active_session(user_id, norm_mode, pid, session_id=session_id)
+
+
+def finalize_interview_session(
+    session_id: str,
+    status: str,
+    elapsed_seconds: int,
+    submitted_at: Optional[datetime] = None,
+) -> None:
+    if not session_id:
+        return
+    sub_dt = submitted_at or datetime.now(timezone.utc)
+    sub_iso = sub_dt.isoformat().replace("+00:00", "Z")
+    safe_elapsed = max(0, int(elapsed_seconds or 0))
+    clean_status = status if status in ("completed", "expired") else "expired"
+
+    existing_row = None
+    conn = get_runtime_connection()
+    try:
+        conn.execute(
+            """
+            UPDATE interview_sessions
+            SET status = ?, submitted_at = ?, elapsed_seconds = ?
+            WHERE id = ?
+            """,
+            (clean_status, sub_iso, safe_elapsed, session_id),
+        )
+        conn.commit()
+        row = conn.execute(
+            """
+            SELECT id, user_id, mode, problem_id, started_at, expires_at, submitted_at, elapsed_seconds, status
+            FROM interview_sessions WHERE id = ?
+            """,
+            (session_id,),
+        ).fetchone()
+        if row:
+            existing_row = {
+                "id": row[0],
+                "user_id": row[1],
+                "mode": row[2],
+                "problem_id": int(row[3]),
+                "started_at": row[4],
+                "expires_at": row[5],
+                "submitted_at": row[6],
+                "elapsed_seconds": row[7],
+                "status": row[8],
+            }
+    finally:
+        conn.close()
+
+    if existing_row:
+        _upsert_supabase_session(existing_row)
+
 
 
 def get_language_variants_connection() -> sqlite3.Connection:

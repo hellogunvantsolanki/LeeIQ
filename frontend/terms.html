@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LintIQ – Terms of Service</title>
+  <meta name="description" content="Terms of Service for LintIQ: sandbox acceptable use, account responsibility, intellectual property, and service availability." />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="LintIQ" />
+  <meta property="og:url" content="https://thelintiq.com/terms.html" />
+  <meta property="og:title" content="LintIQ – Terms of Service" />
+  <meta property="og:description" content="Terms governing acceptable use of the LintIQ debugging workspace, sandbox execution engine, and challenge catalog." />
+  <meta property="og:image" content="https://thelintiq.com/assets/og-preview.svg" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="LintIQ – Terms of Service" />
+  <meta name="twitter:description" content="Terms governing acceptable use of the LintIQ debugging workspace, sandbox execution engine, and challenge catalog." />
+  <meta name="twitter:image" content="https://thelintiq.com/assets/og-preview.svg" />
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script src="js/tailwind-config.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <link rel="stylesheet" href="style.css" />
+  <style>
+    html, body {
+      background-color: #090b0f;
+      color: #e2e8f0;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+      font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    }
+  </style>
+</head>
+<body class="flex flex-col min-h-screen antialiased">
+
+  <nav id="lintiq-navbar" data-page="legal"></nav>
+
+  <main class="flex-1 w-full max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14 space-y-8">
+    <div class="space-y-2 border-b border-white/[0.08] pb-6">
+      <div class="text-xs font-mono text-emerald-400">Legal · Effective Date: November 30, 2026</div>
+      <h1 class="text-2xl sm:text-3xl font-semibold text-white tracking-[-0.02em]">Terms of Service</h1>
+      <p class="text-sm text-zinc-400">
+        By accessing or using LintIQ, you agree to comply with these Terms of Service and all applicable laws.
+      </p>
+    </div>
+
+    <div class="bg-surface border border-white/[0.07] rounded-2xl p-6 sm:p-8 space-y-6 text-sm text-zinc-300 leading-relaxed">
+      <section class="space-y-2">
+        <h2 class="text-base font-semibold text-white">1. Acceptable Use of the Execution Sandbox</h2>
+        <p>
+          The LintIQ execution sandbox is provided solely to run and verify debugging patches for LintIQ challenges. You must not use the sandbox or API endpoints for cryptocurrency mining, denial-of-service traffic, unauthorized network scanning, reading host secrets or filesystem databases, attempting container/sandbox escapes, or automating bulk scraping beyond published rate limits.
+        </p>
+      </section>
+
+      <section class="space-y-2">
+        <h2 class="text-base font-semibold text-white">2. Accounts &amp; Integrity</h2>
+        <p>
+          You are responsible for activity performed under your signed-in account. Attempting to spoof interview timers, forge submission scores, or bypass server-side verification controls may result in immediate account suspension or score removal.
+        </p>
+      </section>
+
+      <section class="space-y-2">
+        <h2 class="text-base font-semibold text-white">3. Intellectual Property</h2>
+        <p>
+          LintIQ retains all rights to its platform software, UI, challenge catalog, reference patches, root-cause writeups, and test suites. You retain ownership of the code patches you author, subject to a limited license allowing LintIQ to compile, execute, grade, and log your submissions.
+        </p>
+      </section>
+
+      <section class="space-y-2">
+        <h2 class="text-base font-semibold text-white">4. Service Availability &amp; Disclaimers</h2>
+        <p>
+          LintIQ is provided on an &ldquo;as is&rdquo; and &ldquo;as available&rdquo; basis. While we strive for high uptime and accurate grading, uninterrupted execution or third-party AI translation availability is not guaranteed, and we may update challenge catalogs or rate limits at any time.
+        </p>
+      </section>
+
+      <section class="space-y-2">
+        <h2 class="text-base font-semibold text-white">5. Contact</h2>
+        <p>
+          Questions regarding these Terms of Service or abuse reports can be sent to
+          <a href="mailto:support@thelintiq.com" class="text-emerald-400 hover:underline">support@thelintiq.com</a>.
+        </p>
+      </section>
+    </div>
+  </main>
+
+  <footer class="border-t border-white/[0.07] bg-[#07090d]">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-zinc-400">
+      <div>© 2026 LintIQ. All rights reserved.</div>
+      <div class="flex flex-wrap items-center gap-5">
+        <a href="index.html" class="hover:text-white transition">Home</a>
+        <a href="workspace.html?mode=real_world&amp;id=1" class="hover:text-white transition">Workspace</a>
+        <a href="privacy.html" class="hover:text-white transition">Privacy Policy</a>
+        <a href="terms.html" class="text-white font-medium">Terms of Service</a>
+      </div>
+    </div>
+  </footer>
+
+  <div id="lintiq-auth-modal"></div>
+  <script src="js/shared.js"></script>
+  <script src="components/navbar.js"></script>
+  <script src="components/auth-modal.js"></script>
+  <script>
+    window.addEventListener("DOMContentLoaded", async () => {
+      if (typeof initAuth === "function") await initAuth();
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-label="LintIQ — Real-World Production Debugging Across 6 Languages">
+  <defs>
+    <radialGradient id="bg-glow" cx="25%" cy="15%" r="70%">
+      <stop offset="0%" stop-color="#10b981" stop-opacity="0.18" />
+      <stop offset="50%" stop-color="#38bdf8" stop-opacity="0.06" />
+      <stop offset="100%" stop-color="#090b0f" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="card-border" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#10b981" stop-opacity="0.45" />
+      <stop offset="50%" stop-color="#38bdf8" stop-opacity="0.25" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.1" />
+    </linearGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#ffffff" stroke-opacity="0.03" stroke-width="1" />
+    </pattern>
+  </defs>
+
+  <rect width="1200" height="630" fill="#090b0f" />
+  <rect width="1200" height="630" fill="url(#grid)" />
+  <rect width="1200" height="630" fill="url(#bg-glow)" />
+
+  <!-- Top-left Brand -->
+  <g transform="translate(72, 76)">
+    <circle cx="10" cy="10" r="8" fill="#10b981" />
+    <text x="30" y="17" fill="#ffffff" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="26" font-weight="600" letter-spacing="-0.5">Lint<tspan fill="#10b981">IQ</tspan></text>
+  </g>
+
+  <!-- Eyebrow Pill -->
+  <g transform="translate(72, 134)">
+    <rect width="388" height="32" rx="16" fill="#10b981" fill-opacity="0.12" stroke="#10b981" stroke-opacity="0.35" />
+    <text x="18" y="21" fill="#34d399" font-family="JetBrains Mono, Consolas, monospace" font-size="13" font-weight="600" letter-spacing="0.4">PRODUCTION DEBUGGING PLATFORM</text>
+  </g>
+
+  <!-- Main Tagline -->
+  <text x="72" y="230" fill="#ffffff" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="46" font-weight="700" letter-spacing="-1.2">Real-World Production</text>
+  <text x="72" y="286" fill="#ffffff" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="46" font-weight="700" letter-spacing="-1.2">Debugging Across</text>
+  <text x="72" y="342" fill="#10b981" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="46" font-weight="700" letter-spacing="-1.2">6 Languages.</text>
+
+  <!-- Subheadline -->
+  <text x="72" y="398" fill="#94a3b8" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="20">Fintech · E-Commerce · SaaS Security · Logistics · Healthcare</text>
+  <text x="72" y="430" fill="#94a3b8" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="20">Server-verified incident debugging &amp; technical screening.</text>
+
+  <!-- Language Badges -->
+  <g transform="translate(72, 488)" font-family="JetBrains Mono, Consolas, monospace" font-size="14" font-weight="500">
+    <rect x="0" y="0" width="96" height="34" rx="8" fill="#12151c" stroke="#232a36" />
+    <text x="48" y="22" fill="#e2e8f0" text-anchor="middle">Python</text>
+
+    <rect x="108" y="0" width="84" height="34" rx="8" fill="#12151c" stroke="#232a36" />
+    <text x="150" y="22" fill="#e2e8f0" text-anchor="middle">Java</text>
+
+    <rect x="204" y="0" width="84" height="34" rx="8" fill="#12151c" stroke="#232a36" />
+    <text x="246" y="22" fill="#e2e8f0" text-anchor="middle">C++20</text>
+
+    <rect x="300" y="0" width="66" height="34" rx="8" fill="#12151c" stroke="#232a36" />
+    <text x="333" y="22" fill="#e2e8f0" text-anchor="middle">JS</text>
+
+    <rect x="378" y="0" width="66" height="34" rx="8" fill="#12151c" stroke="#232a36" />
+    <text x="411" y="22" fill="#e2e8f0" text-anchor="middle">TS</text>
+
+    <rect x="456" y="0" width="66" height="34" rx="8" fill="#12151c" stroke="#232a36" />
+    <text x="489" y="22" fill="#e2e8f0" text-anchor="middle">Go</text>
+  </g>
+
+  <!-- Right Code Window Accent -->
+  <g transform="translate(664, 96)">
+    <rect width="464" height="438" rx="16" fill="#12151c" stroke="url(#card-border)" stroke-width="1.5" />
+    <rect width="464" height="44" rx="16" fill="#161b24" />
+    <rect y="28" width="464" height="16" fill="#161b24" />
+    <line x1="0" y1="44" x2="464" y2="44" stroke="#ffffff" stroke-opacity="0.07" />
+    <circle cx="24" cy="22" r="5" fill="#f43f5e" fill-opacity="0.7" />
+    <circle cx="42" cy="22" r="5" fill="#f59e0b" fill-opacity="0.7" />
+    <circle cx="60" cy="22" r="5" fill="#10b981" fill-opacity="0.7" />
+    <text x="86" y="27" fill="#94a3b8" font-family="JetBrains Mono, Consolas, monospace" font-size="13">webhook_ledger.py</text>
+    <rect x="352" y="11" width="94" height="22" rx="6" fill="#38bdf8" fill-opacity="0.14" />
+    <text x="399" y="26" fill="#7dd3fc" font-family="Inter, sans-serif" font-size="11" font-weight="600" text-anchor="middle">Fintech Bug</text>
+
+    <g font-family="JetBrains Mono, Consolas, monospace" font-size="13.5">
+      <text x="24" y="88" fill="#c084fc">def <tspan fill="#38bdf8">handle_event</tspan><tspan fill="#e2e8f0">(conn, event):</tspan></text>
+      <text x="44" y="118" fill="#94a3b8">key = event[<tspan fill="#4edea3">"event_id"</tspan>]</text>
+      <text x="44" y="148" fill="#94a3b8">amt = Decimal(event[<tspan fill="#4edea3">"amount"</tspan>])</text>
+
+      <!-- Buggy highlighted block -->
+      <rect x="16" y="168" width="432" height="34" rx="6" fill="#f43f5e" fill-opacity="0.14" />
+      <text x="26" y="190" fill="#fda4af">- if status != "completed": mark(key)</text>
+
+      <!-- Fixed highlighted block -->
+      <rect x="16" y="210" width="432" height="34" rx="6" fill="#10b981" fill-opacity="0.16" />
+      <text x="26" y="232" fill="#6ee7b7">+ mark_processed(conn, key, amt)</text>
+
+      <text x="44" y="274" fill="#e2e8f0">credit_balance(conn, amt)</text>
+      <text x="44" y="304" fill="#c084fc">return <tspan fill="#e2e8f0">{"status": "credited"}</tspan></text>
+    </g>
+
+    <!-- Bottom Status Strip -->
+    <rect x="20" y="344" width="424" height="72" rx="10" fill="#0d1117" stroke="#10b981" stroke-opacity="0.35" />
+    <text x="38" y="372" fill="#34d399" font-family="JetBrains Mono, Consolas, monospace" font-size="13" font-weight="600">✓ PASSED | Surgical Patch (+1 -1 line)</text>
+    <text x="38" y="398" fill="#94a3b8" font-family="JetBrains Mono, Consolas, monospace" font-size="12">4/4 edge-case assertions · Idempotency verified</text>
+  </g>
+</svg>

@@ -11,11 +11,11 @@
   <meta property="og:url" content="https://thelintiq.com/profile.html" />
   <meta property="og:title" content="LintIQ Developer Profile & Debugging Stats" />
   <meta property="og:description" content="View verified bug-hunting streaks, 52-week activity heatmaps, and recent surgical patches on LintIQ." />
-  <meta property="og:image" content="https://thelintiq.com/assets/og-card.png" />
+  <meta property="og:image" content="https://thelintiq.com/assets/og-preview.svg" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="LintIQ Developer Profile & Debugging Stats" />
   <meta name="twitter:description" content="View verified bug-hunting streaks, 52-week activity heatmaps, and recent surgical patches on LintIQ." />
-  <meta name="twitter:image" content="https://thelintiq.com/assets/og-card.png" />
+  <meta name="twitter:image" content="https://thelintiq.com/assets/og-preview.svg" />
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -52,7 +52,38 @@
       </div>
     </div>
 
-    <div id="prof-content-wrapper" class="space-y-6">
+    <!-- LOGGED-OUT SIGN-UP GATE -->
+    <section id="prof-logged-out-gate" class="hidden max-w-lg mx-auto my-10 sm:my-16 bg-surface border border-white/[0.08] rounded-2xl p-8 sm:p-10 text-center space-y-6 shadow-2xl">
+      <div class="w-12 h-12 rounded-xl bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-center text-emerald-400 mx-auto">
+        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z" />
+        </svg>
+      </div>
+      <div class="space-y-2">
+        <h1 class="text-xl sm:text-2xl font-semibold tracking-[-0.02em] text-white">Track Your Debugging Progress</h1>
+        <p class="text-sm text-zinc-400 leading-relaxed max-w-md mx-auto">
+          Create a free account to track your debugging stats, streaks, XP, and solved real-world bugs.
+        </p>
+      </div>
+      <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 pt-1">
+        <button id="btn-gate-create-account" type="button" onclick="openAuthModal('signup')"
+          class="px-5 py-2.5 rounded-lg bg-accent hover:bg-accent-hover text-black text-xs font-semibold transition cursor-pointer whitespace-nowrap">
+          Create Free Account
+        </button>
+        <button id="btn-gate-login" type="button" onclick="openAuthModal('login')"
+          class="px-5 py-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.1] text-zinc-200 text-xs font-medium transition cursor-pointer whitespace-nowrap">
+          Log In
+        </button>
+      </div>
+      <p class="text-[11px] text-zinc-500 pt-2 border-t border-white/[0.06]">
+        By signing up, you agree to our
+        <a href="terms.html" target="_blank" rel="noopener noreferrer" class="text-zinc-300 hover:text-emerald-400 hover:underline">Terms of Service</a>
+        and
+        <a href="privacy.html" target="_blank" rel="noopener noreferrer" class="text-zinc-300 hover:text-emerald-400 hover:underline">Privacy Policy</a>.
+      </p>
+    </section>
+
+    <div id="prof-content-wrapper" class="hidden space-y-6">
     <!-- USER CARD (dynamic) -->
     <div id="prof-user-card" class="bg-surface border border-white/[0.07] rounded-xl p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
       <div class="flex items-center gap-4">
@@ -81,12 +112,13 @@
     </div>
 
     <!-- STATS ROW (dynamic) -->
-    <div id="prof-stats-row" class="grid grid-cols-2 md:grid-cols-5 gap-3.5">
-      <div class="bg-surface border border-white/[0.07] rounded-xl p-4 text-xs"><div class="text-xs font-medium text-zinc-400">Arcade Score</div><div id="prof-score" class="text-xl font-semibold tabular-nums text-emerald-400 mt-1">0</div></div>
-      <div class="bg-surface border border-white/[0.07] rounded-xl p-4 text-xs"><div class="text-xs font-medium text-zinc-400">Total Solved</div><div id="prof-solves" class="text-xl font-semibold tabular-nums text-white mt-1">0</div></div>
+    <div id="prof-stats-row" class="grid grid-cols-2 md:grid-cols-6 gap-3.5">
+      <div class="bg-surface border border-white/[0.07] rounded-xl p-4 text-xs"><div class="text-xs font-medium text-zinc-400">Global Rank</div><div id="prof-rank" class="text-xl font-semibold tabular-nums text-cyan-300 mt-1">-</div></div>
+      <div class="bg-surface border border-white/[0.07] rounded-xl p-4 text-xs"><div class="text-xs font-medium text-zinc-400">Total XP</div><div id="prof-score" class="text-xl font-semibold tabular-nums text-emerald-400 mt-1">0</div></div>
+      <div class="bg-surface border border-white/[0.07] rounded-xl p-4 text-xs"><div class="text-xs font-medium text-zinc-400">Total Solved</div><div id="prof-solves" class="text-xl font-semibold tabular-nums text-white mt-1">0</div><div id="prof-mode-split" class="text-[11px] text-zinc-500 mt-0.5 tabular-nums">0 Practice · 0 Interview · 0 Real World</div></div>
+      <div class="bg-surface border border-white/[0.07] rounded-xl p-4 text-xs"><div class="text-xs font-medium text-zinc-400">Pass Rate</div><div id="prof-pass-rate" class="text-xl font-semibold tabular-nums text-white mt-1">0%</div></div>
       <div class="bg-surface border border-white/[0.07] rounded-xl p-4 text-xs"><div class="text-xs font-medium text-zinc-400">Active Streak</div><div id="prof-streak" class="text-xl font-semibold tabular-nums text-amber-400 mt-1">0</div></div>
-      <div class="bg-surface border border-white/[0.07] rounded-xl p-4 text-xs"><div class="text-xs font-medium text-zinc-400">Preferred Language</div><div id="prof-lang" class="text-xl font-semibold text-white mt-1">Python</div></div>
-      <div class="bg-surface border border-white/[0.07] rounded-xl p-4 text-xs"><div class="text-xs font-medium text-zinc-400">Member Since</div><div id="prof-joined" class="text-xl font-semibold tabular-nums text-white mt-1">-</div></div>
+      <div class="bg-surface border border-white/[0.07] rounded-xl p-4 text-xs"><div class="text-xs font-medium text-zinc-400">Preferred Language</div><div id="prof-lang" class="text-xl font-semibold text-white mt-1">Python</div><div id="prof-joined" class="text-[11px] text-zinc-500 mt-0.5 tabular-nums">-</div></div>
     </div>
 
     <!-- DEBUGGING ACTIVITY HEATMAP (53x7 Contribution Grid) -->
@@ -154,14 +186,14 @@
       </div>
     </section>
 
-    <!-- RECENT PATCH ACTIVITY FEED (directly below heatmap) -->
+    <!-- RECENT SUBMISSIONS FEED (directly below heatmap) -->
     <section class="bg-surface border border-white/[0.07] rounded-xl p-6">
       <div class="flex items-center justify-between mb-4">
-        <h2 class="text-base font-semibold tracking-[-0.02em] text-white">Recent Patch Activity</h2>
+        <h2 class="text-base font-semibold tracking-[-0.02em] text-white">Recent Submissions</h2>
         <a href="problem-directory.html" class="text-xs font-medium text-zinc-400 hover:text-white transition">Browse Catalog →</a>
       </div>
       <div id="prof-recent-patches" class="space-y-2 text-xs">
-        <div class="py-8 text-center text-zinc-400 text-xs">Loading solve history...</div>
+        <div class="py-8 text-center text-zinc-400 text-xs">Loading submissions...</div>
       </div>
     </section>
 

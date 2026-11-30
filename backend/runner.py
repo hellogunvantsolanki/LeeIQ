@@ -130,7 +130,7 @@ def _resolve_language_config(language: Optional[str]) -> Tuple[str, Dict[str, st
 BANNED_MODULES = {
     "os", "subprocess", "socket", "requests", "urllib",
     "shutil", "pty", "ctypes", "importlib", "pathlib",
-    "multiprocessing", "signal", "sqlite3", "http",
+    "multiprocessing", "signal", "http",
     "ftplib", "smtplib", "webbrowser", "pickle", "marshal",
     "runpy", "tempfile", "glob", "builtins", "inspect", "gc",
     "sysconfig", "linecache", "pkgutil", "zipimport", "code",
@@ -138,6 +138,14 @@ BANNED_MODULES = {
     "posix", "nt", "_io", "_thread", "threading", "asyncio",
     "concurrent", "ssl", "httpx", "aiohttp", "fileinput",
     "shelve", "dbm", "tarfile", "zipfile", "gzip", "bz2", "lzma",
+}
+
+_SQLITE_ATTACH_RE = re.compile(r"\battach\b.*\bdatabase\b", re.IGNORECASE)
+_SQLITE_DANGEROUS_ATTRS = {
+    "enable_load_extension",
+    "load_extension",
+    "backup",
+    "set_authorizer",
 }
 
 BANNED_CALLS = {
@@ -438,10 +446,66 @@ def _check_python_syntax(code_str: str) -> Optional[str]:
         return _sanitize_error_text(raw)
 
 
+def _validate_sqlite3_ast(tree: ast.AST, code_str: str) -> Optional[str]:
+    """Allows sqlite3 strictly for literal ':memory:' connections without disk file or ATTACH access."""
+    uses_sqlite = False
+    sqlite_aliases: set[str] = set()
+    connect_aliases: set[str] = {"connect"}
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name.split(".")[0] == "sqlite3":
+                    uses_sqlite = True
+                    sqlite_aliases.add(alias.asname or "sqlite3")
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            if node.module.split(".")[0] == "sqlite3":
+                uses_sqlite = True
+                for alias in node.names:
+                    if alias.name == "*":
+                        return "Security Alert: Wildcard import from 'sqlite3' is disabled in the arcade sandbox."
+                    if alias.name in ("Connection", "connect"):
+                        if alias.name == "Connection":
+                            return "Security Alert: Direct 'sqlite3.Connection' is disabled in the arcade sandbox."
+                        connect_aliases.add(alias.asname or alias.name)
+
+    if not uses_sqlite:
+        return None
+
+    if _SQLITE_ATTACH_RE.search(code_str):
+        return "Security Alert: SQL ATTACH DATABASE is disabled in the arcade sandbox."
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and node.attr in _SQLITE_DANGEROUS_ATTRS:
+            return f"Security Alert: Accessing '{node.attr}' is disabled in the arcade sandbox."
+        if isinstance(node, ast.Call):
+            fn = node.func
+            is_connect = (
+                (isinstance(fn, ast.Attribute) and fn.attr == "connect" and isinstance(fn.value, ast.Name) and fn.value.id in sqlite_aliases)
+                or (isinstance(fn, ast.Name) and fn.id in connect_aliases)
+            )
+            if isinstance(fn, ast.Attribute) and fn.attr in ("Connection", "connect") and not is_connect:
+                is_connect = fn.attr == "connect"
+                if fn.attr == "Connection":
+                    return "Security Alert: Direct 'sqlite3.Connection' is disabled in the arcade sandbox."
+            if is_connect:
+                if (
+                    len(node.args) != 1
+                    or node.keywords
+                    or not isinstance(node.args[0], ast.Constant)
+                    or node.args[0].value != ":memory:"
+                ):
+                    return "Security Alert: Only sqlite3.connect(':memory:') is allowed in the arcade sandbox."
+    return None
+
+
 def _check_python_security(code_str: str) -> Tuple[bool, str]:
     """Static AST check (defense-in-depth) to block dangerous imports, calls, and dunders."""
     try:
         tree = ast.parse(code_str)
+        sqlite_err = _validate_sqlite3_ast(tree, code_str)
+        if sqlite_err:
+            return False, sqlite_err
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:

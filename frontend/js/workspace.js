@@ -49,14 +49,21 @@ function getWorkspaceMode() {
     return mode;
   }
   try {
-    const urlMode = new URLSearchParams(window.location.search).get("mode");
-    if (urlMode === "interview" || urlMode === "practice") {
-      sessionStorage.setItem("lintiq_mode", urlMode);
-      window.activeWorkspaceMode = urlMode;
-      return urlMode;
+    const rawUrl = new URLSearchParams(window.location.search).get("mode");
+    const normUrl = String(rawUrl || "").trim().toLowerCase();
+    if (
+      normUrl === "interview" ||
+      normUrl === "practice" ||
+      normUrl === "real_world" ||
+      normUrl === "real-world"
+    ) {
+      const m = normUrl === "real-world" ? "real_world" : normUrl;
+      sessionStorage.setItem("lintiq_mode", m);
+      window.activeWorkspaceMode = m;
+      return m;
     }
-    const saved = sessionStorage.getItem("lintiq_mode");
-    if (saved === "interview" || saved === "practice") {
+    const saved = String(sessionStorage.getItem("lintiq_mode") || "").trim().toLowerCase();
+    if (saved === "interview" || saved === "practice" || saved === "real_world") {
       window.activeWorkspaceMode = saved;
       return saved;
     }
@@ -1294,48 +1301,18 @@ async function fetchLeaderboard() {
 
   try {
     let leaders = [];
-    let usedSupabaseCloud = false;
-
-    const { data: cloudLeaders, error: cloudError } = await supabaseClient
-      .from("user_profiles")
-      .select("id, username, score, streak, solves, tier")
-      .not("id", "like", "mock_%")
-      .not("id", "like", "test_%")
-      .order("score", { ascending: false })
-      .limit(10);
-
-    if (!cloudError && Array.isArray(cloudLeaders)) {
-      leaders = cloudLeaders;
-      usedSupabaseCloud = true;
+    const res = await fetch(`${API}/api/leaderboard?limit=10&offset=0`);
+    if (res.ok) {
+      const data = await res.json();
+      leaders = Array.isArray(data?.leaderboard)
+        ? data.leaderboard
+        : (Array.isArray(data) ? data : []);
     }
 
-    try {
-      const res = await fetch(`${API}/leaderboard`);
-      if (res.ok) {
-        const backendLeaders = await res.json();
-        const map = new Map();
-        leaders.forEach((p) => map.set(p.id, p));
-        (backendLeaders || []).forEach((p) => {
-          if (
-            !String(p.id).startsWith("mock_") &&
-            !String(p.id).startsWith("test_")
-          ) {
-            const existing = map.get(p.id);
-            if (!existing || (p.score || 0) > (existing.score || 0)) {
-              map.set(p.id, p);
-            }
-          }
-        });
-        leaders = Array.from(map.values())
-          .sort((a, b) => (b.score || 0) - (a.score || 0))
-          .slice(0, 10);
-      }
-    } catch (_) {}
-
     if (syncStatus) {
-      syncStatus.textContent = usedSupabaseCloud
-        ? "☁️ Synced with Supabase Postgres Cloud"
-        : "⚡ Local SQLite Mode (Run SQL setup in Supabase for Cloud)";
+      syncStatus.textContent = res.ok
+        ? "Live rankings from LintIQ server"
+        : "Leaderboard service unavailable";
     }
 
     if (!leaders || leaders.length === 0) {
@@ -2087,11 +2064,76 @@ function recordLintIQSolve(solveSeconds, passed, actualRuntimeMs = null) {
   }
 }
 
+let activeInterviewSession = null;
+let interviewClockOffsetMs = 0;
+let interviewSessionRequestSeq = 0;
+
+function getServerRemainingSeconds() {
+  if (!activeInterviewSession || !activeInterviewSession.expires_at) {
+    return null;
+  }
+  const expMs = Date.parse(activeInterviewSession.expires_at);
+  if (!Number.isFinite(expMs)) return null;
+  const nowAdjustedMs = Date.now() + interviewClockOffsetMs;
+  return Math.max(0, Math.floor((expMs - nowAdjustedMs) / 1000));
+}
+
+async function startOrResumeInterviewSession(problem) {
+  if (!problem || getWorkspaceMode() !== "interview" || Number(problem.id) >= 100000) {
+    return;
+  }
+  const accessToken = currentSession?.access_token || null;
+  if (!accessToken) {
+    const status = document.getElementById("timer-status");
+    if (status) {
+      status.textContent = "Sign in to start timer";
+      status.className = "text-[11px] font-normal text-amber-400";
+    }
+    return;
+  }
+
+  const reqSeq = ++interviewSessionRequestSeq;
+  try {
+    const res = await fetch(`${API}/api/sessions/start`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({
+        mode: "interview",
+        problem_id: Number(problem.id),
+      }),
+    });
+    if (!res.ok) return;
+    const sess = await res.json();
+    if (
+      reqSeq !== interviewSessionRequestSeq ||
+      !currentProblem ||
+      Number(currentProblem.id) !== Number(problem.id)
+    ) {
+      return;
+    }
+
+    activeInterviewSession = sess;
+    const expMs = Date.parse(sess.expires_at);
+    const localTargetExpMs = Date.now() + Number(sess.remaining_seconds || 0) * 1000;
+    interviewClockOffsetMs = Number.isFinite(expMs) ? (expMs - localTargetExpMs) : 0;
+    startTimer();
+    updateTimerDisplay();
+  } catch (err) {
+    console.warn("Could not start server timed session:", err);
+  }
+}
+
 function resetTimer() {
   clearInterval(timerInterval);
   timerInterval = null;
   timerSeconds = 0;
   timerRunning = false;
+  activeInterviewSession = null;
+  interviewClockOffsetMs = 0;
+  interviewSessionRequestSeq += 1;
   updateTimerDisplay();
   const status = document.getElementById("timer-status");
   if (status) {
@@ -2104,33 +2146,71 @@ function startTimer() {
   if (timerRunning) return;
   timerRunning = true;
   const status = document.getElementById("timer-status");
+  const isInterview = getWorkspaceMode() === "interview" && activeInterviewSession;
   if (status) {
-    status.textContent = "Running";
+    status.textContent = isInterview ? "Remaining" : "Running";
     status.className = "text-[11px] font-normal text-emerald-400";
   }
 
   timerInterval = setInterval(() => {
+    if (getWorkspaceMode() === "interview" && activeInterviewSession) {
+      const rem = getServerRemainingSeconds();
+      if (rem !== null) {
+        timerSeconds = rem;
+        updateTimerDisplay();
+        if (rem <= 0) {
+          clearInterval(timerInterval);
+          timerInterval = null;
+          timerRunning = false;
+          if (status) {
+            status.textContent = "Time Expired";
+            status.className = "text-[11px] font-semibold text-rose-400";
+          }
+        }
+        return;
+      }
+    }
     timerSeconds++;
     updateTimerDisplay();
   }, 1000);
 }
 
-function stopTimer() {
+function stopTimer(statusLabel = "Solved", statusTone = "text-[11px] font-normal text-sky-400") {
   clearInterval(timerInterval);
   timerInterval = null;
   timerRunning = false;
   const status = document.getElementById("timer-status");
   if (status) {
-    status.textContent = "Solved";
-    status.className = "text-[11px] font-normal text-sky-400";
+    status.textContent = statusLabel;
+    status.className = statusTone;
   }
 }
 
 function updateTimerDisplay() {
-  const mins = String(Math.floor(timerSeconds / 60)).padStart(2, "0");
-  const secs = String(timerSeconds % 60).padStart(2, "0");
+  let shownSeconds = timerSeconds;
+  const isInterviewTimed = getWorkspaceMode() === "interview" && activeInterviewSession;
+  if (isInterviewTimed) {
+    const rem = getServerRemainingSeconds();
+    if (rem !== null) {
+      shownSeconds = rem;
+      timerSeconds = rem;
+    }
+  }
+  const mins = String(Math.floor(shownSeconds / 60)).padStart(2, "0");
+  const secs = String(shownSeconds % 60).padStart(2, "0");
   const display = document.getElementById("timer-display");
   if (display) display.textContent = `${mins}:${secs}`;
+
+  const hud = document.getElementById("timer-hud");
+  if (hud && isInterviewTimed) {
+    if (shownSeconds <= 30) {
+      hud.className = "flex items-center gap-1.5 bg-rose-500/10 border border-rose-500/30 px-2.5 py-1 rounded-md text-rose-400 whitespace-nowrap";
+    } else if (shownSeconds <= 120) {
+      hud.className = "flex items-center gap-1.5 bg-amber-500/10 border border-amber-500/30 px-2.5 py-1 rounded-md text-amber-400 whitespace-nowrap";
+    } else {
+      hud.className = "flex items-center gap-1.5 bg-white/[0.03] border border-white/[0.07] px-2.5 py-1 rounded-md text-emerald-400 whitespace-nowrap";
+    }
+  }
 }
 
 // --- 6. PROBLEM LIFECYCLE (STATELESS RENDERER) ---
@@ -2164,6 +2244,27 @@ function renderProblem(problem, customConsoleMsg = null) {
   document.getElementById("problem-desc").textContent = problem.description;
   document.getElementById("problem-category").textContent =
     problem.category || "General";
+
+  const sectorEl = document.getElementById("problem-sector");
+  if (sectorEl) {
+    const showSector = Boolean(
+      problem.sector &&
+      problem.sector.toLowerCase() !== String(problem.category || "").toLowerCase(),
+    );
+    sectorEl.textContent = problem.sector || "";
+    sectorEl.classList.toggle("hidden", !showSector);
+  }
+  const bugCatEl = document.getElementById("problem-bug-category");
+  if (bugCatEl) {
+    bugCatEl.textContent = problem.bug_category || "";
+    bugCatEl.classList.toggle("hidden", !problem.bug_category);
+  }
+  const rwPostPanel = document.getElementById("real-world-post-solve-panel");
+  if (rwPostPanel) rwPostPanel.classList.add("hidden");
+  const rwRootWrap = document.getElementById("rw-root-cause-wrap");
+  if (rwRootWrap) rwRootWrap.classList.add("hidden");
+  const rwFollowWrap = document.getElementById("rw-followup-wrap");
+  if (rwFollowWrap) rwFollowWrap.classList.add("hidden");
 
   const tagsContainer = document.getElementById("problem-tags");
   const tagsList = Array.isArray(problem.tags) ? problem.tags : [];
@@ -2210,11 +2311,8 @@ function renderProblem(problem, customConsoleMsg = null) {
   loadStarterCodeForLanguage(targetLang);
 
   resetTimer();
-  if (
-    window.activeWorkspaceMode === "interview" &&
-    typeof startTimer === "function"
-  ) {
-    startTimer();
+  if (window.activeWorkspaceMode === "interview") {
+    startOrResumeInterviewSession(problem);
   }
   lastSolveDurationSeconds = null;
   lastPatchLinesChanged = null;
@@ -2534,13 +2632,9 @@ async function submitPatch() {
       body: JSON.stringify({
         problem_id: currentProblem.id,
         user_code: userCode,
-        test_cases: currentProblem.test_cases,
         language: currentLanguage || currentProblem.language || "python",
-        user_id: userId,
-        username: username,
-        time_seconds: timerSeconds,
-        access_token: accessToken,
         mode: getWorkspaceMode(),
+        session_id: activeInterviewSession?.session_id || null,
       }),
     });
 
@@ -2565,8 +2659,12 @@ async function submitPatch() {
     const result = await parseJsonResponse(res);
 
     if (result.passed) {
-      const solveDurationSnapshot = timerSeconds;
-      stopTimer();
+      const serverElapsed =
+        typeof result.elapsed_seconds === "number"
+          ? result.elapsed_seconds
+          : timerSeconds;
+      const solveDurationSnapshot = serverElapsed;
+      stopTimer("Solved", "text-[11px] font-normal text-sky-400");
       setSandboxStatusTag(
         "Passed",
         "text-[10px] font-mono bg-emerald-500/15 text-emerald-400 px-1.5 py-0.2 rounded",
@@ -2601,7 +2699,6 @@ async function submitPatch() {
       lastPassingPatchCode = userCode;
       updateSharePatchButtonState();
       updateAnalyzePatchButtonState();
-      const multiplier = pm ? Number(pm.multiplier || 1.0) : 1.0;
       const grade = pm ? pm.grade : "Refactor";
       const runtimeMs = pm ? pm.runtime_ms : result.runtime_ms || null;
 
@@ -2609,16 +2706,15 @@ async function submitPatch() {
       const pidKey = String(currentProblem.id);
       const prevRecord = solvedMap[pidKey];
 
-      let pointsEarned = 0;
-      let solveNote = "";
+      let pointsEarned = Number(result.xp_awarded ?? result.profile?.points_earned ?? 0);
+      let solveNote = result.profile?.already_solved ? " (Already solved — 0 duplicate XP)" : "";
 
       if (result.profile) {
         streak = Number(
           result.profile.current_streak ?? result.profile.streak ?? 0,
         );
-        score = result.profile.score;
-        solves = result.profile.solves;
-        pointsEarned = result.profile.points_earned;
+        score = Number(result.profile.score || 0);
+        solves = Number(result.profile.solves || 0);
         const { todayStr } =
           typeof getIstDateKeys === "function"
             ? getIstDateKeys()
@@ -2640,54 +2736,6 @@ async function submitPatch() {
           bestGrade: grade,
         };
         saveSolvedMap(solvedMap);
-      } else {
-        const { todayStr, yesterdayStr } =
-          typeof getIstDateKeys === "function"
-            ? getIstDateKeys()
-            : { todayStr: "", yesterdayStr: "" };
-        const lastDate = (
-          localStorage.getItem("lintiq_last_streak_date") || ""
-        ).trim();
-        const effectivePrev =
-          lastDate === todayStr || lastDate === yesterdayStr
-            ? Math.max(0, streak)
-            : 0;
-        if (lastDate === todayStr) {
-          streak = Math.max(1, effectivePrev);
-        } else if (lastDate === yesterdayStr) {
-          streak = effectivePrev + 1;
-        } else {
-          streak = 1;
-        }
-        if (todayStr) localStorage.setItem("lintiq_last_streak_date", todayStr);
-
-        const timeBonus = Math.max(0, 60 - timerSeconds);
-        if (prevRecord) {
-          const candidatePoints = Math.round(
-            (100 + Math.max(1, streak) * 10 + timeBonus) * multiplier,
-          );
-          if (candidatePoints > (prevRecord.bestPoints || 0)) {
-            pointsEarned = candidatePoints - (prevRecord.bestPoints || 0);
-            score += pointsEarned;
-            solvedMap[pidKey] = {
-              bestPoints: candidatePoints,
-              bestGrade: grade,
-            };
-            saveSolvedMap(solvedMap);
-            solveNote = " (New Best Grade!)";
-          } else {
-            pointsEarned = 0;
-            solveNote = " (Already solved)";
-          }
-        } else {
-          solves += 1;
-          pointsEarned = Math.round(
-            (100 + streak * 10 + timeBonus) * multiplier,
-          );
-          score += pointsEarned;
-          solvedMap[pidKey] = { bestPoints: pointsEarned, bestGrade: grade };
-          saveSolvedMap(solvedMap);
-        }
       }
 
       const hasDailyBonus =
@@ -2706,28 +2754,57 @@ async function submitPatch() {
         const icon = getGradeIcon(pm.grade);
         const multLabel = pm.multiplier > 1 ? ` (${pm.multiplier}x)` : "";
         const summaryLine = `✓ PASSED | ${icon} ${pm.grade} Patch (+${pm.lines_added} -${pm.lines_removed} lines) | ⚡ ${pm.runtime_ms}ms | +${pointsEarned} pts${multLabel}${solveNote}${dailyBonusNote}`;
-        consoleEl.textContent = `${summaryLine}\nCleared in ${timerSeconds}s — ${result.message || ""}`;
+        consoleEl.textContent = `${summaryLine}\nCleared in ${serverElapsed}s — ${result.message || ""}`;
 
         lastDiffCardText = buildDiffCardMarkdown(
           currentProblem,
           pm,
           pointsEarned,
-          timerSeconds,
+          serverElapsed,
         );
         const copyBtn = ensureCopyDiffButton();
         if (copyBtn) {
           copyBtn.classList.remove("hidden");
         }
       } else {
-        consoleEl.textContent = `✔ Cleared in ${timerSeconds}s! (+${pointsEarned} Points${solveNote}${dailyBonusNote})\n${result.message || ""}`;
+        consoleEl.textContent = `✔ Cleared in ${serverElapsed}s! (+${pointsEarned} Points${solveNote}${dailyBonusNote})\n${result.message || ""}`;
       }
 
       if (hasDailyBonus && typeof showToast === "function") {
         showToast("🔥 2x Daily XP Applied!", "success");
       }
 
+      const rwPostPanel = document.getElementById("real-world-post-solve-panel");
+      if (rwPostPanel && (result.root_cause || result.followup_question)) {
+        const rwRootWrap = document.getElementById("rw-root-cause-wrap");
+        const rwRootText = document.getElementById("rw-root-cause-text");
+        const rwFollowWrap = document.getElementById("rw-followup-wrap");
+        const rwFollowText = document.getElementById("rw-followup-text");
+        if (rwRootWrap && rwRootText && result.root_cause) {
+          rwRootText.textContent = result.root_cause;
+          rwRootWrap.classList.remove("hidden");
+        }
+        if (rwFollowWrap && rwFollowText && result.followup_question) {
+          rwFollowText.textContent = result.followup_question;
+          rwFollowWrap.classList.remove("hidden");
+        }
+        rwPostPanel.classList.remove("hidden");
+      }
+
       updateMetrics();
-      recordLintIQSolve(timerSeconds, true, runtimeMs);
+      recordLintIQSolve(serverElapsed, true, runtimeMs);
+    } else if (result.status === "timed_out" || result.rejected_reason === "timed_out") {
+      stopTimer("Time Expired", "text-[11px] font-semibold text-rose-400");
+      setSandboxStatusTag(
+        "Time Expired",
+        "text-[10px] font-mono bg-rose-500/15 text-rose-400 px-1.5 py-0.2 rounded",
+      );
+      if (consoleEl) {
+        consoleEl.textContent = `⏱️ Time Expired (0 XP awarded)\n${result.message || "Your server interview time limit has elapsed."}`;
+      }
+      if (typeof showToast === "function") {
+        showToast("⏱️ Time Expired — submission rejected.", "warn");
+      }
     } else {
       const isRewriteRejection =
         result.rejected_reason === "rewrite_detected" ||
@@ -2885,6 +2962,9 @@ require(["vs/editor/editor.main"], function () {
     supabaseClient.auth.onAuthStateChange((_event, session) => {
       if (session?.user) {
         syncUserProfileWithCloud(session.user);
+        if (getWorkspaceMode() === "interview" && currentProblem && !activeInterviewSession) {
+          startOrResumeInterviewSession(currentProblem);
+        }
       }
     });
     const autoLoadFirst = !Number.isFinite(requestedId) && !requestedAi;

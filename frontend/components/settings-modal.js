@@ -1,9 +1,9 @@
 /**
  * LintIQ — settings-modal.js
  * Injects the full 3-tab Settings / Control Center modal (Profile, Editor, Analytics)
- * and the Leaderboard modal into workspace (index.html).
+ * and the Leaderboard modal into workspace (workspace.html).
  *
- * Usage: Add <div id="lintiq-settings-modal"></div> in index.html <body>, then load this script.
+ * Usage: Add <div id="lintiq-settings-modal"></div> in workspace.html <body>, then load this script.
  * Depends on: shared.js, workspace.js, Chart.js
  */
 (function () {

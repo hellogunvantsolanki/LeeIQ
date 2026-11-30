@@ -30,26 +30,47 @@ function escapeHtml(str) {
 }
 
 function normalizeAppMode(rawMode) {
-  return String(rawMode || "").trim().toLowerCase() === "interview"
-    ? "interview"
-    : "practice";
+  const norm = String(rawMode || "").trim().toLowerCase();
+  if (norm === "interview") return "interview";
+  if (
+    norm === "real_world" ||
+    norm === "real-world" ||
+    norm === "real world" ||
+    norm === "realworld"
+  ) {
+    return "real_world";
+  }
+  return "practice";
 }
 
 function getActiveMode() {
   try {
     const params = new URLSearchParams(window.location.search);
-    const urlMode = String(params.get("mode") || "").trim().toLowerCase();
-    if (urlMode === "practice" || urlMode === "interview") {
+    const rawUrlMode = String(params.get("mode") || "").trim().toLowerCase();
+    if (
+      rawUrlMode === "practice" ||
+      rawUrlMode === "interview" ||
+      rawUrlMode === "real_world" ||
+      rawUrlMode === "real-world" ||
+      rawUrlMode === "real world"
+    ) {
+      const canonical = normalizeAppMode(rawUrlMode);
       try {
-        sessionStorage.setItem("lintiq_mode", urlMode);
+        sessionStorage.setItem("lintiq_mode", canonical);
       } catch (_) {}
-      return urlMode;
+      return canonical;
     }
   } catch (_) {}
   try {
-    const saved = String(sessionStorage.getItem("lintiq_mode") || "").trim().toLowerCase();
-    if (saved === "practice" || saved === "interview") {
-      return saved;
+    const rawSaved = String(sessionStorage.getItem("lintiq_mode") || "").trim().toLowerCase();
+    if (
+      rawSaved === "practice" ||
+      rawSaved === "interview" ||
+      rawSaved === "real_world" ||
+      rawSaved === "real-world" ||
+      rawSaved === "real world"
+    ) {
+      return normalizeAppMode(rawSaved);
     }
   } catch (_) {}
   return "practice";
@@ -213,52 +234,232 @@ function toggleTheme() {
 applyTheme();
 
 // ─── 6. AUTH: OPEN / CLOSE MODAL ─────────────────────────────────────────────
-function openAuthModal() {
+let activeAuthTab = "login";
+
+function clearSignupConsentHighlight() {
+  const labelEl = document.getElementById("signup-consent-label");
+  if (labelEl) {
+    labelEl.classList.remove("border-rose-500/60", "bg-rose-500/10", "text-rose-200");
+    labelEl.classList.add("border-transparent", "text-zinc-400");
+  }
+}
+
+function resetSignupConsentCheckbox() {
+  const checkbox = document.getElementById("signup-terms-consent");
+  if (checkbox) {
+    checkbox.checked = false;
+    checkbox.required = activeAuthTab === "signup";
+  }
+  clearSignupConsentHighlight();
+}
+
+function switchAuthTab(tab) {
+  activeAuthTab = tab === "signup" ? "signup" : "login";
+  const isSignup = activeAuthTab === "signup";
+
+  const loginTabBtn = document.getElementById("auth-tab-login");
+  const signupTabBtn = document.getElementById("auth-tab-signup");
+  const titleEl = document.getElementById("auth-modal-title");
+  const subtitleEl = document.getElementById("auth-modal-subtitle");
+  const passwordLabel = document.getElementById("auth-password-label");
+  const passwordInput = document.getElementById("auth-password");
+  const consentRow = document.getElementById("signup-consent-row");
+  const submitBtn = document.getElementById("btn-email-submit");
+  const msgEl = document.getElementById("auth-msg");
+
+  if (loginTabBtn) {
+    loginTabBtn.setAttribute("aria-selected", String(!isSignup));
+    loginTabBtn.className = !isSignup
+      ? "px-3.5 py-1.5 rounded-md text-xs font-medium bg-white/[0.09] text-white transition cursor-pointer"
+      : "px-3.5 py-1.5 rounded-md text-xs font-medium text-zinc-400 hover:text-zinc-200 transition cursor-pointer";
+  }
+  if (signupTabBtn) {
+    signupTabBtn.setAttribute("aria-selected", String(isSignup));
+    signupTabBtn.className = isSignup
+      ? "px-3.5 py-1.5 rounded-md text-xs font-medium bg-white/[0.09] text-white transition cursor-pointer"
+      : "px-3.5 py-1.5 rounded-md text-xs font-medium text-zinc-400 hover:text-zinc-200 transition cursor-pointer";
+  }
+
+  if (titleEl) {
+    titleEl.textContent = isSignup ? "Create your LintIQ account" : "Sign in to LintIQ";
+  }
+  if (subtitleEl) {
+    subtitleEl.textContent = isSignup
+      ? "Track debugging stats, streaks, XP, and solved real-world bugs."
+      : "Save streaks, claim score points, and track your debugging history.";
+  }
+  if (passwordLabel) {
+    passwordLabel.innerHTML = isSignup
+      ? 'Password <span class="text-zinc-500 font-normal">(min 6 characters)</span>'
+      : 'Password <span class="text-zinc-500 font-normal">(optional for magic link)</span>';
+  }
+  if (passwordInput) {
+    passwordInput.autocomplete = isSignup ? "new-password" : "current-password";
+    passwordInput.placeholder = isSignup ? "Create a password (min 6 chars)" : "Leave blank for magic link";
+    passwordInput.required = isSignup;
+  }
+  if (consentRow) {
+    consentRow.classList.toggle("hidden", !isSignup);
+  }
+  if (submitBtn) {
+    submitBtn.textContent = isSignup ? "Create Free Account" : "Sign In / Send Magic Link";
+  }
+  if (msgEl) {
+    msgEl.textContent = "";
+  }
+  resetSignupConsentCheckbox();
+}
+
+function openAuthModal(tab = "login") {
   document.getElementById("auth-modal")?.classList.remove("hidden");
-  const msg = document.getElementById("auth-msg");
-  if (msg) msg.textContent = "";
+  switchAuthTab(tab === "signup" ? "signup" : "login");
 }
 
 function closeAuthModal() {
   document.getElementById("auth-modal")?.classList.add("hidden");
+  resetSignupConsentCheckbox();
 }
 
-// ─── 7. AUTH: OAUTH + EMAIL MAGIC LINK ───────────────────────────────────────
+function validateSignupLegalConsent() {
+  if (activeAuthTab !== "signup") return true;
+  const checkbox = document.getElementById("signup-terms-consent");
+  const labelEl = document.getElementById("signup-consent-label");
+  const msgEl = document.getElementById("auth-msg");
+  if (checkbox && checkbox.checked) {
+    clearSignupConsentHighlight();
+    return true;
+  }
+  if (labelEl) {
+    labelEl.classList.remove("border-transparent", "text-zinc-400");
+    labelEl.classList.add("border-rose-500/60", "bg-rose-500/10", "text-rose-200");
+  }
+  if (msgEl) {
+    msgEl.className = "text-[11px] text-center text-rose-400 leading-relaxed";
+    msgEl.textContent = "Please agree to the Terms of Service and Privacy Policy to create an account.";
+  }
+  checkbox?.focus();
+  return false;
+}
+
+// ─── 7. AUTH: OAUTH + EMAIL / PASSWORD / MAGIC LINK ──────────────────────────
 function getCurrentAuthRedirectUrl() {
   return window.location.origin + window.location.pathname + window.location.search;
 }
 
 async function loginWithOAuth(provider) {
+  if (activeAuthTab === "signup") {
+    if (!validateSignupLegalConsent()) return;
+    try {
+      sessionStorage.setItem(
+        "lintiq_pending_terms_acceptance",
+        JSON.stringify({
+          terms_accepted: true,
+          terms_accepted_at: new Date().toISOString(),
+        }),
+      );
+    } catch (_) {}
+  }
   const { error } = await supabaseClient.auth.signInWithOAuth({
     provider,
-    options: { redirectTo: getCurrentAuthRedirectUrl() }
+    options: { redirectTo: getCurrentAuthRedirectUrl() },
   });
   if (error) showToast(`${provider} sign-in error: ${error.message}`, "error");
 }
 
 async function handleEmailAuth(event) {
   event.preventDefault();
-  const email = document.getElementById("auth-email").value.trim();
+  const email = (document.getElementById("auth-email")?.value || "").trim();
+  const password = document.getElementById("auth-password")?.value || "";
   const msgEl = document.getElementById("auth-msg");
   const btn = document.getElementById("btn-email-submit");
 
-  btn.disabled = true;
-  btn.textContent = "Sending link...";
-  msgEl.className = "text-[11px] text-center text-zinc-400";
-  msgEl.textContent = "";
+  if (!email) {
+    if (msgEl) {
+      msgEl.className = "text-[11px] text-center text-rose-400";
+      msgEl.textContent = "Please enter a valid email address.";
+    }
+    return;
+  }
 
-  const { error } = await supabaseClient.auth.signInWithOtp({
-    email,
-    options: { emailRedirectTo: getCurrentAuthRedirectUrl() }
-  });
+  if (activeAuthTab === "signup") {
+    if (!validateSignupLegalConsent()) return;
+    if (password.length < 6) {
+      if (msgEl) {
+        msgEl.className = "text-[11px] text-center text-rose-400";
+        msgEl.textContent = "Password must be at least 6 characters.";
+      }
+      document.getElementById("auth-password")?.focus();
+      return;
+    }
+
+    btn.disabled = true;
+    btn.textContent = "Creating account...";
+    if (msgEl) {
+      msgEl.className = "text-[11px] text-center text-zinc-400";
+      msgEl.textContent = "";
+    }
+
+    const acceptedAt = new Date().toISOString();
+    const { data, error } = await supabaseClient.auth.signUp({
+      email,
+      password,
+      options: {
+        data: {
+          terms_accepted: true,
+          terms_accepted_at: acceptedAt,
+        },
+        emailRedirectTo: getCurrentAuthRedirectUrl(),
+      },
+    });
+
+    btn.disabled = false;
+    btn.textContent = "Create Free Account";
+
+    if (error) {
+      if (msgEl) {
+        msgEl.className = "text-[11px] text-center text-rose-400";
+        msgEl.textContent = error.message;
+      }
+    } else if (data?.session) {
+      if (msgEl) {
+        msgEl.className = "text-[11px] text-center text-emerald-400";
+        msgEl.textContent = "Account created! Signing you in...";
+      }
+    } else if (msgEl) {
+      msgEl.className = "text-[11px] text-center text-emerald-400";
+      msgEl.textContent = "Check your email inbox to confirm your new account!";
+    }
+    return;
+  }
+
+  btn.disabled = true;
+  btn.textContent = password ? "Signing in..." : "Sending link...";
+  if (msgEl) {
+    msgEl.className = "text-[11px] text-center text-zinc-400";
+    msgEl.textContent = "";
+  }
+
+  let authError = null;
+  if (password) {
+    const res = await supabaseClient.auth.signInWithPassword({ email, password });
+    authError = res.error;
+  } else {
+    const res = await supabaseClient.auth.signInWithOtp({
+      email,
+      options: { emailRedirectTo: getCurrentAuthRedirectUrl() },
+    });
+    authError = res.error;
+  }
 
   btn.disabled = false;
-  btn.textContent = "Send Magic Sign-In Link";
+  btn.textContent = "Sign In / Send Magic Link";
 
-  if (error) {
-    msgEl.className = "text-[11px] text-center text-rose-400";
-    msgEl.textContent = error.message;
-  } else {
+  if (authError) {
+    if (msgEl) {
+      msgEl.className = "text-[11px] text-center text-rose-400";
+      msgEl.textContent = authError.message;
+    }
+  } else if (!password && msgEl) {
     msgEl.className = "text-[11px] text-center text-emerald-400";
     msgEl.textContent = "Check your email inbox for your magic link!";
   }
@@ -321,6 +522,25 @@ function updateAuthUI(user) {
 }
 
 // ─── 10. BOOTSTRAP AUTH (called by each page's main JS) ──────────────────────
+function _syncPendingTermsAcceptance(user) {
+  if (!user) return;
+  try {
+    const raw = sessionStorage.getItem("lintiq_pending_terms_acceptance");
+    if (!raw) return;
+    sessionStorage.removeItem("lintiq_pending_terms_acceptance");
+    if (user.user_metadata?.terms_accepted) return;
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.terms_accepted === true && supabaseClient?.auth?.updateUser) {
+      supabaseClient.auth.updateUser({
+        data: {
+          terms_accepted: true,
+          terms_accepted_at: parsed.terms_accepted_at || new Date().toISOString(),
+        },
+      }).catch(() => {});
+    }
+  } catch (_) {}
+}
+
 let _authListenerRegistered = false;
 
 async function initAuth() {
@@ -335,6 +555,7 @@ async function initAuth() {
   }
   if (nextUid) {
     localStorage.setItem("lintiq_active_user_id", nextUid);
+    _syncPendingTermsAcceptance(currentUser);
   }
 
   updateAuthUI(currentUser);
@@ -352,6 +573,7 @@ async function initAuth() {
       }
       if (incomingUid) {
         localStorage.setItem("lintiq_active_user_id", incomingUid);
+        _syncPendingTermsAcceptance(currentUser);
       }
 
       updateAuthUI(currentUser);
@@ -449,6 +671,8 @@ window.computeIstStreakFromSolveDates = computeIstStreakFromSolveDates;
 window.getEffectiveLocalStreak = getEffectiveLocalStreak;
 window.openAuthModal = openAuthModal;
 window.closeAuthModal = closeAuthModal;
+window.switchAuthTab = switchAuthTab;
+window.validateSignupLegalConsent = validateSignupLegalConsent;
 window.loginWithOAuth = loginWithOAuth;
 window.handleEmailAuth = handleEmailAuth;
 window.logout = logout;

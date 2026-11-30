@@ -1,7 +1,7 @@
 /**
  * LintIQ — leaderboard.js
- * Fetches real global leaderboard rankings from Supabase user_profiles / backend API.
- * Depends on: shared.js (API, supabaseClient, currentUser, initAuth, escapeHtml, getInitials)
+ * Fetches authoritative paginated global rankings from GET /api/leaderboard
+ * and personal standing from GET /api/profile/me (zero static mockups, zero client localStorage trust).
  */
 
 async function loadLeaderboardPage() {
@@ -12,35 +12,38 @@ async function loadLeaderboardPage() {
   const refreshBtn = document.getElementById("lb-refresh-btn");
 
   if (refreshBtn) refreshBtn.textContent = "Refreshing...";
-  if (seasonInfo) seasonInfo.textContent = "Syncing live rankings from LintIQ Arcade cloud...";
+  if (seasonInfo) seasonInfo.textContent = "Loading live rankings from LintIQ backend...";
 
   let leaders = [];
+  let totalRanked = 0;
   let fetchFailed = false;
+  let myAuthoritativeProfile = null;
 
   try {
-    const { data: cloudLeaders, error } = await supabaseClient
-      .from("user_profiles")
-      .select("id, username, score, streak, solves")
-      .order("score", { ascending: false })
-      .limit(50);
-
-    if (!error && Array.isArray(cloudLeaders) && cloudLeaders.length > 0) {
-      leaders = cloudLeaders.filter(
-        p => p.id && !String(p.id).startsWith("mock_") && !String(p.id).startsWith("test_")
-      );
+    const res = await fetch(`${API}/api/leaderboard?limit=50&offset=0`);
+    if (res.ok) {
+      const data = await res.json();
+      leaders = Array.isArray(data?.leaderboard)
+        ? data.leaderboard
+        : (Array.isArray(data) ? data : []);
+      totalRanked = Number(data?.total ?? leaders.length);
+    } else {
+      fetchFailed = true;
     }
-    if (leaders.length === 0) {
-      const res = await fetch(`${API}/leaderboard`);
-      if (res.ok) {
-        const data = await res.json();
-        leaders = Array.isArray(data) ? data : (data.leaderboard || []);
-      } else if (error) {
-        fetchFailed = true;
-      }
+
+    if (currentUser?.id && currentSession?.access_token) {
+      try {
+        const meRes = await fetch(`${API}/api/profile/me`, {
+          headers: { Authorization: `Bearer ${currentSession.access_token}` },
+        });
+        if (meRes.ok) {
+          myAuthoritativeProfile = await meRes.json();
+        }
+      } catch (_) {}
     }
   } catch (err) {
     fetchFailed = true;
-    console.warn("Leaderboard fetch fallback:", err);
+    console.warn("Leaderboard fetch failed:", err);
   }
 
   if (refreshBtn) refreshBtn.textContent = "Refresh";
@@ -59,27 +62,33 @@ async function loadLeaderboardPage() {
   if (!leaders || leaders.length === 0) {
     if (seasonInfo) seasonInfo.textContent = "No ranked engineers found yet. Solve a bug in the Workspace to claim #1!";
     if (podiumEl) {
-      podiumEl.innerHTML = `<div class="md:col-span-3 py-10 text-center text-gray-400 font-mono bg-surface border border-surface-border rounded-xl">No leaderboard entries yet.</div>`;
+      podiumEl.innerHTML = `<div class="md:col-span-3 py-10 text-center text-zinc-400 bg-surface border border-white/[0.07] rounded-xl">No leaderboard entries yet — solve your first bug to claim #1!</div>`;
     }
     if (rowsEl) {
-      rowsEl.innerHTML = `<tr><td colspan="5" class="py-10 text-center text-gray-400 font-mono">No rankings available yet.</td></tr>`;
+      rowsEl.innerHTML = `<tr><td colspan="5" class="py-10 text-center text-zinc-400">No submissions recorded yet.</td></tr>`;
     }
+    if (userRankBar) userRankBar.classList.add("hidden");
     return;
   }
 
   if (seasonInfo) {
-    seasonInfo.textContent = `Showing top ${leaders.length} verified bug hunters ranked by Arcade Score.`;
+    seasonInfo.textContent = `Showing top ${leaders.length} of ${totalRanked.toLocaleString()} verified engineers ranked by Total XP.`;
   }
 
-  // Render Logged-in User Rank Bar
+  // Render Logged-in User Rank Bar (authoritative server stats only)
   if (userRankBar) {
     if (currentUser?.id) {
-      const myIdx = leaders.findIndex(p => p.id === currentUser.id);
-      const myName = getDisplayUsername(currentUser);
-      const myRank = myIdx !== -1 ? `#${myIdx + 1}` : "Unranked (Top 50+)";
-      const myScore = myIdx !== -1 ? (leaders[myIdx].score || 0) : parseInt(localStorage.getItem("lintiq_score") || "0", 10);
-      const myStreak = myIdx !== -1 ? (leaders[myIdx].streak || 0) : parseInt(localStorage.getItem("lintiq_streak") || "0", 10);
-      const mySolves = myIdx !== -1 ? (leaders[myIdx].solves || 0) : parseInt(localStorage.getItem("lintiq_solves") || "0", 10);
+      const uid = currentUser.id;
+      const myRow = leaders.find((p) => (p.user_id || p.id) === uid);
+      const myName = myAuthoritativeProfile?.username || myRow?.username || getDisplayUsername(currentUser);
+      const serverRank = myAuthoritativeProfile?.rank ?? myRow?.rank ?? null;
+      const myRankLabel = serverRank ? `#${serverRank}` : "Unranked";
+      const myScore = Number(myAuthoritativeProfile?.total_xp ?? myAuthoritativeProfile?.score ?? myRow?.score ?? 0);
+      const myStreak = Number(myAuthoritativeProfile?.current_streak ?? myRow?.current_streak ?? myRow?.streak ?? 0);
+      const myTotalSolved = Number(myAuthoritativeProfile?.total_solved ?? myRow?.total_solved ?? myRow?.solves ?? 0);
+      const myPractice = Number(myAuthoritativeProfile?.practice_solved ?? myRow?.practice_solved ?? 0);
+      const myInterview = Number(myAuthoritativeProfile?.interview_solved ?? myRow?.interview_solved ?? 0);
+      const myRealWorld = Number(myAuthoritativeProfile?.real_world_solved ?? myRow?.real_world_solved ?? 0);
 
       userRankBar.classList.remove("hidden");
       userRankBar.innerHTML = `
@@ -89,13 +98,13 @@ async function loadLeaderboardPage() {
           </div>
           <div>
             <div class="text-xs font-medium text-zinc-400">Your Standing</div>
-            <div class="text-sm font-semibold text-white">${escapeHtml(myName)} <span class="text-emerald-400 tabular-nums ml-1">${escapeHtml(myRank)}</span></div>
+            <div class="text-sm font-semibold text-white">${escapeHtml(myName)} <span class="text-emerald-400 tabular-nums ml-1">${escapeHtml(myRankLabel)}</span></div>
           </div>
         </div>
-        <div class="flex items-center gap-6 text-xs tabular-nums">
-          <div><span class="text-zinc-400 block text-xs">Score</span><span class="text-emerald-400 font-semibold">${Number(myScore).toLocaleString()} pts</span></div>
-          <div><span class="text-zinc-400 block text-xs">Streak</span><span class="text-amber-400 font-semibold">⚡ ${Number(myStreak)}</span></div>
-          <div><span class="text-zinc-400 block text-xs">Solved</span><span class="text-white font-semibold">${Number(mySolves)} bugs</span></div>
+        <div class="flex items-center gap-6 text-xs tabular-nums flex-wrap">
+          <div><span class="text-zinc-400 block text-xs">Total XP</span><span class="text-emerald-400 font-semibold">${myScore.toLocaleString()} xp</span></div>
+          <div><span class="text-zinc-400 block text-xs">Streak</span><span class="text-amber-400 font-semibold">⚡ ${myStreak}</span></div>
+          <div><span class="text-zinc-400 block text-xs">Solved</span><span class="text-white font-semibold">${myTotalSolved} <span class="text-zinc-500 font-normal">(${myPractice}P / ${myInterview}I / ${myRealWorld}RW)</span></span></div>
         </div>
       `;
     } else {
@@ -106,24 +115,31 @@ async function loadLeaderboardPage() {
   // Render Top 3 Podium
   if (podiumEl) {
     const podiumColors = [
-      { badge: "🥇 #1", border: "border-amber-400/50", glow: "shadow-amber-500/10", text: "text-amber-300" },
-      { badge: "🥈 #2", border: "border-slate-300/40", glow: "shadow-slate-400/10", text: "text-slate-200" },
-      { badge: "🥉 #3", border: "border-amber-700/50", glow: "shadow-amber-700/10", text: "text-amber-500" }
+      { badge: "🥇 #1", text: "text-amber-300" },
+      { badge: "🥈 #2", text: "text-slate-200" },
+      { badge: "🥉 #3", text: "text-amber-500" },
     ];
 
     podiumEl.innerHTML = leaders.slice(0, 3).map((player, idx) => {
       const style = podiumColors[idx];
-      const name = player.username || "Engineer";
-      const profileKey = player.id || name;
+      const name = player.display_name || player.username || "Engineer";
+      const profileKey = player.user_id || player.id || name;
       const safeUserParam = encodeURIComponent(profileKey).replace(/'/g, "%27");
       const profileHref = `user-profile.html?user=${safeUserParam}`;
-      const isMe = currentUser?.id && player.id === currentUser.id;
+      const isMe = currentUser?.id && (player.user_id || player.id) === currentUser.id;
+      const totalSolved = Number(player.total_solved ?? player.solves ?? 0);
+      const pracSolved = Number(player.practice_solved ?? 0);
+      const intSolved = Number(player.interview_solved ?? 0);
+      const rwSolved = Number(player.real_world_solved ?? 0);
+      const xpVal = Number(player.total_xp ?? player.score ?? 0);
+      const streakVal = Number(player.current_streak ?? player.streak ?? 0);
+
       return `
-        <a href="${escapeHtml(profileHref)}" class="group bg-surface border border-white/[0.08] hover:border-white/20 rounded-xl p-6 flex flex-col justify-between gap-4 transition cursor-pointer">
+        <a href="${escapeHtml(profileHref)}" class="group bg-surface border ${isMe ? "border-emerald-500/45" : "border-white/[0.08]"} hover:border-white/20 rounded-xl p-6 flex flex-col justify-between gap-4 transition cursor-pointer">
           <div class="flex items-center justify-between">
             <span class="text-xs font-semibold tabular-nums ${style.text}">${style.badge}</span>
             <div class="flex items-center gap-1.5">
-              ${isMe ? '<span class="text-[11px] px-2 py-0.5 rounded bg-white/[0.08] text-zinc-200 font-medium">You</span>' : ''}
+              ${isMe ? '<span class="text-[11px] px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-medium">You</span>' : ""}
               <span class="text-xs text-zinc-500 group-hover:text-zinc-300 transition">View Profile →</span>
             </div>
           </div>
@@ -133,12 +149,12 @@ async function loadLeaderboardPage() {
             </div>
             <div class="min-w-0">
               <div class="text-base font-semibold tracking-[-0.01em] text-white group-hover:text-emerald-300 transition truncate">${escapeHtml(name)}</div>
-              <div class="text-xs text-zinc-400 tabular-nums mt-0.5">${Number(player.streak || 0)} streak · ${Number(player.solves || 0)} solved</div>
+              <div class="text-xs text-zinc-400 tabular-nums mt-0.5">${streakVal} streak · ${totalSolved} solved (${pracSolved}P / ${intSolved}I / ${rwSolved}RW)</div>
             </div>
           </div>
           <div class="pt-3.5 border-t border-white/[0.07] flex items-center justify-between text-xs tabular-nums">
-            <span class="text-zinc-400">Score</span>
-            <span class="text-emerald-400 font-semibold text-sm">${Number(player.score || 0).toLocaleString()} pts</span>
+            <span class="text-zinc-400">Total XP</span>
+            <span class="text-emerald-400 font-semibold text-sm">${xpVal.toLocaleString()} xp</span>
           </div>
         </a>
       `;
@@ -148,14 +164,20 @@ async function loadLeaderboardPage() {
   // Render Full Rankings Table
   if (rowsEl) {
     rowsEl.innerHTML = leaders.map((player, idx) => {
-      const rank = idx + 1;
-      const name = player.username || "Engineer";
-      const profileKey = player.id || name;
+      const rank = Number(player.rank || (idx + 1));
+      const name = player.display_name || player.username || "Engineer";
+      const profileKey = player.user_id || player.id || name;
       const safeUserParam = encodeURIComponent(profileKey).replace(/'/g, "%27");
       const profileHref = `user-profile.html?user=${safeUserParam}`;
-      const isMe = currentUser?.id && player.id === currentUser.id;
+      const isMe = currentUser?.id && (player.user_id || player.id) === currentUser.id;
       const rankBadge = rank === 1 ? "🥇" : rank === 2 ? "🥈" : rank === 3 ? "🥉" : `#${rank}`;
-      const rowBg = isMe ? "bg-white/[0.04] hover:bg-white/[0.06]" : "hover:bg-white/[0.03]";
+      const rowBg = isMe ? "bg-emerald-500/[0.06] hover:bg-emerald-500/[0.09]" : "hover:bg-white/[0.03]";
+      const xpVal = Number(player.total_xp ?? player.score ?? 0);
+      const streakVal = Number(player.current_streak ?? player.streak ?? 0);
+      const totalSolved = Number(player.total_solved ?? player.solves ?? 0);
+      const pracSolved = Number(player.practice_solved ?? 0);
+      const intSolved = Number(player.interview_solved ?? 0);
+      const rwSolved = Number(player.real_world_solved ?? 0);
 
       return `
         <tr data-href="${escapeHtml(profileHref)}" onclick="window.location.href=this.getAttribute('data-href')" class="${rowBg} transition cursor-pointer group">
@@ -166,12 +188,12 @@ async function loadLeaderboardPage() {
                 ${escapeHtml(getInitials(name))}
               </span>
               <a href="${escapeHtml(profileHref)}" onclick="event.stopPropagation()" class="font-medium text-zinc-100 group-hover:text-white transition truncate">${escapeHtml(name)}</a>
-              ${isMe ? '<span class="text-[11px] px-1.5 py-0.5 rounded bg-white/[0.08] text-zinc-200 font-medium shrink-0">You</span>' : ''}
+              ${isMe ? '<span class="text-[11px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-medium shrink-0">You</span>' : ""}
             </div>
           </td>
-          <td class="py-3.5 px-4 text-right font-semibold tabular-nums text-emerald-400">${Number(player.score || 0).toLocaleString()}</td>
-          <td class="py-3.5 px-4 text-center tabular-nums text-amber-400">${Number(player.streak || 0)}</td>
-          <td class="py-3.5 px-4 text-right tabular-nums text-zinc-300">${Number(player.solves || 0)}</td>
+          <td class="py-3.5 px-4 text-right font-semibold tabular-nums text-emerald-400">${xpVal.toLocaleString()}</td>
+          <td class="py-3.5 px-4 text-center tabular-nums text-amber-400">${streakVal}</td>
+          <td class="py-3.5 px-4 text-right tabular-nums text-zinc-300">${totalSolved} <span class="text-[11px] text-zinc-500">(${pracSolved}P / ${intSolved}I / ${rwSolved}RW)</span></td>
         </tr>
       `;
     }).join("");

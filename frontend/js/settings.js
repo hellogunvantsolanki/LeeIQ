@@ -125,15 +125,13 @@ async function initProfileSettingsPage() {
 
   updateProfileCardUI(profile);
 
-  if (currentUser?.id) {
+  if (currentUser?.id && currentSession?.access_token) {
     try {
-      const { data: cloudProfile } = await supabaseClient
-        .from("user_profiles")
-        .select("score, streak, solves")
-        .eq("id", currentUser.id)
-        .maybeSingle();
-
-      if (cloudProfile) {
+      const res = await fetch(`${API}/api/profile/me`, {
+        headers: { Authorization: `Bearer ${currentSession.access_token}` },
+      });
+      if (res.ok) {
+        const cloudProfile = await res.json();
         updateProfileCardUI(profile, cloudProfile);
       }
     } catch (err) {
@@ -343,28 +341,28 @@ async function initDashboardSettingsPage() {
   const metricsKey = getSettingsMetricsKey();
   const metrics = (metricsKey && readLocalJson(metricsKey, null)) || getDefaultMetrics();
 
-  let cloudSolves = parseInt(localStorage.getItem("lintiq_solves") || "0", 10);
-  let cloudStreak = parseInt(localStorage.getItem("lintiq_streak") || "0", 10);
-  let cloudScore = parseInt(localStorage.getItem("lintiq_score") || "0", 10);
+  let cloudSolves = 0;
+  let cloudStreak = 0;
+  let cloudScore = 0;
 
-  try {
-    const { data: cloudProfile } = await supabaseClient
-      .from("user_profiles")
-      .select("score, streak, solves")
-      .eq("id", currentUser.id)
-      .maybeSingle();
-
-    if (cloudProfile) {
-      cloudSolves = Math.max(cloudSolves, cloudProfile.solves || 0);
-      cloudStreak = Math.max(cloudStreak, cloudProfile.streak || 0);
-      cloudScore = Math.max(cloudScore, cloudProfile.score || 0);
+  if (currentSession?.access_token) {
+    try {
+      const res = await fetch(`${API}/api/profile/me`, {
+        headers: { Authorization: `Bearer ${currentSession.access_token}` },
+      });
+      if (res.ok) {
+        const cloudProfile = await res.json();
+        cloudSolves = Number(cloudProfile.total_solved ?? cloudProfile.solves ?? 0);
+        cloudStreak = Number(cloudProfile.current_streak ?? cloudProfile.streak ?? 0);
+        cloudScore = Number(cloudProfile.total_xp ?? cloudProfile.score ?? 0);
+      }
+    } catch (err) {
+      console.warn("Dashboard cloud profile read failed:", err);
     }
-  } catch (err) {
-    console.warn("Dashboard cloud profile read failed:", err);
   }
 
-  const totalSolves = Math.max(metrics.totalAccepted || 0, cloudSolves);
-  const bestStreak = Math.max(metrics.bestStreak || 0, cloudStreak);
+  const totalSolves = cloudSolves;
+  const bestStreak = Math.max(Number(metrics.bestStreak || 0), cloudStreak);
   const nonZeroLatencies = (metrics.avgLatencyMs || []).filter(v => Number(v) > 0);
   const avgMs = nonZeroLatencies.length > 0
     ? Math.round(nonZeroLatencies.reduce((a, b) => a + b, 0) / nonZeroLatencies.length)

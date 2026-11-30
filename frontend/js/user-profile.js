@@ -436,13 +436,13 @@ function renderSolvedTablePage() {
     const isViewerSolved = viewerSolvedIds.has(pid);
     const statusHtml = isViewerSolved
       ? `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 text-xs font-medium whitespace-nowrap">✓ Solved</span>`
-      : `<a href="index.html?id=${encodeURIComponent(pid)}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-zinc-100 text-xs font-medium transition whitespace-nowrap">Try Bug →</a>`;
+      : `<a href="workspace.html?id=${encodeURIComponent(pid)}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-zinc-100 text-xs font-medium transition whitespace-nowrap">Try Bug →</a>`;
 
     return `
       <tr class="hover:bg-white/[0.03] transition">
         <td class="py-3.5 px-4 tabular-nums text-zinc-400">${pid}</td>
         <td class="py-3.5 px-4">
-          <a href="index.html?id=${encodeURIComponent(pid)}" class="font-medium text-zinc-100 hover:text-emerald-400 transition">
+          <a href="workspace.html?id=${encodeURIComponent(pid)}" class="font-medium text-zinc-100 hover:text-emerald-400 transition">
             ${escapeHtml(ch.title || `Challenge ${pid}`)}
           </a>
         </td>
