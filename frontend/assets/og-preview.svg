@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-label="LeeIQ — Master Real-World Production Debugging Across 6 Languages">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-label="Lee IQ — Master Real-World Production Debugging Across 6 Languages">
   <defs>
     <radialGradient id="bg-glow" cx="25%" cy="15%" r="70%">
       <stop offset="0%" stop-color="#10b981" stop-opacity="0.18" />
@@ -22,8 +22,8 @@
   <!-- Top-left Brand -->
   <g transform="translate(72, 76)">
     <circle cx="10" cy="10" r="8" fill="#10b981" />
-    <text x="30" y="17" fill="#ffffff" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="28" font-weight="700" letter-spacing="-0.6">Lee<tspan fill="#10b981">IQ</tspan></text>
-    <text x="128" y="16" fill="#64748b" font-family="JetBrains Mono, Consolas, monospace" font-size="14" font-weight="500">leeiq.com</text>
+    <text x="30" y="17" fill="#ffffff" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="28" font-weight="700" letter-spacing="-0.4">Lee<tspan fill="#10b981" font-family="JetBrains Mono, Consolas, ui-monospace, monospace" font-weight="700" letter-spacing="1.2" dx="8">IQ</tspan></text>
+    <text x="148" y="16" fill="#64748b" font-family="JetBrains Mono, Consolas, monospace" font-size="14" font-weight="500">leeiq.com</text>
   </g>
 
   <!-- Eyebrow Pill -->
@@ -38,8 +38,8 @@
   <text x="72" y="340" fill="#10b981" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="45" font-weight="700" letter-spacing="-1.2">Across 6 Languages.</text>
 
   <!-- Subheadline -->
-  <text x="72" y="398" fill="#94a3b8" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="20">Fintech · E-Commerce · SaaS Security · Logistics · Healthcare</text>
-  <text x="72" y="430" fill="#94a3b8" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="20">Server-verified incident debugging &amp; technical screening.</text>
+  <text x="72" y="398" fill="#94a3b8" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="18.5">Fintech · E-Commerce · SaaS Security · Logistics · Healthcare</text>
+  <text x="72" y="428" fill="#94a3b8" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="18.5">Server-verified incident debugging &amp; technical screening.</text>
 
   <!-- Language Badges -->
   <g transform="translate(72, 488)" font-family="JetBrains Mono, Consolas, monospace" font-size="14" font-weight="500">

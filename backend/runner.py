@@ -607,7 +607,7 @@ def _execute_remote_piston(
 
     headers = {
         "Content-Type": "application/json; charset=utf-8",
-        "User-Agent": "LeeIQ-Arcade-Judge/2.6",
+        "User-Agent": "Lee_IQ-Arcade-Judge/2.6",
     }
     if api_key:
         headers["Authorization"] = api_key
@@ -1432,7 +1432,7 @@ def validate_minimal_patch(
     language: str = "python",
 ) -> Dict[str, Any]:
     """
-    Enforce LeeIQ's 'Debug & Patch, Don't Rewrite' rule across all supported languages.
+    Enforce Lee IQ's 'Debug & Patch, Don't Rewrite' rule across all supported languages.
     Rejects full rewrites based on comment-stripped line diff budget, character similarity,
     and (for Python) preservation of top-level starter function definitions.
     """
@@ -1474,7 +1474,7 @@ def validate_minimal_patch(
             "reason": "rewrite_detected",
             "message": (
                 f"Rewrite detected ({changed_lines} lines changed, max {max_allowed_changes} allowed). "
-                "LeeIQ requires patching the existing buggy code rather than rewriting from scratch."
+                "Lee IQ requires patching the existing buggy code rather than rewriting from scratch."
             ),
         }
 
@@ -1508,7 +1508,7 @@ def validate_minimal_patch(
                         "message": (
                             f"Rewrite detected (missing starter function {', '.join(missing)}; "
                             f"{changed_lines} lines changed, max {max_allowed_changes} allowed). "
-                            "LeeIQ requires patching the existing buggy code rather than rewriting from scratch."
+                            "Lee IQ requires patching the existing buggy code rather than rewriting from scratch."
                         ),
                     }
             except SyntaxError:

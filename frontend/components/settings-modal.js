@@ -1,5 +1,5 @@
 /**
- * LeeIQ — settings-modal.js
+ * Lee IQ — settings-modal.js
  * Injects the full 3-tab Settings / Control Center modal (Profile, Editor, Analytics)
  * and the Leaderboard modal into workspace (workspace.html).
  *
@@ -44,7 +44,7 @@
               <div id="profile-initials" class="w-12 h-12 rounded-full bg-gradient-to-br from-emerald-500 to-sky-600 flex items-center justify-center font-bold text-base text-white shrink-0">LQ</div>
               <div class="min-w-0">
                 <div id="profile-display-name" class="text-base font-bold text-white truncate">Guest Engineer</div>
-                <div id="profile-display-role" class="text-xs text-gray-400 truncate">LeeIQ Bug Hunter</div>
+                <div id="profile-display-role" class="text-xs text-gray-400 truncate">Lee IQ Bug Hunter</div>
                 <div id="profile-display-github" class="text-[11px] font-mono text-emerald-400 mt-0.5 truncate"></div>
               </div>
             </div>
@@ -56,7 +56,7 @@
             </div>
           </div>
           <div class="mt-4 pt-3 border-t border-surface-border text-[11px] font-mono text-gray-500">
-            Synced with LeeIQ Account & Local Storage
+            Synced with Lee IQ Account & Local Storage
           </div>
         </div>
 

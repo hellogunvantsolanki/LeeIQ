@@ -1311,7 +1311,7 @@ async function fetchLeaderboard() {
 
     if (syncStatus) {
       syncStatus.textContent = res.ok
-        ? "Live rankings from LeeIQ server"
+        ? "Live rankings from Lee IQ server"
         : "Leaderboard service unavailable";
     }
 
@@ -1735,7 +1735,7 @@ function buildSharePatchSummary() {
       : "";
   const timePart = formattedTime ? ` in ${formattedTime}` : "";
   const shareMode = getWorkspaceMode();
-  return `🛠️ Fixed ${article} ${difficulty} ${language} bug (${category})${timePart} on LeeIQ — ${linesChanged} ${linesChanged === 1 ? "line" : "lines"} changed. Can you beat it? https://leeiq.com/?mode=${encodeURIComponent(shareMode)}&id=${currentProblem.id}`;
+  return `🛠️ Fixed ${article} ${difficulty} ${language} bug (${category})${timePart} on Lee IQ — ${linesChanged} ${linesChanged === 1 ? "line" : "lines"} changed. Can you beat it? https://leeiq.com/?mode=${encodeURIComponent(shareMode)}&id=${currentProblem.id}`;
 }
 
 const COPY_LINK_DEFAULT_HTML = `<svg class="w-3 h-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" /></svg><span>Copy Link</span>`;
@@ -1984,7 +1984,7 @@ function buildDiffCardMarkdown(problem, metrics, pointsEarned, solveSecs) {
   const ptsPart = pointsEarned > 0 ? ` | +${pointsEarned} pts` : "";
 
   return [
-    `${icon} LeeIQ — ${problem.title} (${problem.id})`,
+    `${icon} Lee IQ — ${problem.title} (${problem.id})`,
     `${metrics.grade} Patch (+${metrics.lines_added} -${metrics.lines_removed} lines${multPart}) | ⚡ ${metrics.runtime_ms}ms | ⏱️ ${solveSecs}s${ptsPart}`,
     fence,
     codeBody,
@@ -2817,7 +2817,7 @@ async function submitPatch() {
         if (consoleEl)
           consoleEl.textContent =
             result.message ||
-            "Rewrite detected. LeeIQ requires patching the existing buggy code rather than rewriting from scratch.";
+            "Rewrite detected. Lee IQ requires patching the existing buggy code rather than rewriting from scratch.";
         document.getElementById("console-action-bar")?.classList.remove("hidden");
       } else {
         if (consoleEl)

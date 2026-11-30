@@ -1,5 +1,5 @@
 /**
- * LeeIQ — shared.js
+ * Lee IQ — shared.js
  * Single source of truth for: API base URL, Supabase client, Auth state,
  * login/logout handlers, display-name helpers, escapeHtml, and theme toggle.
  * Loaded on EVERY page right after tailwind-config.js + Supabase CDN.
@@ -281,7 +281,7 @@ function switchAuthTab(tab) {
   }
 
   if (titleEl) {
-    titleEl.textContent = isSignup ? "Create your LeeIQ account" : "Sign in to LeeIQ";
+    titleEl.textContent = isSignup ? "Create your Lee IQ account" : "Sign in to Lee IQ";
   }
   if (subtitleEl) {
     subtitleEl.textContent = isSignup
@@ -631,7 +631,7 @@ function exportLintIQData() {
     github: currentUser?.user_metadata?.user_name || "",
     email: currentUser?.email || "",
     location: "",
-    bio: "LeeIQ Bug Hunter",
+    bio: "Lee IQ Bug Hunter",
     website: "",
     language: "python",
   };
