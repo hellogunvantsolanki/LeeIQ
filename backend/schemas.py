@@ -9,9 +9,17 @@ class SubmitPatchRequest(BaseModel):
     language: Optional[str] = Field("python", max_length=32)
     user_id: Optional[str] = Field(None, max_length=128)
     username: Optional[str] = Field(None, max_length=64)
-    time_seconds: Optional[int] = 0
+    time_seconds: Optional[int] = 0  # Ignored server-side
+    elapsed_seconds: Optional[int] = None  # Ignored server-side
+    time_taken: Optional[int] = None  # Ignored server-side
+    session_id: Optional[str] = Field(None, max_length=64)
     access_token: Optional[str] = Field(None, max_length=4096)
     mode: Optional[str] = Field("practice", max_length=32)
+
+
+class StartSessionRequest(BaseModel):
+    mode: Optional[str] = Field("interview", max_length=32)
+    problem_id: int = Field(..., ge=1)
 
 
 class RunCodeRequest(BaseModel):

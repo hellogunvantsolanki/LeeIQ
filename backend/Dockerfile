@@ -46,7 +46,8 @@ COPY --chown=appuser:appuser . .
 # Keep static problem catalogs read-only while letting appuser write language_variants.db
 RUN chown -R appuser:appuser /app \
     && if [ -f /app/problems.db ]; then chown root:root /app/problems.db && chmod 444 /app/problems.db; fi \
-    && if [ -f /app/interview_problems.db ]; then chown root:root /app/interview_problems.db && chmod 444 /app/interview_problems.db; fi
+    && if [ -f /app/interview_problems.db ]; then chown root:root /app/interview_problems.db && chmod 444 /app/interview_problems.db; fi \
+    && if [ -f /app/real_world_problems.db ]; then chown root:root /app/real_world_problems.db && chmod 444 /app/real_world_problems.db; fi
 
 USER appuser
 

@@ -64,10 +64,11 @@ def _emit_line(line: str, log_fp) -> None:
 def _parse_modes(raw_mode: str) -> List[str]:
     norm = (raw_mode or "all").strip().lower()
     if norm == "all":
-        return ["interview", "practice"]
-    if norm in ("interview", "practice"):
-        return [norm]
-    raise ValueError(f"Unsupported --mode '{raw_mode}'. Choose interview, practice, or all.")
+        return ["interview", "practice", "real_world"]
+    canon = normalize_mode(norm)
+    if norm in ("interview", "practice", "real_world", "real-world", "real world"):
+        return [canon]
+    raise ValueError(f"Unsupported --mode '{raw_mode}'. Choose interview, practice, real_world, or all.")
 
 
 def _parse_langs(raw_langs: str) -> List[str]:
@@ -385,8 +386,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--mode",
         default="all",
-        choices=["interview", "practice", "all"],
-        help="Catalog scope (default: all — processes interview 750 first, then practice 1,552).",
+        choices=["interview", "practice", "real_world", "all"],
+        help="Catalog scope (default: all — processes interview, practice, and real_world).",
     )
     parser.add_argument(
         "--langs",

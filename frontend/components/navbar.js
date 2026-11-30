@@ -40,26 +40,29 @@
       ? "p-1.5 sm:px-2.5 sm:py-1 rounded-md text-[13px] font-medium bg-white/[0.08] text-white border border-white/[0.1] flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
       : "p-1.5 sm:px-2.5 sm:py-1 rounded-md text-[13px] font-medium text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.05] flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0";
 
-  // Clicking the LintIQ logo always returns to mode-selector.html so users can switch modes anytime
-  const brandHref = "mode-selector.html";
+  // Clicking the LintIQ logo always returns to index.html (landing page); Modes switches catalogs
+  const brandHref = "index.html";
   const activeMode =
     typeof getActiveMode === "function"
       ? getActiveMode()
       : (() => {
           try {
             const p = new URLSearchParams(window.location.search).get("mode");
-            if (p === "practice" || p === "interview") {
+            if (p === "practice" || p === "interview" || p === "real_world") {
               sessionStorage.setItem("lintiq_mode", p);
               return p;
             }
             const s = sessionStorage.getItem("lintiq_mode");
-            if (s === "practice" || s === "interview") return s;
+            if (s === "practice" || s === "interview" || s === "real_world") return s;
           } catch (_) {}
           return "practice";
         })();
   const encodedMode = encodeURIComponent(activeMode);
   const directoryHref = `problem-directory.html?mode=${encodedMode}`;
-  const workspaceHref = `index.html?mode=${encodedMode}`;
+  const workspaceHref =
+    page === "landing"
+      ? "workspace.html?mode=real_world&id=1"
+      : `workspace.html?mode=${encodedMode}`;
 
   if (!document.getElementById("lintiq-navbar-responsive-style")) {
     const navStyle = document.createElement("style");
@@ -242,7 +245,7 @@
   <header id="lintiq-top-header" class="h-12 bg-surface border-b border-white/[0.07] px-3 sm:px-5 flex items-center justify-between gap-2 shrink-0 ${page === "workspace" ? "relative z-40" : "sticky top-0 z-40"} select-none">
     <!-- Left: Brand + Page Tabs -->
     <div class="lintiq-nav-left flex items-center gap-2 sm:gap-3 shrink-0">
-      <a href="${brandHref}" class="flex items-center gap-2 text-white font-semibold tracking-[-0.02em] shrink-0" title="Switch Practice / Interview Mode">
+      <a href="${brandHref}" class="flex items-center gap-2 text-white font-semibold tracking-[-0.02em] shrink-0" title="LintIQ Home">
         <span class="lintiq-brand-dot w-2 h-2 rounded-full bg-accent inline-block"></span>
         <span class="lintiq-brand-name text-[15px] sm:text-base">Lint<span class="text-accent">IQ</span></span>
       </a>
@@ -257,8 +260,10 @@
             <span>←</span><span class="hidden sm:inline">Problem List</span>
           </a>
           <a href="${workspaceHref}" class="lintiq-nav-pill lintiq-nav-workspace-tab hidden md:inline-block ${pill(true)}">Workspace</a>
+          <a href="mode-selector.html" class="lintiq-nav-pill hidden lg:inline-block ${pill(false)}">Modes</a>
         `
             : `
+          <a href="mode-selector.html" class="lintiq-nav-pill ${pill(page === "modes")}">Modes</a>
           <a href="${directoryHref}" class="lintiq-nav-pill ${pill(page === "directory")}">Problem List</a>
           <a href="${workspaceHref}" class="lintiq-nav-pill lintiq-nav-workspace-tab hidden md:inline-block ${pill(false)}">Workspace</a>
         `
@@ -349,7 +354,7 @@
       ${
         page === "directory"
           ? `
-        <a id="btn-ai-bug" href="index.html?mode=${encodedMode}&ai=1" class="flex items-center gap-1.5 bg-white/[0.05] hover:bg-white/[0.09] border border-white/[0.08] text-zinc-200 px-2.5 py-1 rounded-md transition text-[13px] font-medium whitespace-nowrap" title="Generate Instant AI Bug">
+        <a id="btn-ai-bug" href="workspace.html?mode=${encodedMode}&ai=1" class="flex items-center gap-1.5 bg-white/[0.05] hover:bg-white/[0.09] border border-white/[0.08] text-zinc-200 px-2.5 py-1 rounded-md transition text-[13px] font-medium whitespace-nowrap" title="Generate Instant AI Bug">
           <span>✨</span><span class="hidden sm:inline">Instant AI Bug</span>
         </a>
       `
@@ -371,6 +376,9 @@
         <div id="settings-popover-menu" role="menu"
           class="hidden absolute right-0 mt-2 w-56 bg-[#141822] border border-surface-border rounded-xl py-2 px-1.5 shadow-2xl shadow-black/80 z-50 select-none">
           <div id="settings-mobile-nav-group">
+            <a href="mode-selector.html" class="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium text-gray-200 hover:bg-surface-hover hover:text-white transition text-left">
+              <span>⇄</span><span>Modes</span>
+            </a>
             <a href="${directoryHref}" class="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium text-emerald-400 hover:bg-surface-hover transition text-left">
               <span>📋</span><span>Problem List</span>
             </a>

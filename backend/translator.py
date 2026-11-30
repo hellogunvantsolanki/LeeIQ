@@ -25,8 +25,9 @@ _call_gemini_api = _DEFAULT_CALL_GEMINI_API
 TRANSLATION_MODELS: Tuple[str, ...] = (
     "gemini-3.1-flash-lite",
     "gemini-flash-lite-latest",
-    "gemini-2.5-flash-lite",
-    "gemini-2.5-flash",
+    "gemini-3.5-flash",
+    "gemini-3.6-flash",
+    "gemini-flash-latest",
     "gemini-3-flash-preview",
 )
 
@@ -244,6 +245,8 @@ def _call_translation_gemini_api(
         }
         if model_name.startswith("gemini-2.5"):
             gen_config["thinkingConfig"] = {"thinkingBudget": 0}
+        elif any(ver in model_name for ver in ("gemini-3.5", "gemini-3.6", "gemini-3.7")):
+            gen_config["thinkingConfig"] = {"thinkingLevel": "low"}
 
         payload = {
             "contents": [{"parts": [{"text": prompt}]}],

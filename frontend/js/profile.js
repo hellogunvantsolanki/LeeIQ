@@ -293,17 +293,23 @@ function renderActivityChart(solveDates) {
   });
 }
 
-function renderDifficultyChart(solvedIds, catalogMap) {
+function renderDifficultyChart(solvedIds, catalogMap, explicitBreakdown = null) {
   const canvas = document.getElementById("prof-difficulty-chart");
   if (!canvas || typeof Chart === "undefined") return;
 
   const counts = { "Very Easy": 0, Easy: 0, Medium: 0, Hard: 0 };
-  solvedIds.forEach(id => {
-    const prob = catalogMap.get(Number(id));
-    const diff = prob?.difficulty || "Medium";
-    if (counts[diff] !== undefined) counts[diff]++;
-    else counts.Medium++;
-  });
+  if (explicitBreakdown && typeof explicitBreakdown === "object") {
+    ["Very Easy", "Easy", "Medium", "Hard"].forEach((tier) => {
+      counts[tier] = Number(explicitBreakdown[tier]?.solved || 0);
+    });
+  } else {
+    solvedIds.forEach((id) => {
+      const prob = catalogMap.get(Number(id));
+      const diff = prob?.difficulty || "Medium";
+      if (counts[diff] !== undefined) counts[diff]++;
+      else counts.Medium++;
+    });
+  }
 
   if (difficultyChartInstance) difficultyChartInstance.destroy();
   difficultyChartInstance = new Chart(canvas, {
@@ -330,18 +336,18 @@ function renderDifficultyChart(solvedIds, catalogMap) {
   });
 }
 
-function renderRecentPatchesFeed(recentSolves, catalogMap, isSignedIn) {
+function renderRecentPatchesFeed(recentRows, catalogMap, isSignedIn) {
   const patchesEl = document.getElementById("prof-recent-patches");
   if (!patchesEl) return;
 
-  if (!Array.isArray(recentSolves) || recentSolves.length === 0) {
+  if (!Array.isArray(recentRows) || recentRows.length === 0) {
     const signInHint = !isSignedIn
       ? `<button type="button" onclick="openAuthModal()" class="px-4 py-2 rounded-lg bg-surface-container hover:bg-surface-hover border border-surface-border text-gray-200 font-semibold transition cursor-pointer">Sign In</button>`
       : "";
     patchesEl.innerHTML = `
       <div class="py-10 px-4 text-center space-y-3 bg-surface-container/30 border border-surface-border/60 rounded-lg">
-        <div class="text-sm font-semibold text-white">No verified patches submitted yet</div>
-        <p class="text-xs text-gray-400 max-w-md mx-auto">Solve a bug in the Workspace to light up your activity heatmap and track your streak.</p>
+        <div class="text-sm font-semibold text-white">No submissions yet — solve your first bug!</div>
+        <p class="text-xs text-gray-400 max-w-md mx-auto">Solve a bug in the Workspace to record server-verified submissions, XP, and streaks.</p>
         <div class="flex items-center justify-center gap-2 pt-1">
           ${signInHint}
           <a href="problem-directory.html" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-accent hover:bg-accent-hover text-black font-semibold transition">
@@ -353,12 +359,30 @@ function renderRecentPatchesFeed(recentSolves, catalogMap, isSignedIn) {
     return;
   }
 
-  patchesEl.innerHTML = recentSolves.map(row => {
+  patchesEl.innerHTML = recentRows.map((row) => {
     const pid = Number(row.problem_id);
     const prob = catalogMap.get(pid);
-    const title = row.title || prob?.title || `Challenge #${pid}`;
+    const title = row.problem_title || row.title || prob?.title || `Challenge #${pid}`;
     const diff = row.difficulty || prob?.difficulty || "";
-    const cat = row.category || prob?.category || "";
+    const rawMode = String(row.mode || "practice").toLowerCase();
+    const modeVal =
+      rawMode === "interview"
+        ? "interview"
+        : rawMode === "real_world"
+          ? "real_world"
+          : "practice";
+    const modeLabel =
+      modeVal === "interview"
+        ? "Interview"
+        : modeVal === "real_world"
+          ? "Real World"
+          : "Practice";
+    const modeClass =
+      modeVal === "interview"
+        ? "bg-amber-500/10 text-amber-300 border-amber-500/25"
+        : modeVal === "real_world"
+          ? "bg-sky-500/10 text-sky-300 border-sky-500/25"
+          : "bg-emerald-500/10 text-emerald-300 border-emerald-500/25";
     const diffClass = diff === "Very Easy"
       ? "bg-cyan-500/10 text-cyan-300 border-cyan-500/25"
       : diff === "Easy"
@@ -367,25 +391,47 @@ function renderRecentPatchesFeed(recentSolves, catalogMap, isSignedIn) {
           ? "bg-rose-500/10 text-rose-400 border-rose-500/25"
           : "bg-amber-500/10 text-amber-400 border-amber-500/25";
 
-    const ts = row.solved_at || row.created_at;
+    const statusVal = String(row.status || "passed").toLowerCase();
+    const statusLabel = statusVal === "passed"
+      ? "Passed"
+      : statusVal === "timed_out"
+        ? "Timed Out"
+        : statusVal === "rejected"
+          ? "Rejected"
+          : "Failed";
+    const statusClass = statusVal === "passed"
+      ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+      : statusVal === "timed_out"
+        ? "bg-amber-500/15 text-amber-300 border-amber-500/30"
+        : "bg-rose-500/15 text-rose-300 border-rose-500/30";
+
+    const langLabel = row.language ? String(row.language) : "";
+    const elapsedSec = row.elapsed_seconds !== undefined && row.elapsed_seconds !== null
+      ? `${Number(row.elapsed_seconds)}s`
+      : "";
+    const ts = row.created_at || row.solved_at;
     const when = ts
       ? new Date(ts).toLocaleDateString(undefined, { month: "short", day: "numeric" })
       : "";
-    const gradeLabel = row.best_grade || row.patch_grade || "";
-    const grade = gradeLabel
-      ? `<span class="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 text-[11px] font-medium">${escapeHtml(gradeLabel)}</span>`
-      : "";
+    const gradeLabel = row.patch_grade || row.best_grade || "";
+    const xpVal = Number(row.xp_awarded || 0);
 
     return `
-      <a href="index.html?id=${encodeURIComponent(pid)}" class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3.5 rounded-lg bg-white/[0.02] border border-white/[0.07] hover:border-white/20 transition">
-        <div class="flex items-center gap-2.5 flex-wrap min-w-0">
+      <a href="workspace.html?mode=${encodeURIComponent(modeVal)}&id=${encodeURIComponent(pid)}" class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3.5 rounded-lg bg-white/[0.02] border border-white/[0.07] hover:border-white/20 transition">
+        <div class="flex items-center gap-2 flex-wrap min-w-0">
           <span class="text-zinc-500 tabular-nums shrink-0">${escapeHtml(pid)}.</span>
           <span class="font-medium text-zinc-100 truncate">${escapeHtml(title)}</span>
+          <span class="text-[11px] font-medium px-1.5 py-0.5 rounded border ${statusClass}">${statusLabel}</span>
+          <span class="text-[11px] font-medium px-1.5 py-0.5 rounded border ${modeClass}">${modeLabel}</span>
           ${diff ? `<span class="text-[11px] font-medium px-1.5 py-0.5 rounded border ${diffClass}">${escapeHtml(diff)}</span>` : ""}
-          ${cat ? `<span class="text-[11px] text-sky-400">${escapeHtml(cat)}</span>` : ""}
-          ${grade}
+          ${langLabel ? `<span class="text-[11px] font-mono text-zinc-400">${escapeHtml(langLabel)}</span>` : ""}
+          ${gradeLabel && statusVal === "passed" ? `<span class="px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 text-[11px] font-medium">${escapeHtml(gradeLabel)}</span>` : ""}
         </div>
-        <span class="text-xs text-zinc-500 tabular-nums shrink-0">${escapeHtml(when)}</span>
+        <div class="flex items-center gap-3 text-xs text-zinc-400 tabular-nums shrink-0">
+          ${elapsedSec ? `<span>⏱ ${escapeHtml(elapsedSec)}</span>` : ""}
+          ${xpVal > 0 ? `<span class="text-emerald-400 font-medium">+${xpVal} xp</span>` : ""}
+          <span class="text-zinc-500">${escapeHtml(when)}</span>
+        </div>
       </a>
     `;
   }).join("");
@@ -457,11 +503,15 @@ async function loadPublicProfileMode(publicUsername, catalogMap) {
   const langEl = document.getElementById("prof-lang");
   const joinedEl = document.getElementById("prof-joined");
 
+  const rankEl = document.getElementById("prof-rank");
+  const modeSplitEl = document.getElementById("prof-mode-split");
+  const passRateEl = document.getElementById("prof-pass-rate");
+
   shareActions?.classList.add("hidden");
   publicBadge?.classList.remove("hidden");
 
   try {
-    const res = await fetch(`${API}/public-profile/${encodeURIComponent(publicUsername)}`);
+    const res = await fetch(`${API}/api/profile/${encodeURIComponent(publicUsername)}`);
     if (res.status === 404) {
       contentWrapper?.classList.add("hidden");
       notFoundEl?.classList.remove("hidden");
@@ -469,38 +519,44 @@ async function loadPublicProfileMode(publicUsername, catalogMap) {
     }
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
-    const data = await res.json();
+    const raw = await res.json();
+    const prof = raw.profile || raw;
     notFoundEl?.classList.add("hidden");
     contentWrapper?.classList.remove("hidden");
 
-    const uname = data.username || publicUsername;
+    const uname = prof.display_name || prof.username || publicUsername;
     activeShareUsername = uname;
     document.title = `${uname} — LintIQ Public Profile`;
 
     if (nameEl) nameEl.textContent = uname;
     if (avatarBox) avatarBox.textContent = getInitials(uname);
-    if (tierBadge) tierBadge.textContent = `★ ${data.tier || computeClientRankTier(data.score || 0)}`;
-    if (bioEl) bioEl.textContent = `Public LintIQ Developer Profile • ${Number(data.total_active_days || 0)} active debugging days`;
+    if (tierBadge) tierBadge.textContent = `★ ${prof.tier || computeClientRankTier(prof.score || 0)}`;
+    if (bioEl) bioEl.textContent = `Public LintIQ Developer Profile • ${Number(prof.total_active_days || 0)} active debugging days`;
 
-    const unifiedStreak = Number(data.current_streak ?? data.streak ?? 0);
-    if (scoreEl) scoreEl.textContent = Number(data.score || 0).toLocaleString();
-    if (solvesEl) solvesEl.textContent = String(Number(data.solves || 0));
+    const unifiedStreak = Number(prof.current_streak ?? prof.streak ?? 0);
+    if (rankEl) rankEl.textContent = prof.rank ? `#${prof.rank}` : "Unranked";
+    if (scoreEl) scoreEl.textContent = Number(prof.score || 0).toLocaleString();
+    if (solvesEl) solvesEl.textContent = String(Number(prof.solved_count ?? prof.solves ?? 0));
+    if (modeSplitEl) modeSplitEl.textContent = "Verified Public Stats";
+    if (passRateEl) passRateEl.textContent = "-";
     if (streakEl) streakEl.textContent = String(unifiedStreak);
-    if (langEl) langEl.textContent = "Python";
+    if (langEl) langEl.textContent = "Multi-Lang";
     if (joinedEl) joinedEl.textContent = "Public";
 
-    cachedSolveDates = Array.isArray(data.solve_dates) ? data.solve_dates : [];
-    const recentSolves = Array.isArray(data.recent_solves) ? data.recent_solves : [];
-    const solvedIdSet = new Set(recentSolves.map(r => Number(r.problem_id)).filter(Number.isFinite));
+    cachedSolveDates = Array.isArray(raw.solve_dates) ? raw.solve_dates : [];
+    const recentSolves = Array.isArray(raw.solved_challenges)
+      ? raw.solved_challenges.map((c) => ({ ...c, problem_id: c.id, status: "passed" }))
+      : (Array.isArray(raw.recent_solves) ? raw.recent_solves : []);
+    const solvedIdSet = new Set(recentSolves.map((r) => Number(r.problem_id || r.id)).filter(Number.isFinite));
 
     populateHeatmapYearOptions(cachedSolveDates);
     renderActivityHeatmap(cachedSolveDates, selectedHeatmapYear, {
-      total_active_days: data.total_active_days || 0,
+      total_active_days: prof.total_active_days || 0,
       current_streak: unifiedStreak,
-      max_streak: data.max_streak || unifiedStreak,
+      max_streak: prof.best_streak || prof.max_streak || unifiedStreak,
     });
     renderActivityChart(cachedSolveDates);
-    renderDifficultyChart(solvedIdSet, catalogMap);
+    renderDifficultyChart(solvedIdSet, catalogMap, raw.breakdown?.difficulty || null);
     renderRecentPatchesFeed(recentSolves, catalogMap, true);
   } catch (err) {
     console.error("Failed to load public profile:", err);
@@ -511,6 +567,7 @@ async function loadPublicProfileMode(publicUsername, catalogMap) {
 
 async function loadProfilePage() {
   const notFoundEl = document.getElementById("prof-not-found");
+  const loggedOutGateEl = document.getElementById("prof-logged-out-gate");
   const contentWrapper = document.getElementById("prof-content-wrapper");
   const nameEl = document.getElementById("prof-name");
   const bioEl = document.getElementById("prof-bio");
@@ -518,16 +575,30 @@ async function loadProfilePage() {
   const tierBadge = document.getElementById("prof-tier-badge");
   const publicBadge = document.getElementById("prof-public-badge");
   const shareActions = document.getElementById("prof-share-actions");
+  const rankEl = document.getElementById("prof-rank");
   const scoreEl = document.getElementById("prof-score");
   const solvesEl = document.getElementById("prof-solves");
+  const modeSplitEl = document.getElementById("prof-mode-split");
+  const passRateEl = document.getElementById("prof-pass-rate");
   const streakEl = document.getElementById("prof-streak");
   const langEl = document.getElementById("prof-lang");
   const joinedEl = document.getElementById("prof-joined");
   const catalogTotalEl = document.getElementById("prof-catalog-total");
 
+  const rawPublicUsername = new URLSearchParams(window.location.search).get("u") || "";
+  const publicUsername = rawPublicUsername.replace(/[\x00-\x1f\x7f<>\"'`;/\\]/g, "").trim().slice(0, 64);
+
+  if (!publicUsername && (!currentUser || !currentSession?.access_token)) {
+    activeShareUsername = "";
+    notFoundEl?.classList.add("hidden");
+    contentWrapper?.classList.add("hidden");
+    loggedOutGateEl?.classList.remove("hidden");
+    return;
+  }
+
+  loggedOutGateEl?.classList.add("hidden");
   bindHeatmapTooltip();
 
-  // Load problem catalog metadata for titles & difficulty breakdown
   const catalogMap = new Map();
   try {
     const headers = {};
@@ -537,15 +608,13 @@ async function loadProfilePage() {
     const catRes = await fetch(`${API}/problems?category=All&difficulty=All&limit=5000`, { headers });
     if (catRes.ok) {
       const catData = await catRes.json();
-      (catData.problems || []).forEach(p => catalogMap.set(Number(p.id), p));
+      (catData.problems || []).forEach((p) => catalogMap.set(Number(p.id), p));
       if (catalogTotalEl) catalogTotalEl.textContent = `${catalogMap.size.toLocaleString()} Challenges`;
     }
   } catch (err) {
     console.warn("Catalog lookup fallback:", err);
   }
 
-  const rawPublicUsername = new URLSearchParams(window.location.search).get("u") || "";
-  const publicUsername = rawPublicUsername.replace(/[\x00-\x1f\x7f<>\"'`;/\\]/g, "").trim().slice(0, 64);
   if (publicUsername) {
     await loadPublicProfileMode(publicUsername, catalogMap);
     return;
@@ -561,165 +630,121 @@ async function loadProfilePage() {
     userSettingsProfile = JSON.parse(localStorage.getItem(`lintiq_user_profile_${uid}`) || "{}") || {};
   } catch (_) {}
 
-  let localProfile = {};
-  try {
-    localProfile = JSON.parse(localStorage.getItem("lintiq_profile_v1") || "{}") || {};
-  } catch (_) {}
-  localProfile = {
-    displayName: userSettingsProfile.full_name || localProfile.displayName,
-    bio: userSettingsProfile.bio || localProfile.bio,
-  };
-
   let editorPrefs = {};
   try {
     editorPrefs = JSON.parse(localStorage.getItem("lintiq_editor_prefs_v1") || "{}") || {};
   } catch (_) {}
 
-  let score = parseInt(localStorage.getItem("lintiq_score") || "0", 10);
-  let streak = typeof getEffectiveLocalStreak === "function" ? getEffectiveLocalStreak() : 0;
-  let solves = parseInt(localStorage.getItem("lintiq_solves") || "0", 10);
-
-  const langMap = { python: "Python", cpp: "C++20", javascript: "JavaScript" };
+  const langMap = { python: "Python", java: "Java 21", cpp: "C++20", javascript: "JavaScript", typescript: "TypeScript", go: "Go 1.22" };
   const activeLang = userSettingsProfile.language || editorPrefs.defaultLanguage;
   if (langEl) langEl.textContent = langMap[activeLang] || "Python";
 
-  const solvedIdSet = new Set();
-  try {
-    const localSolvedMap = JSON.parse(localStorage.getItem(`lintiq_solved_map_${uid}`) || "{}") || {};
-    Object.keys(localSolvedMap).forEach(k => {
-      const n = Number(k);
-      if (Number.isFinite(n)) solvedIdSet.add(n);
-    });
-  } catch (_) {}
-
-  if (!currentUser) {
+  if (!currentUser || !currentSession?.access_token) {
     activeShareUsername = "";
     shareActions?.classList.add("hidden");
-    const guestName = localProfile.displayName || "Guest Engineer";
+    const guestName = userSettingsProfile.full_name || "Guest Engineer";
     if (nameEl) nameEl.textContent = guestName;
     if (avatarBox) avatarBox.textContent = getInitials(guestName);
-    if (tierBadge) tierBadge.textContent = `★ ${computeClientRankTier(score)}`;
-    if (bioEl) bioEl.textContent = localProfile.bio || "Sign in to sync your Arcade Score, streak, and solve history across devices.";
-    if (scoreEl) scoreEl.textContent = score.toLocaleString();
-    if (solvesEl) solvesEl.textContent = String(Math.max(solves, solvedIdSet.size));
-    if (streakEl) streakEl.textContent = String(streak);
-    if (joinedEl) joinedEl.textContent = "Local";
+    if (tierBadge) tierBadge.textContent = "★ Unranked";
+    if (bioEl) bioEl.textContent = "Sign in to record verified submissions, XP, global rank, and interview performance.";
+    if (rankEl) rankEl.textContent = "Unranked";
+    if (scoreEl) scoreEl.textContent = "0";
+    if (solvesEl) solvesEl.textContent = "0";
+    if (modeSplitEl) modeSplitEl.textContent = "0 Practice · 0 Interview · 0 Real World";
+    if (passRateEl) passRateEl.textContent = "0%";
+    if (streakEl) streakEl.textContent = "0";
+    if (joinedEl) joinedEl.textContent = "Guest";
 
     cachedSolveDates = [];
     populateHeatmapYearOptions(cachedSolveDates);
     renderActivityHeatmap(cachedSolveDates, selectedHeatmapYear);
     renderActivityChart(cachedSolveDates);
-    renderDifficultyChart(solvedIdSet, catalogMap);
+    renderDifficultyChart(new Set(), catalogMap);
     renderRecentPatchesFeed([], catalogMap, false);
     return;
   }
 
-  const displayName = localProfile.displayName || getDisplayUsername(currentUser);
+  const fallbackDisplayName = userSettingsProfile.full_name || getDisplayUsername(currentUser);
   activeShareUsername = getDisplayUsername(currentUser);
   shareActions?.classList.remove("hidden");
-  if (nameEl) nameEl.textContent = displayName;
-  if (avatarBox) avatarBox.textContent = getInitials(displayName);
-  if (bioEl) bioEl.textContent = localProfile.bio || currentUser.email || "Verified LintIQ Bug Hunter";
+  if (nameEl) nameEl.textContent = fallbackDisplayName;
+  if (avatarBox) avatarBox.textContent = getInitials(fallbackDisplayName);
+  if (bioEl) bioEl.textContent = userSettingsProfile.bio || "Verified LintIQ Engineer";
 
   if (joinedEl && currentUser.created_at) {
     const dt = new Date(currentUser.created_at);
     joinedEl.textContent = dt.toLocaleDateString(undefined, { month: "short", year: "numeric" });
   }
 
-  let recentSolves = [];
-  let backendActivityStats = null;
-  let hasAuthoritativeStreak = false;
+  let score = 0;
+  let streak = 0;
+  let solves = 0;
+  let practiceSolved = 0;
+  let interviewSolved = 0;
+  let realWorldSolved = 0;
+  let passRate = 0;
+  let globalRank = null;
+  let tierLabel = "Bug Hunter I";
+  let diffBreakdown = null;
+  let recentSubmissions = [];
+  let backendActivityStats = { total_active_days: 0, current_streak: 0, max_streak: 0 };
+  const solvedIdSet = new Set();
   cachedSolveDates = [];
 
   try {
-    // 1. Fetch authoritative profile + solve_dates + recent_solves from backend API
-    if (currentSession?.access_token) {
-      const res = await fetch(`${API}/profile/${encodeURIComponent(currentUser.id)}`, {
-        headers: { Authorization: `Bearer ${currentSession.access_token}` }
-      });
-      if (res.ok) {
-        const data = await res.json();
-        score = Math.max(score, data.score || 0);
-        streak = Number(data.current_streak ?? data.streak ?? 0);
-        hasAuthoritativeStreak = true;
-        solves = Math.max(solves, data.solves || 0);
-        if (Array.isArray(data.solve_dates)) {
-          cachedSolveDates = data.solve_dates;
-        }
-        if (Array.isArray(data.recent_solves)) {
-          recentSolves = data.recent_solves;
-        }
-        backendActivityStats = {
-          total_active_days: data.total_active_days || 0,
-          current_streak: streak,
-          max_streak: Math.max(data.max_streak || 0, streak),
-        };
-      }
-    }
-
-    // 2. Also query Supabase user_profiles for score/solves (never overwrite IST streak with stale value)
-    const { data: supaProfile } = await supabaseClient
-      .from("user_profiles")
-      .select("score, streak, solves, tier")
-      .eq("id", currentUser.id)
-      .maybeSingle();
-
-    if (supaProfile) {
-      score = Math.max(score, supaProfile.score || 0);
-      solves = Math.max(solves, supaProfile.solves || 0);
-    }
-
-    // 3. Fallback / supplement from direct Supabase user_solves (uses solved_at, best_grade, best_points)
-    if (cachedSolveDates.length === 0 || recentSolves.length === 0) {
-      const { data: supaSolves, error: solvesErr } = await supabaseClient
-        .from("user_solves")
-        .select("problem_id, best_points, best_grade, solved_at")
-        .eq("user_id", currentUser.id)
-        .order("solved_at", { ascending: false })
-        .limit(1000);
-
-      if (!solvesErr && Array.isArray(supaSolves)) {
-        if (recentSolves.length === 0) {
-          recentSolves = supaSolves.slice(0, 20);
-        }
-        if (cachedSolveDates.length === 0) {
-          cachedSolveDates = supaSolves.map(r => r.solved_at).filter(Boolean);
-        }
-      }
-    }
-
-    if (!hasAuthoritativeStreak && typeof computeIstStreakFromSolveDates === "function") {
-      const istFallback = computeIstStreakFromSolveDates(cachedSolveDates);
-      streak = istFallback.currentStreak;
-      backendActivityStats = {
-        total_active_days: backendActivityStats?.total_active_days || 0,
-        current_streak: streak,
-        max_streak: Math.max(backendActivityStats?.max_streak || 0, istFallback.maxStreak, streak),
-      };
-    } else if (backendActivityStats) {
-      backendActivityStats.current_streak = streak;
-      backendActivityStats.max_streak = Math.max(backendActivityStats.max_streak || 0, streak);
-    } else {
-      backendActivityStats = { current_streak: streak, max_streak: streak };
-    }
-
-    recentSolves.forEach(r => {
-      const n = Number(r.problem_id);
-      if (Number.isFinite(n)) solvedIdSet.add(n);
+    const res = await fetch(`${API}/api/profile/me`, {
+      headers: { Authorization: `Bearer ${currentSession.access_token}` },
     });
+    if (res.ok) {
+      const data = await res.json();
+      const ident = data.identity || {};
+      const resolvedName = userSettingsProfile.full_name || ident.display_name || ident.username || fallbackDisplayName;
+      if (nameEl) nameEl.textContent = resolvedName;
+      if (avatarBox) avatarBox.textContent = ident.initials || getInitials(resolvedName);
+      activeShareUsername = ident.username || activeShareUsername;
+
+      score = Number(data.total_xp ?? data.score ?? 0);
+      streak = Number(data.current_streak ?? data.streak ?? 0);
+      solves = Number(data.total_solved ?? data.solves ?? 0);
+      practiceSolved = Number(data.practice_solved ?? 0);
+      interviewSolved = Number(data.interview_solved ?? 0);
+      realWorldSolved = Number(data.real_world_solved ?? 0);
+      passRate = Number(data.pass_rate ?? 0);
+      globalRank = ident.rank ?? data.rank ?? null;
+      tierLabel = ident.tier || data.tier || computeClientRankTier(score);
+      diffBreakdown = data.difficulty_breakdown || null;
+      cachedSolveDates = Array.isArray(data.solve_dates) ? data.solve_dates : [];
+      recentSubmissions = Array.isArray(data.recent_submissions) && data.recent_submissions.length > 0
+        ? data.recent_submissions
+        : (Array.isArray(data.recent_solves) ? data.recent_solves.map((s) => ({ ...s, status: "passed" })) : []);
+
+      backendActivityStats = {
+        total_active_days: Number(data.total_active_days || 0),
+        current_streak: streak,
+        max_streak: Math.max(Number(data.max_streak || 0), streak),
+      };
+
+      (data.recent_solves || []).forEach((r) => {
+        const n = Number(r.problem_id);
+        if (Number.isFinite(n)) solvedIdSet.add(n);
+      });
+    }
   } catch (err) {
-    console.warn("Profile load fallback:", err);
+    console.warn("Live /api/profile/me load failed:", err);
   }
 
   populateHeatmapYearOptions(cachedSolveDates);
   renderActivityHeatmap(cachedSolveDates, selectedHeatmapYear, backendActivityStats);
   renderActivityChart(cachedSolveDates);
-  renderDifficultyChart(solvedIdSet, catalogMap);
-  renderRecentPatchesFeed(recentSolves, catalogMap, true);
+  renderDifficultyChart(solvedIdSet, catalogMap, diffBreakdown);
+  renderRecentPatchesFeed(recentSubmissions, catalogMap, true);
 
-  if (tierBadge) tierBadge.textContent = `★ ${computeClientRankTier(score)}`;
+  if (rankEl) rankEl.textContent = globalRank ? `#${globalRank}` : "Unranked";
+  if (tierBadge) tierBadge.textContent = `★ ${tierLabel}`;
   if (scoreEl) scoreEl.textContent = score.toLocaleString();
-  if (solvesEl) solvesEl.textContent = String(Math.max(solves, solvedIdSet.size));
+  if (solvesEl) solvesEl.textContent = String(solves);
+  if (modeSplitEl) modeSplitEl.textContent = `${practiceSolved} Practice · ${interviewSolved} Interview · ${realWorldSolved} Real World`;
+  if (passRateEl) passRateEl.textContent = `${passRate}%`;
   if (streakEl) streakEl.textContent = String(streak);
 }
 

@@ -1,8 +1,8 @@
 /**
  * LintIQ — problem-drawer.js
- * Injects the slide-over Problem Sequence Drawer into the workspace (index.html).
+ * Injects the slide-over Problem Sequence Drawer into the workspace (workspace.html).
  *
- * Usage: Add <div id="lintiq-problem-drawer"></div> in index.html <body>, then load this script.
+ * Usage: Add <div id="lintiq-problem-drawer"></div> in workspace.html <body>, then load this script.
  * Depends on: workspace.js (closeProblemListDrawer, filterDrawerList, selectCategory, selectDifficulty, jumpToProblemById)
  */
 (function () {
@@ -11,6 +11,27 @@
 
   const drawerMode =
     typeof getActiveMode === "function" ? getActiveMode() : "practice";
+
+  const categoryBarHtml =
+    drawerMode === "real_world"
+      ? `
+          <button type="button" onclick="selectCategory('All')" data-cat="All" class="cat-pill px-2.5 py-1 rounded-lg text-xs font-medium transition bg-white/[0.08] text-white border border-white/[0.1] whitespace-nowrap shrink-0 cursor-pointer">All Sectors</button>
+          <button type="button" onclick="selectCategory('Fintech')" data-cat="Fintech" class="cat-pill px-2.5 py-1 rounded-lg text-xs font-normal transition bg-transparent border border-transparent text-zinc-400 hover:text-white hover:bg-white/[0.04] whitespace-nowrap shrink-0 cursor-pointer">Fintech</button>
+          <button type="button" onclick="selectCategory('E-Commerce')" data-cat="E-Commerce" class="cat-pill px-2.5 py-1 rounded-lg text-xs font-normal transition bg-transparent border border-transparent text-zinc-400 hover:text-white hover:bg-white/[0.04] whitespace-nowrap shrink-0 cursor-pointer">E-Commerce</button>
+          <button type="button" onclick="selectCategory('SaaS Security')" data-cat="SaaS Security" class="cat-pill px-2.5 py-1 rounded-lg text-xs font-normal transition bg-transparent border border-transparent text-zinc-400 hover:text-white hover:bg-white/[0.04] whitespace-nowrap shrink-0 cursor-pointer">SaaS Security</button>
+          <button type="button" onclick="selectCategory('Logistics')" data-cat="Logistics" class="cat-pill px-2.5 py-1 rounded-lg text-xs font-normal transition bg-transparent border border-transparent text-zinc-400 hover:text-white hover:bg-white/[0.04] whitespace-nowrap shrink-0 cursor-pointer">Logistics</button>
+          <button type="button" onclick="selectCategory('Healthcare')" data-cat="Healthcare" class="cat-pill px-2.5 py-1 rounded-lg text-xs font-normal transition bg-transparent border border-transparent text-zinc-400 hover:text-white hover:bg-white/[0.04] whitespace-nowrap shrink-0 cursor-pointer">Healthcare</button>
+        `
+      : `
+          <button type="button" onclick="selectCategory('All')" data-cat="All" class="cat-pill px-2.5 py-1 rounded-lg text-xs font-medium transition bg-white/[0.08] text-white border border-white/[0.1] whitespace-nowrap shrink-0 cursor-pointer">All Tracks</button>
+          <button type="button" onclick="selectCategory('Algorithms')" data-cat="Algorithms" class="cat-pill px-2.5 py-1 rounded-lg text-xs font-normal transition bg-transparent border border-transparent text-zinc-400 hover:text-white hover:bg-white/[0.04] whitespace-nowrap shrink-0 cursor-pointer">Algorithms</button>
+          <button type="button" onclick="selectCategory('Data Structures')" data-cat="Data Structures" class="cat-pill px-2.5 py-1 rounded-lg text-xs font-normal transition bg-transparent border border-transparent text-zinc-400 hover:text-white hover:bg-white/[0.04] whitespace-nowrap shrink-0 cursor-pointer">Data Structures</button>
+          <button type="button" onclick="selectCategory('Off-by-One')" data-cat="Off-by-One" class="cat-pill px-2.5 py-1 rounded-lg text-xs font-normal transition bg-transparent border border-transparent text-zinc-400 hover:text-white hover:bg-white/[0.04] whitespace-nowrap shrink-0 cursor-pointer">Off-by-One</button>
+          <button type="button" onclick="selectCategory('Edge Cases')" data-cat="Edge Cases" class="cat-pill px-2.5 py-1 rounded-lg text-xs font-normal transition bg-transparent border border-transparent text-zinc-400 hover:text-white hover:bg-white/[0.04] whitespace-nowrap shrink-0 cursor-pointer">Edge Cases</button>
+          <button type="button" onclick="selectCategory('Type Coercion')" data-cat="Type Coercion" class="cat-pill px-2.5 py-1 rounded-lg text-xs font-normal transition bg-transparent border border-transparent text-zinc-400 hover:text-white hover:bg-white/[0.04] whitespace-nowrap shrink-0 cursor-pointer">Type Coercion</button>
+          <button type="button" onclick="selectCategory('Memory & State')" data-cat="Memory & State" class="cat-pill px-2.5 py-1 rounded-lg text-xs font-normal transition bg-transparent border border-transparent text-zinc-400 hover:text-white hover:bg-white/[0.04] whitespace-nowrap shrink-0 cursor-pointer">Memory & State</button>
+          <button type="button" onclick="selectCategory('Concurrency')" data-cat="Concurrency" class="cat-pill px-2.5 py-1 rounded-lg text-xs font-normal transition bg-transparent border border-transparent text-zinc-400 hover:text-white hover:bg-white/[0.04] whitespace-nowrap shrink-0 cursor-pointer">Concurrency</button>
+        `;
 
   slot.outerHTML = `
   <!-- Hidden fallback container so workspace.js inline sequence updates never error -->
@@ -40,14 +61,7 @@
       <!-- Track Filter Pills & Search / Difficulty Bar -->
       <div class="px-4 py-3 border-b border-white/[0.07] bg-white/[0.02] space-y-2.5 shrink-0">
         <div id="category-bar" class="flex items-center gap-1.5 overflow-x-auto pb-1">
-          <button type="button" onclick="selectCategory('All')" data-cat="All" class="cat-pill px-2.5 py-1 rounded-lg text-xs font-medium transition bg-white/[0.08] text-white border border-white/[0.1] whitespace-nowrap shrink-0 cursor-pointer">All Tracks</button>
-          <button type="button" onclick="selectCategory('Algorithms')" data-cat="Algorithms" class="cat-pill px-2.5 py-1 rounded-lg text-xs font-normal transition bg-transparent border border-transparent text-zinc-400 hover:text-white hover:bg-white/[0.04] whitespace-nowrap shrink-0 cursor-pointer">Algorithms</button>
-          <button type="button" onclick="selectCategory('Data Structures')" data-cat="Data Structures" class="cat-pill px-2.5 py-1 rounded-lg text-xs font-normal transition bg-transparent border border-transparent text-zinc-400 hover:text-white hover:bg-white/[0.04] whitespace-nowrap shrink-0 cursor-pointer">Data Structures</button>
-          <button type="button" onclick="selectCategory('Off-by-One')" data-cat="Off-by-One" class="cat-pill px-2.5 py-1 rounded-lg text-xs font-normal transition bg-transparent border border-transparent text-zinc-400 hover:text-white hover:bg-white/[0.04] whitespace-nowrap shrink-0 cursor-pointer">Off-by-One</button>
-          <button type="button" onclick="selectCategory('Edge Cases')" data-cat="Edge Cases" class="cat-pill px-2.5 py-1 rounded-lg text-xs font-normal transition bg-transparent border border-transparent text-zinc-400 hover:text-white hover:bg-white/[0.04] whitespace-nowrap shrink-0 cursor-pointer">Edge Cases</button>
-          <button type="button" onclick="selectCategory('Type Coercion')" data-cat="Type Coercion" class="cat-pill px-2.5 py-1 rounded-lg text-xs font-normal transition bg-transparent border border-transparent text-zinc-400 hover:text-white hover:bg-white/[0.04] whitespace-nowrap shrink-0 cursor-pointer">Type Coercion</button>
-          <button type="button" onclick="selectCategory('Memory & State')" data-cat="Memory & State" class="cat-pill px-2.5 py-1 rounded-lg text-xs font-normal transition bg-transparent border border-transparent text-zinc-400 hover:text-white hover:bg-white/[0.04] whitespace-nowrap shrink-0 cursor-pointer">Memory & State</button>
-          <button type="button" onclick="selectCategory('Concurrency')" data-cat="Concurrency" class="cat-pill px-2.5 py-1 rounded-lg text-xs font-normal transition bg-transparent border border-transparent text-zinc-400 hover:text-white hover:bg-white/[0.04] whitespace-nowrap shrink-0 cursor-pointer">Concurrency</button>
+          ${categoryBarHtml}
         </div>
 
         <div class="flex items-center gap-2">

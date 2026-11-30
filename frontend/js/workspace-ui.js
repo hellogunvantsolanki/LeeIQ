@@ -1,6 +1,6 @@
 /**
  * LintIQ — workspace-ui.js
- * All UI controller logic for the workspace page (index.html):
+ * All UI controller logic for the workspace page (workspace.html):
  *   - Left-pane tab switching (Description / Scratchpad)
  *   - Tray tab switching (Testcase / Sandbox Output) & collapse
  *   - Editor fullscreen toggle & code formatting

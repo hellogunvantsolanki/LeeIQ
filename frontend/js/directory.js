@@ -18,13 +18,15 @@ function getDirectoryMode() {
     return window.getActiveMode();
   }
   try {
-    const urlMode = new URLSearchParams(window.location.search).get("mode");
-    if (urlMode === "interview" || urlMode === "practice") {
-      sessionStorage.setItem("lintiq_mode", urlMode);
-      return urlMode;
+    const rawUrl = new URLSearchParams(window.location.search).get("mode");
+    const normUrl = String(rawUrl || "").trim().toLowerCase();
+    if (normUrl === "interview" || normUrl === "practice" || normUrl === "real_world" || normUrl === "real-world") {
+      const m = normUrl === "real-world" ? "real_world" : normUrl;
+      sessionStorage.setItem("lintiq_mode", m);
+      return m;
     }
-    const saved = sessionStorage.getItem("lintiq_mode");
-    if (saved === "interview" || saved === "practice") return saved;
+    const saved = String(sessionStorage.getItem("lintiq_mode") || "").trim().toLowerCase();
+    if (saved === "interview" || saved === "practice" || saved === "real_world") return saved;
   } catch (_) {}
   return "practice";
 }
@@ -32,9 +34,9 @@ function getDirectoryMode() {
 function buildWorkspaceProblemUrl(problemId = null) {
   const mode = encodeURIComponent(getDirectoryMode());
   if (problemId !== null && problemId !== undefined && problemId !== "") {
-    return `index.html?mode=${mode}&id=${encodeURIComponent(problemId)}`;
+    return `workspace.html?mode=${mode}&id=${encodeURIComponent(problemId)}`;
   }
-  return `index.html?mode=${mode}`;
+  return `workspace.html?mode=${mode}`;
 }
 
 function formatTimeAgo(timestampMs) {
@@ -124,14 +126,25 @@ async function syncDirUserStats() {
       }
 
       // Also pull cloud solved problem IDs & fallback IST streak if backend wasn't reached
-      const { data: cloudSolves } = await supabaseClient
+      let cloudSolves = null;
+      const cloudResWithMode = await supabaseClient
         .from("user_solves")
-        .select("problem_id, solved_at")
+        .select("problem_id, mode, solved_at")
         .eq("user_id", currentUser.id);
+      if (!cloudResWithMode.error && Array.isArray(cloudResWithMode.data)) {
+        cloudSolves = cloudResWithMode.data;
+      } else {
+        const legacyRes = await supabaseClient
+          .from("user_solves")
+          .select("problem_id, solved_at")
+          .eq("user_id", currentUser.id);
+        cloudSolves = legacyRes.data;
+      }
 
       if (Array.isArray(cloudSolves)) {
-        if (getDirectoryMode() === "practice") {
-          cloudSolves.forEach((row) => {
+        const dirMode = getDirectoryMode();
+        if (dirMode === "practice" || dirMode === "real_world") {
+          _filterCloudSolvesForMode(cloudSolves, dirMode).forEach((row) => {
             const n = Number(row.problem_id);
             if (Number.isFinite(n)) solvedIdSet.add(n);
           });
@@ -160,7 +173,55 @@ async function syncDirUserStats() {
     `${Math.max(solves, solvedIdSet.size)} Bugs`;
 }
 
-// --- 4. FETCH CATEGORIES & FULL PROBLEM CATALOG ---
+function setupRealWorldDirectoryControls() {
+  const mode = getDirectoryMode();
+  const sectorSelect = document.getElementById("dir-sector");
+  const catBar = document.getElementById("dir-category-bar");
+  const headerSubtitle = document.getElementById("dir-header-subtitle");
+  if (sectorSelect) {
+    sectorSelect.classList.toggle("hidden", mode !== "real_world");
+  }
+  if (mode === "real_world" && catBar) {
+    const sectors = [
+      { key: "All", label: "All Sectors" },
+      { key: "Fintech", label: "Fintech" },
+      { key: "E-Commerce", label: "E-Commerce" },
+      { key: "SaaS Security", label: "SaaS Security" },
+      { key: "Logistics", label: "Logistics" },
+      { key: "Healthcare", label: "Healthcare" },
+    ];
+    catBar.innerHTML = sectors
+      .map((s, idx) => {
+        const cls =
+          idx === 0
+            ? "dir-cat-pill px-3 py-1.5 rounded-lg font-medium bg-white/[0.08] text-white border border-white/[0.1] shrink-0 cursor-pointer transition"
+            : "dir-cat-pill px-3 py-1.5 rounded-lg font-normal bg-transparent border border-transparent text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.04] shrink-0 cursor-pointer transition";
+        return `<button onclick="setDirCategory('${s.key}')" data-cat="${s.key}" class="${cls}">${s.label} <span class="ml-1 opacity-65 tabular-nums" id="cat-count-${s.key}">${idx === 0 ? "..." : ""}</span></button>`;
+      })
+      .join("");
+  }
+  if (headerSubtitle && mode === "real_world") {
+    headerSubtitle.textContent =
+      "Production incidents, security flaws & real-world service bugs.";
+  }
+}
+
+function handleDirSectorChange(sectorValue) {
+  setDirCategory(sectorValue || "All");
+}
+window.handleDirSectorChange = handleDirSectorChange;
+
+function syncDirActiveUIState() {}
+
+// Also filter per mode when syncing solved IDs from Supabase
+function _filterCloudSolvesForMode(cloudSolves, mode) {
+  if (!Array.isArray(cloudSolves)) return [];
+  if (mode === "interview") return [];
+  return cloudSolves.filter((row) => {
+    const rowMode = row.mode ? String(row.mode).trim().toLowerCase() : "practice";
+    return rowMode === mode;
+  });
+}
 async function loadCategories() {
   const mode = getDirectoryMode();
   try {
@@ -248,6 +309,11 @@ function setDirCategory(cat) {
   activeCategory = cat;
   currentPage = 1;
 
+  const sectorSelect = document.getElementById("dir-sector");
+  if (sectorSelect && getDirectoryMode() === "real_world") {
+    sectorSelect.value = cat || "All";
+  }
+
   document.querySelectorAll(".dir-cat-pill").forEach((btn) => {
     const isMatch = btn.getAttribute("data-cat") === cat;
     if (isMatch) {
@@ -278,9 +344,11 @@ function resetDirFilters() {
   const searchEl = document.getElementById("dir-search");
   const diffEl = document.getElementById("dir-difficulty");
   const statusEl = document.getElementById("dir-status");
+  const sectorEl = document.getElementById("dir-sector");
   if (searchEl) searchEl.value = "";
   if (diffEl) diffEl.value = "All";
   if (statusEl) statusEl.value = "All";
+  if (sectorEl) sectorEl.value = "All";
   searchQuery = "";
   activeDifficulty = "All";
   activeStatus = "All";
@@ -362,7 +430,7 @@ function updateProficiencyCard(trackProblems) {
   document.getElementById("prog-total").textContent = total.toLocaleString();
   document.getElementById("prog-pct").textContent = `${pct}%`;
 
-  const showVeryEasy = !isInterviewMode;
+  const showVeryEasy = getDirectoryMode() === "practice";
   const veryEasyOpt = document.getElementById("dir-opt-very-easy");
   if (veryEasyOpt) veryEasyOpt.hidden = !showVeryEasy;
   const veryEasyWrap = document.getElementById("prog-very-easy-wrap");
@@ -461,10 +529,12 @@ function applyFiltersAndRender() {
       const inId = String(p.id) === cleanQ;
       const inTitle = (p.title || "").toLowerCase().includes(searchQuery);
       const inCat = (p.category || "").toLowerCase().includes(searchQuery);
+      const inSector = (p.sector || "").toLowerCase().includes(searchQuery);
+      const inBugCat = (p.bug_category || "").toLowerCase().includes(searchQuery);
       const inTags =
         Array.isArray(p.tags) &&
         p.tags.some((t) => String(t).toLowerCase().includes(cleanQ));
-      if (!inId && !inTitle && !inCat && !inTags) return false;
+      if (!inId && !inTitle && !inCat && !inSector && !inBugCat && !inTags) return false;
     }
     return true;
   });
@@ -525,6 +595,13 @@ function renderTablePage() {
       const diffMeta = getDirDifficultyMeta(p.difficulty || "Medium");
       const diffBadge = `<span class="inline-flex items-center justify-center px-2 py-0.5 text-[11px] font-medium rounded whitespace-nowrap ${diffMeta.tableBadgeClass}">${escapeHtml(diffMeta.label)}</span>`;
 
+      const sectorChipHtml = p.sector
+        ? `<span class="text-[11px] bg-sky-500/10 border border-sky-500/20 px-1.5 py-0.5 rounded text-sky-300">${escapeHtml(p.sector)}</span>`
+        : "";
+      const bugCatChipHtml = p.bug_category
+        ? `<span class="text-[11px] bg-violet-500/10 border border-violet-500/20 px-1.5 py-0.5 rounded text-violet-300">${escapeHtml(p.bug_category)}</span>`
+        : "";
+
       const tagsHtml = (Array.isArray(p.tags) ? p.tags.slice(0, 3) : [])
         .map((tag) => {
           const clean = String(tag).replace(/^#+/, "").trim();
@@ -561,7 +638,7 @@ function renderTablePage() {
             <a href="${problemHref}" class="inline-flex items-baseline gap-4 font-medium text-zinc-100 hover:text-emerald-400 transition">
               <span class="text-zinc-500 tabular-nums shrink-0">${pid}.</span><span>${escapeHtml(p.title)}</span>
             </a>
-            ${tagsHtml}
+            ${sectorChipHtml}${bugCatChipHtml}${tagsHtml}
           </div>
         </td>
         <td class="py-3.5 px-4 text-center text-zinc-400 text-xs whitespace-nowrap">${escapeHtml(p.category || "General")}</td>
@@ -787,6 +864,7 @@ async function loadDailyChallenge() {
 
 // --- 8. BOOTSTRAP ---
 async function initDirectory() {
+  setupRealWorldDirectoryControls();
   await initAuth();
 
   supabaseClient.auth.onAuthStateChange(async () => {

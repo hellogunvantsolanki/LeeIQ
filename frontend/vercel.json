@@ -19,6 +19,22 @@
   ],
   "rewrites": [
     {
+      "source": "/workspace",
+      "destination": "/workspace.html"
+    },
+    {
+      "source": "/modes",
+      "destination": "/mode-selector.html"
+    },
+    {
+      "source": "/privacy",
+      "destination": "/privacy.html"
+    },
+    {
+      "source": "/terms",
+      "destination": "/terms.html"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

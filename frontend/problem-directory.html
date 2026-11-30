@@ -25,7 +25,7 @@
     />
     <meta
       property="og:image"
-      content="https://thelintiq.com/assets/og-card.png"
+      content="https://thelintiq.com/assets/og-preview.svg"
     />
     <meta name="twitter:card" content="summary_large_image" />
     <meta
@@ -38,7 +38,7 @@
     />
     <meta
       name="twitter:image"
-      content="https://thelintiq.com/assets/og-card.png"
+      content="https://thelintiq.com/assets/og-preview.svg"
     />
 
     <!-- Tailwind CSS CDN -->
@@ -97,10 +97,13 @@
         if (!glow) return;
         try {
           var p = new URLSearchParams(window.location.search).get("mode");
-          var mode = (p === "interview" || p === "practice") ? p : (sessionStorage.getItem("lintiq_mode") || "practice");
-          if (mode === "interview") {
+          var rawMode = (p === "interview" || p === "practice" || p === "real_world" || p === "real-world")
+            ? p
+            : (sessionStorage.getItem("lintiq_mode") || "practice");
+          var mode = rawMode === "real-world" ? "real_world" : rawMode;
+          if (mode === "interview" || mode === "real_world") {
             glow.classList.remove("dir-ambient-glow--practice");
-            glow.classList.add("dir-ambient-glow--interview");
+            glow.classList.add("dir-ambient-glow--" + mode);
           }
         } catch (_) {}
         var cleanupGlow = function () {
@@ -149,7 +152,7 @@
             >
               <a
                 id="daily-bug-title-link"
-                href="index.html"
+                href="workspace.html"
                 class="hover:text-emerald-300 transition"
                 >Loading daily bug...</a
               >
@@ -165,7 +168,7 @@
             <div id="daily-bug-action" class="shrink-0">
               <a
                 id="daily-bug-cta"
-                href="index.html"
+                href="workspace.html"
                 class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-white/[0.08] hover:bg-white/[0.12] border border-white/[0.1] text-white text-xs font-medium transition whitespace-nowrap"
                 >Solve Daily Bug →</a
               >
@@ -297,6 +300,19 @@
             </svg>
           </div>
           <div class="flex items-center gap-2 flex-wrap">
+            <select
+              id="dir-sector"
+              onchange="handleDirSectorChange(this.value)"
+              class="hidden bg-surface border border-white/[0.08] text-zinc-300 text-xs rounded-lg px-2.5 py-2 focus:outline-none focus:border-white/25 cursor-pointer"
+              aria-label="Filter by Real World Sector"
+            >
+              <option value="All">Sector: All Sectors</option>
+              <option value="Fintech">Fintech</option>
+              <option value="E-Commerce">E-Commerce</option>
+              <option value="SaaS Security">SaaS Security</option>
+              <option value="Logistics">Logistics</option>
+              <option value="Healthcare">Healthcare</option>
+            </select>
             <select
               id="dir-difficulty"
               onchange="handleDirFilterChange()"
@@ -475,7 +491,7 @@
           <div class="flex items-center gap-2.5 pt-5">
             <a
               id="active-resume-btn"
-              href="index.html"
+              href="workspace.html"
               class="flex-1 bg-accent hover:bg-accent-hover text-black font-semibold text-[13px] py-2 px-4 rounded-lg text-center transition whitespace-nowrap"
               >▶ Open Workspace</a
             >
