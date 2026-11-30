@@ -165,12 +165,18 @@ async function syncDirUserStats() {
 
   const dirStreakEl = document.getElementById("dir-streak");
   if (dirStreakEl) dirStreakEl.textContent = streak;
-  document.getElementById("stat-streak").textContent =
-    `${streak} ${streak === 1 ? "Day" : "Days"}`;
-  document.getElementById("stat-score").textContent =
-    `${score.toLocaleString()} pts`;
-  document.getElementById("stat-solves").textContent =
-    `${Math.max(solves, solvedIdSet.size)} Bugs`;
+  const statStreakEl = document.getElementById("stat-streak");
+  if (statStreakEl) {
+    statStreakEl.textContent = `${streak} ${streak === 1 ? "Day" : "Days"}`;
+  }
+  const statScoreEl = document.getElementById("stat-score");
+  if (statScoreEl) {
+    statScoreEl.textContent = `${score.toLocaleString()} pts`;
+  }
+  const statSolvesEl = document.getElementById("stat-solves");
+  if (statSolvesEl) {
+    statSolvesEl.textContent = `${Math.max(solves, solvedIdSet.size)} Bugs`;
+  }
 }
 
 function setupRealWorldDirectoryControls() {
@@ -423,16 +429,24 @@ function updateProficiencyCard(trackProblems) {
   const totalSolved = veryEasySolved + easySolved + medSolved + hardSolved;
   const pct = total > 0 ? ((totalSolved / total) * 100).toFixed(1) : "0.0";
 
-  document.getElementById("prog-track-label").textContent =
-    activeCategory === "All" ? "ALL TRACKS" : activeCategory.toUpperCase();
-  document.getElementById("prog-solved").textContent =
-    totalSolved.toLocaleString();
-  document.getElementById("prog-total").textContent = total.toLocaleString();
-  document.getElementById("prog-pct").textContent = `${pct}%`;
-
   const showVeryEasy = getDirectoryMode() === "practice";
   const veryEasyOpt = document.getElementById("dir-opt-very-easy");
   if (veryEasyOpt) veryEasyOpt.hidden = !showVeryEasy;
+
+  const progSolvedEl = document.getElementById("prog-solved");
+  if (!progSolvedEl) return;
+
+  const trackLabelEl = document.getElementById("prog-track-label");
+  if (trackLabelEl) {
+    trackLabelEl.textContent =
+      activeCategory === "All" ? "ALL TRACKS" : activeCategory.toUpperCase();
+  }
+  progSolvedEl.textContent = totalSolved.toLocaleString();
+  const progTotalEl = document.getElementById("prog-total");
+  if (progTotalEl) progTotalEl.textContent = total.toLocaleString();
+  const progPctEl = document.getElementById("prog-pct");
+  if (progPctEl) progPctEl.textContent = `${pct}%`;
+
   const veryEasyWrap = document.getElementById("prog-very-easy-wrap");
   if (veryEasyWrap) veryEasyWrap.classList.toggle("hidden", !showVeryEasy);
   const barVeryEasy = document.getElementById("bar-very-easy");
@@ -446,21 +460,23 @@ function updateProficiencyCard(trackProblems) {
     progVeryEasy.textContent = `Very Easy: ${veryEasySolved}/${veryEasyTotal}`;
   }
 
-  document.getElementById("bar-easy").style.width =
-    total > 0 ? `${(easySolved / total) * 100}%` : "0%";
-  document.getElementById("bar-med").style.width =
-    total > 0 ? `${(medSolved / total) * 100}%` : "0%";
-  document.getElementById("bar-hard").style.width =
-    total > 0 ? `${(hardSolved / total) * 100}%` : "0%";
+  const barEasy = document.getElementById("bar-easy");
+  if (barEasy) barEasy.style.width = total > 0 ? `${(easySolved / total) * 100}%` : "0%";
+  const barMed = document.getElementById("bar-med");
+  if (barMed) barMed.style.width = total > 0 ? `${(medSolved / total) * 100}%` : "0%";
+  const barHard = document.getElementById("bar-hard");
+  if (barHard) barHard.style.width = total > 0 ? `${(hardSolved / total) * 100}%` : "0%";
 
-  document.getElementById("prog-easy").textContent =
-    `Easy: ${easySolved}/${easyTotal}`;
-  document.getElementById("prog-med").textContent =
-    `Medium: ${medSolved}/${medTotal}`;
-  document.getElementById("prog-hard").textContent =
-    `Hard: ${hardSolved}/${hardTotal}`;
-  document.getElementById("prog-remaining").textContent =
-    `${(total - totalSolved).toLocaleString()} Remaining in Track`;
+  const progEasy = document.getElementById("prog-easy");
+  if (progEasy) progEasy.textContent = `Easy: ${easySolved}/${easyTotal}`;
+  const progMed = document.getElementById("prog-med");
+  if (progMed) progMed.textContent = `Medium: ${medSolved}/${medTotal}`;
+  const progHard = document.getElementById("prog-hard");
+  if (progHard) progHard.textContent = `Hard: ${hardSolved}/${hardTotal}`;
+  const progRemaining = document.getElementById("prog-remaining");
+  if (progRemaining) {
+    progRemaining.textContent = `${(total - totalSolved).toLocaleString()} Remaining in Track`;
+  }
 }
 
 function renderActiveSessionCard() {

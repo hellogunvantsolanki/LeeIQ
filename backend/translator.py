@@ -65,8 +65,10 @@ _LANGUAGE_GUIDANCE: Dict[str, Tuple[str, str]] = {
     ),
     "cpp": (
         "C++20",
-        "Produce ONE single self-contained C++20 file with `int main()`, standard headers (`<iostream>`, `<vector>`, "
-        "`<string>`, etc. as needed), reading stdin via `std::cin` / `std::getline` and writing exact stdout via `std::cout`.",
+        "Produce ONE single self-contained C++20 file starting with `#include <bits/stdc++.h>` followed by `using namespace std;`, "
+        "clean `camelCase` helper function(s) (never `snake_case`), and `int main()`. "
+        "Read stdin cleanly (`cin >> n;` or `if (getline(cin, line) && !line.empty())`), avoid `stoi` or temporary `nStr` variables, "
+        "write exact stdout via `cout`, and never prefix identifiers with `std::`.",
     ),
     "javascript": (
         "JavaScript (Node.js 24)",
@@ -109,12 +111,105 @@ def _get_async_key_lock(cache_key: Tuple[str, int, str]) -> asyncio.Lock:
         return lock
 
 
+_CPP_STRING_OR_STD_RE = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|\bstd::')
+_CPP_TMP_STOI_RE = re.compile(
+    r"^([ \t]*)string\s+([A-Za-z_]\w*)\s*;\s*\n"
+    r"[ \t]*(?:if\s*\(\s*!\s*\(\s*cin\s*>>\s*\2\s*\)\s*\)\s*return\s+0\s*;|"
+    r"cin\s*>>\s*\2\s*;|"
+    r"if\s*\(\s*!\s*getline\s*\(\s*cin\s*,\s*\2\s*\)\s*\)\s*return\s+0\s*;|"
+    r"getline\s*\(\s*cin\s*,\s*\2\s*\)\s*;)\s*\n"
+    r"[ \t]*(int|long\s+long|long|double|float)\s+([A-Za-z_]\w*)\s*=\s*(?:sto(?:i|ll|l|d|f)|toInt)\(\s*\2\s*\)\s*;",
+    flags=re.MULTILINE,
+)
+
+
+def _simplify_cpp_temp_stoi(code: str) -> str:
+    """Replaces `string tmp; cin >> tmp; int n = stoi(tmp);` with `int n; cin >> n;` when `tmp` is unused elsewhere."""
+    def _repl(match: re.Match) -> str:
+        indent, tmp_var, num_type, target_var = match.groups()
+        # Ensure tmp_var is only used in the matched block (declaration + read + stoi)
+        outside = code[:match.start()] + code[match.end():]
+        if re.search(rf"\b{re.escape(tmp_var)}\b", outside):
+            return match.group(0)
+        return f"{indent}{num_type} {target_var};\n{indent}cin >> {target_var};"
+
+    return _CPP_TMP_STOI_RE.sub(_repl, code)
+
+
+_CPP_STD_UNDERSCORE_IDS = {
+    "unordered_map", "unordered_set", "unordered_multimap", "unordered_multiset",
+    "priority_queue", "make_pair", "make_tuple", "make_shared", "make_unique",
+    "push_back", "pop_back", "emplace_back", "push_front", "pop_front", "emplace_front",
+    "lower_bound", "upper_bound", "equal_range", "binary_search",
+    "next_permutation", "prev_permutation", "max_element", "min_element", "minmax_element",
+    "is_sorted", "to_string", "c_str", "find_first_of", "find_first_not_of",
+    "find_last_of", "find_last_not_of", "size_t", "ssize_t", "ptrdiff_t", "nullptr_t",
+    "int8_t", "int16_t", "int32_t", "int64_t", "uint8_t", "uint16_t", "uint32_t", "uint64_t",
+    "numeric_limits", "ios_base", "sync_with_stdio", "is_same", "stable_sort",
+    "partial_sort", "nth_element", "inplace_merge", "set_intersection", "set_union",
+    "set_difference", "copy_if", "remove_if", "count_if", "find_if", "all_of", "any_of",
+    "none_of", "for_each", "inner_product", "partial_sum", "adjacent_difference",
+    "string_view", "is_permutation", "lexicographical_compare", "reverse_copy",
+    "unique_copy", "rotate_copy", "fill_n", "generate_n", "iota",
+}
+_CPP_SNAKE_TOKEN_RE = re.compile(
+    r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|^\s*#[^\n]*|\b([a-z][a-z0-9]*(?:_[a-z0-9]+)+)\b',
+    flags=re.MULTILINE,
+)
+
+
+def _snake_to_camel_cpp(code: str) -> str:
+    """Converts user-defined snake_case identifiers in C++ to camelCase, preserving strings, headers, and STL names."""
+    def _repl(match: re.Match) -> str:
+        ident = match.group(1)
+        if not ident or ident in _CPP_STD_UNDERSCORE_IDS:
+            return match.group(0)
+        parts = ident.split("_")
+        return parts[0] + "".join(p[:1].upper() + p[1:] for p in parts[1:] if p)
+
+    return _CPP_SNAKE_TOKEN_RE.sub(_repl, code)
+
+
+def _normalize_cpp_using_std(code: str) -> str:
+    """Keeps only `#include <bits/stdc++.h>`, adds `using namespace std;`, strips `std::`, simplifies `cin >>`, and uses camelCase."""
+    if not code:
+        return code
+
+    stripped = _CPP_STRING_OR_STD_RE.sub(
+        lambda m: "" if m.group(0) == "std::" else m.group(0),
+        code,
+    )
+    stripped = _simplify_cpp_temp_stoi(stripped)
+    stripped = _snake_to_camel_cpp(stripped)
+
+    lines = [
+        line
+        for line in stripped.splitlines()
+        if not re.match(r"^\s*#\s*include\s*<[^>]+>", line)
+    ]
+
+    while lines and not lines[0].strip():
+        lines.pop(0)
+
+    has_using_std = any(
+        re.match(r"^\s*using\s+namespace\s+std\s*;", line) for line in lines
+    )
+    if has_using_std:
+        lines.insert(0, "#include <bits/stdc++.h>")
+    else:
+        lines = ["#include <bits/stdc++.h>", "using namespace std;", *lines]
+
+    return "\n".join(lines)
+
+
 def _clean_translated_code(raw_code: str, canonical_lang: str) -> str:
     text = str(raw_code or "").replace("\r\n", "\n").strip()
     m = _FENCE_RE.match(text)
     if m:
         text = m.group(1).strip()
     cleaned = strip_language_comments(text, canonical_lang).strip()
+    if cleaned and canonical_lang == "cpp":
+        cleaned = _normalize_cpp_using_std(cleaned).strip()
     return (cleaned + "\n") if cleaned else ""
 
 

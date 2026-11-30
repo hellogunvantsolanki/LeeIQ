@@ -2214,6 +2214,84 @@ function updateTimerDisplay() {
   }
 }
 
+function formatProblemDescriptionText(rawDesc) {
+  let text = String(rawDesc || "").trim();
+  if (!text) return "";
+  text = text.replace(/\bWrite a Python program that\b/gi, "Fix the bug in the program that");
+  text = text.replace(/\bWrite a program that\b/gi, "Fix the bug in the program that");
+  return text;
+}
+
+function renderProblemExamples(problem) {
+  const sectionEl = document.getElementById("problem-examples-section");
+  const listEl = document.getElementById("problem-examples-list");
+  if (!sectionEl || !listEl) return;
+
+  const cases = Array.isArray(problem?.test_cases)
+    ? problem.test_cases.slice(0, 3)
+    : [];
+
+  if (cases.length === 0) {
+    sectionEl.classList.add("hidden");
+    listEl.innerHTML = "";
+    return;
+  }
+
+  sectionEl.classList.remove("hidden");
+  listEl.innerHTML = cases
+    .map((tc, idx) => {
+      const rawIn = String(tc?.input ?? "").replace(/\r\n/g, "\n").trim();
+      const rawOut = String(
+        tc?.expected_output ?? tc?.output ?? tc?.expected ?? "",
+      )
+        .replace(/\r\n/g, "\n")
+        .trim();
+      const displayIn = rawIn ? escapeHtml(rawIn) : '<span class="text-zinc-500 italic">(empty)</span>';
+      const displayOut = rawOut ? escapeHtml(rawOut) : '<span class="text-zinc-500 italic">(empty)</span>';
+
+      return `
+        <div class="rounded-lg bg-[#0d1118] border border-white/[0.07] border-l-2 border-l-emerald-500/60 p-3 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-semibold text-zinc-200">Example ${idx + 1}</span>
+            <button
+              type="button"
+              onclick="useExampleTestCase(${idx})"
+              class="text-[11px] font-medium text-emerald-400 hover:text-emerald-300 hover:underline cursor-pointer"
+              title="Load Example ${idx + 1} into Testcase input"
+            >
+              Use Input
+            </button>
+          </div>
+          <div class="font-mono text-xs space-y-1.5 leading-relaxed">
+            <div class="flex items-start gap-2">
+              <span class="text-zinc-500 font-semibold shrink-0 select-none">Input:</span>
+              <pre class="text-zinc-200 whitespace-pre-wrap break-all m-0">${displayIn}</pre>
+            </div>
+            <div class="flex items-start gap-2">
+              <span class="text-zinc-500 font-semibold shrink-0 select-none">Output:</span>
+              <pre class="text-emerald-300 whitespace-pre-wrap break-all m-0">${displayOut}</pre>
+            </div>
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+window.useExampleTestCase = function (idx) {
+  const cases = Array.isArray(currentProblem?.test_cases)
+    ? currentProblem.test_cases
+    : [];
+  const tc = cases[idx];
+  if (!tc) return;
+  const stdinEl = document.getElementById("custom-stdin");
+  if (stdinEl) {
+    stdinEl.value = String(tc.input ?? "");
+    updateStdinBadge();
+  }
+  if (typeof switchTrayTab === "function") switchTrayTab("testcase");
+};
+
 // --- 6. PROBLEM LIFECYCLE (STATELESS RENDERER) ---
 function renderProblem(problem, customConsoleMsg = null) {
   if (!problem) return;
@@ -2243,7 +2321,9 @@ function renderProblem(problem, customConsoleMsg = null) {
   if (problemIdEl) problemIdEl.textContent = `${problem.id}`;
   document.getElementById("problem-title").textContent =
     `${problem.id}. ${problem.title}`;
-  document.getElementById("problem-desc").textContent = problem.description;
+  document.getElementById("problem-desc").textContent =
+    formatProblemDescriptionText(problem.description);
+  renderProblemExamples(problem);
   document.getElementById("problem-category").textContent =
     problem.category || "General";
 
