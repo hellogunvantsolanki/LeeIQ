@@ -664,7 +664,7 @@ app.add_middleware(
     allow_origins=ALLOWED_ORIGINS,
     allow_origin_regex=None if IS_PRODUCTION else r"https://lint-.*-hellogunvantsolankis-projects\.vercel\.app",
     allow_credentials=True,
-    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_methods=["GET", "HEAD", "POST", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
 )
 
@@ -702,7 +702,6 @@ ensure_db_indexes()
 
 
 @app.get("/")
-@app.get("/health")
 def root():
     return {
         "status": "OK",
@@ -710,6 +709,12 @@ def root():
         "version": "1.6.2",
         "timestamp": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
     }
+
+
+@app.api_route("/health", methods=["GET", "HEAD"])
+def health_check():
+    """Lightweight unauthenticated health probe for Render and uptime monitors."""
+    return {"status": "OK"}
 
 
 @app.get("/categories")
