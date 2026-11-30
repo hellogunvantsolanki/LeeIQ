@@ -583,3 +583,90 @@ body.dir-animate-enter #lintiq-top-header {
     transform: none !important;
   }
 }
+
+/* ─── SOLVE TIME COMPLEXITY POP SCREEN ANIMATIONS ───────────────────────────── */
+@keyframes solvePopSpring {
+  0% {
+    opacity: 0;
+    transform: scale(0.92) translateY(14px);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.015) translateY(-2px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes complexityBadgePop {
+  0% {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes complexityOrbitSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes complexityCurveDraw {
+  from {
+    stroke-dashoffset: 420;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.solve-pop-enter {
+  animation: solvePopSpring 750ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.complexity-badge-pop {
+  animation: complexityBadgePop 1200ms cubic-bezier(0.22, 1, 0.36, 1) 300ms backwards;
+}
+
+.complexity-ring-orbit {
+  transform-origin: 90px 90px;
+  animation: complexityOrbitSpin 18s linear infinite;
+}
+
+.complexity-ring-arc {
+  transition: stroke-dashoffset 5000ms cubic-bezier(0.22, 1, 0.36, 1);
+  filter: drop-shadow(0 0 8px rgba(16, 185, 129, 0.45));
+}
+
+.complexity-curve-active {
+  stroke-dasharray: 420;
+  stroke-dashoffset: 420;
+  animation: complexityCurveDraw 5000ms cubic-bezier(0.22, 1, 0.36, 1) 250ms forwards;
+  filter: drop-shadow(0 0 6px rgba(16, 185, 129, 0.55));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .solve-pop-enter,
+  .complexity-badge-pop,
+  .complexity-ring-orbit,
+  .complexity-curve-active {
+    animation: none !important;
+    stroke-dashoffset: 0 !important;
+  }
+  .complexity-ring-arc {
+    transition: none !important;
+  }
+}

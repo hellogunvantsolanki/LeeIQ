@@ -694,6 +694,7 @@ function switchLanguage(lang) {
   if (langSelect && langSelect.value !== normLang) {
     langSelect.value = normLang;
   }
+  window.syncLanguageDropdownUI?.(normLang);
 
   const filenameEl = document.getElementById("editor-filename");
   if (filenameEl) {
@@ -2137,6 +2138,7 @@ function updateTimerDisplay() {
 function renderProblem(problem, customConsoleMsg = null) {
   if (!problem) return;
 
+  window.hideSolveComplexityPop?.(true);
   activeLangRequestSeq += 1;
   setLanguageStatusPill("");
   if (!problem.starterCode || typeof problem.starterCode !== "object") {
@@ -2207,6 +2209,7 @@ function renderProblem(problem, customConsoleMsg = null) {
   if (langSelect && FILE_NAMES[targetLang]) {
     langSelect.value = targetLang;
   }
+  window.syncLanguageDropdownUI?.(targetLang);
   loadStarterCodeForLanguage(targetLang);
 
   resetTimer();
@@ -2728,6 +2731,15 @@ async function submitPatch() {
 
       updateMetrics();
       recordLintIQSolve(timerSeconds, true, runtimeMs);
+      window.showSolveComplexityPop?.({
+        code: userCode,
+        language: currentLanguage || currentProblem?.language || "python",
+        runtimeMs,
+        grade,
+        pointsEarned,
+        solveSeconds: timerSeconds,
+        problem: currentProblem,
+      });
     } else {
       const isRewriteRejection =
         result.rejected_reason === "rewrite_detected" ||
