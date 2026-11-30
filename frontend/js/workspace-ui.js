@@ -29,12 +29,14 @@ function switchLeftTab(tab) {
   const notesBtn = document.getElementById("left-tab-btn-notes");
   const descPanel = document.getElementById("left-tab-panel-desc");
   const notesPanel = document.getElementById("left-tab-panel-notes");
+  const popPanel = document.getElementById("solve-complexity-pop");
 
   const activeClasses = ["font-semibold", "text-white", "bg-surface", "border-accent"];
   const inactiveClasses = ["text-gray-400", "border-transparent"];
 
   if (tab === "notes") {
     descPanel?.classList.add("hidden");
+    popPanel?.classList.add("hidden");
     notesPanel?.classList.remove("hidden");
     descBtn?.classList.remove(...activeClasses);
     descBtn?.classList.add(...inactiveClasses);
@@ -42,6 +44,7 @@ function switchLeftTab(tab) {
     notesBtn?.classList.add(...activeClasses);
   } else {
     notesPanel?.classList.add("hidden");
+    popPanel?.classList.add("hidden");
     descPanel?.classList.remove("hidden");
     notesBtn?.classList.remove(...activeClasses);
     notesBtn?.classList.add(...inactiveClasses);
@@ -293,7 +296,7 @@ function loadEditorPrefs() {
   if (el("pref-fontsize")) el("pref-fontsize").value = prefs.fontSize || 14;
   if (el("pref-tabsize")) el("pref-tabsize").value = prefs.tabSize || 4;
   if (el("pref-minimap")) el("pref-minimap").checked = Boolean(prefs.minimap);
-  if (el("pref-wordwrap")) el("pref-wordwrap").checked = prefs.wordWrap !== "off";
+  if (el("pref-wordwrap")) el("pref-wordwrap").checked = prefs.wordWrap === "on";
   if (el("pref-autotimer")) el("pref-autotimer").checked = prefs.autoTimer !== false;
   if (el("pref-astwarn")) el("pref-astwarn").checked = prefs.astWarn !== false;
   applyEditorPrefs();
@@ -421,8 +424,413 @@ window.addEventListener("DOMContentLoaded", () => {
   }
 });
 
+// ─── SOLVE TIME COMPLEXITY ANALYZER & POP SCREEN ────────────────────────────
+let lastSolveComplexityPayload = null;
+
+function analyzeTimeComplexity(code, language) {
+  const src = String(code || "");
+  const lang = String(language || "python").toLowerCase();
+
+  // Strip comments and string literals to avoid false positives
+  const cleaned = src
+    .replace(/\/\*[\s\S]*?\*\//g, " ")
+    .replace(/\/\/.*$/gm, " ")
+    .replace(/#.*$/gm, " ")
+    .replace(/(["'`])(?:\\.|(?!\1).)*\1/g, " ");
+
+  const hasSort =
+    /\.(sort|sorted)\s*\(|Arrays\.sort\s*\(|Collections\.sort\s*\(|std::sort\s*\(|sort\.Slice\s*\(|sorted\s*\(/.test(
+      cleaned,
+    );
+  const hasBinarySearch =
+    /\bbisect\b|binary_search|\bmid\s*=/.test(cleaned) &&
+    />>\s*1|\/\/\s*2|\/\s*2/.test(cleaned);
+
+  // Estimate loop nesting depth
+  let maxLoopDepth = 0;
+  if (lang === "python" || lang === "python3") {
+    const loopStack = [];
+    const lines = cleaned.split(/\r?\n/);
+    for (const rawLine of lines) {
+      if (!rawLine.trim()) continue;
+      const indent = rawLine.match(/^(\s*)/)[1].length;
+      while (loopStack.length > 0 && indent <= loopStack[loopStack.length - 1]) {
+        loopStack.pop();
+      }
+      if (/^\s*(for|while)\b/.test(rawLine)) {
+        loopStack.push(indent);
+        if (loopStack.length > maxLoopDepth) maxLoopDepth = loopStack.length;
+      }
+    }
+    if (maxLoopDepth === 0 && /\b(for\s+\w+\s+in\b)/.test(cleaned)) {
+      maxLoopDepth = 1; // list/generator comprehension
+    }
+  } else {
+    let braceDepth = 0;
+    const loopBraceDepths = [];
+    const lines = cleaned.split(/\r?\n/);
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      const isLoop = /\b(for|while)\s*\(/.test(trimmed) || /\bfor\b.*\{/.test(trimmed);
+      if (isLoop) {
+        loopBraceDepths.push(braceDepth);
+        if (loopBraceDepths.length > maxLoopDepth) maxLoopDepth = loopBraceDepths.length;
+      }
+      for (const ch of trimmed) {
+        if (ch === "{") braceDepth += 1;
+        else if (ch === "}") {
+          braceDepth = Math.max(0, braceDepth - 1);
+          while (
+            loopBraceDepths.length > 0 &&
+            braceDepth <= loopBraceDepths[loopBraceDepths.length - 1]
+          ) {
+            loopBraceDepths.pop();
+          }
+        }
+      }
+    }
+  }
+
+  // Detect recursion
+  let recursiveCalls = 0;
+  const fnMatch =
+    cleaned.match(/\bdef\s+([A-Za-z_]\w*)\s*\(/) ||
+    cleaned.match(/\bfunction\s+([A-Za-z_]\w*)\s*\(/) ||
+    cleaned.match(/\bfunc\s+([A-Za-z_]\w*)\s*\(/);
+  if (fnMatch && fnMatch[1]) {
+    const fnName = fnMatch[1];
+    const callMatches = cleaned.match(new RegExp(`\\b${fnName}\\s*\\(`, "g")) || [];
+    recursiveCalls = Math.max(0, callMatches.length - 1);
+  }
+
+  // Space complexity heuristic
+  const allocatesCollection =
+    /\b(dict|set|list|map|unordered_map|HashMap|HashSet|ArrayList|vector|new\s+Array|make\s*\()\b/.test(
+      cleaned,
+    ) || /=\s*(\[\s*\]|\{\s*\})/.test(cleaned);
+  const spaceBigO = allocatesCollection || recursiveCalls > 0 ? "O(N)" : "O(1)";
+
+  // Choose Big-O tier
+  if (recursiveCalls >= 2 && maxLoopDepth === 0) {
+    return {
+      bigO: "O(2^N)",
+      rating: "Exponential",
+      pct: 28,
+      gradStart: "#f43f5e",
+      gradEnd: "#fb7185",
+      glowClass: "bg-rose-500",
+      pillClass: "bg-rose-500/15 text-rose-300 border-rose-500/30",
+      curvePath: "M 26 95 Q 175 90, 255 12",
+      explanation: "Branching recursion detected — consider memoization if inputs grow.",
+      spaceBigO,
+    };
+  }
+  if (maxLoopDepth >= 3) {
+    return {
+      bigO: "O(N³)",
+      rating: "Cubic",
+      pct: 32,
+      gradStart: "#f43f5e",
+      gradEnd: "#f97316",
+      glowClass: "bg-rose-500",
+      pillClass: "bg-rose-500/15 text-rose-300 border-rose-500/30",
+      curvePath: "M 26 95 Q 175 90, 255 12",
+      explanation: "Triple-nested iteration detected across input elements.",
+      spaceBigO,
+    };
+  }
+  if (maxLoopDepth === 2) {
+    return {
+      bigO: "O(N²)",
+      rating: "Quadratic",
+      pct: 52,
+      gradStart: "#f59e0b",
+      gradEnd: "#fbbf24",
+      glowClass: "bg-amber-500",
+      pillClass: "bg-amber-500/15 text-amber-300 border-amber-500/30",
+      curvePath: "M 26 95 Q 175 90, 255 12",
+      explanation: "Nested loop structure — pairs or 2D traversal over the input.",
+      spaceBigO,
+    };
+  }
+  if (hasSort) {
+    return {
+      bigO: "O(N log N)",
+      rating: "Linearithmic",
+      pct: 74,
+      gradStart: "#38bdf8",
+      gradEnd: "#818cf8",
+      glowClass: "bg-sky-500",
+      pillClass: "bg-sky-500/15 text-sky-300 border-sky-500/30",
+      curvePath: "M 26 95 Q 160 70, 306 18",
+      explanation: "Sorting-dominated runtime — efficient for general ordering tasks.",
+      spaceBigO,
+    };
+  }
+  if (hasBinarySearch && maxLoopDepth <= 1) {
+    return {
+      bigO: "O(log N)",
+      rating: "Logarithmic",
+      pct: 92,
+      gradStart: "#14b8a6",
+      gradEnd: "#10b981",
+      glowClass: "bg-teal-500",
+      pillClass: "bg-teal-500/15 text-teal-300 border-teal-500/30",
+      curvePath: "M 26 94 Q 90 74, 306 68",
+      explanation: "Search space halves each step — scales effortlessly to huge inputs.",
+      spaceBigO,
+    };
+  }
+  if (maxLoopDepth === 1 || recursiveCalls === 1) {
+    return {
+      bigO: "O(N)",
+      rating: "Linear · Fast",
+      pct: 85,
+      gradStart: "#10b981",
+      gradEnd: "#06b6d4",
+      glowClass: "bg-emerald-500",
+      pillClass: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
+      curvePath: "M 26 95 L 306 34",
+      explanation: "Single-pass linear execution — clean and proportional to input size.",
+      spaceBigO,
+    };
+  }
+  return {
+    bigO: "O(1)",
+    rating: "Constant · Optimal",
+    pct: 98,
+    gradStart: "#10b981",
+    gradEnd: "#34d399",
+    glowClass: "bg-emerald-500",
+    pillClass: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
+    curvePath: "M 26 88 L 306 88",
+    explanation: "Constant-time operations — independent of input size.",
+    spaceBigO,
+  };
+}
+
+function runComplexityAnimations(analysis) {
+  const popPanel = document.getElementById("solve-complexity-pop");
+  const arcEl = document.getElementById("complexity-ring-arc");
+  const curveEl = document.getElementById("complexity-active-curve");
+  const bigOEl = document.getElementById("complexity-big-o");
+  if (!popPanel || !arcEl || !curveEl) return;
+
+  const circumference = 2 * Math.PI * 70; // r = 70 -> 439.82
+  const targetOffset = circumference * (1 - Math.max(0.08, Math.min(1, analysis.pct / 100)));
+
+  // Reset animations so they replay cleanly
+  popPanel.classList.remove("solve-pop-enter");
+  bigOEl?.classList.remove("complexity-badge-pop");
+  curveEl.classList.remove("complexity-curve-active");
+  arcEl.style.transition = "none";
+  arcEl.style.strokeDasharray = `${circumference}`;
+  arcEl.style.strokeDashoffset = `${circumference}`;
+
+  void popPanel.offsetWidth; // force reflow
+
+  popPanel.classList.add("solve-pop-enter");
+  bigOEl?.classList.add("complexity-badge-pop");
+  curveEl.setAttribute("d", analysis.curvePath);
+  curveEl.setAttribute("stroke", analysis.gradStart);
+  curveEl.classList.add("complexity-curve-active");
+
+  requestAnimationFrame(() => {
+    arcEl.style.transition = "stroke-dashoffset 5000ms cubic-bezier(0.22, 1, 0.36, 1)";
+    arcEl.style.strokeDashoffset = `${targetOffset}`;
+  });
+}
+
+function showSolveComplexityPop(payload) {
+  if (payload) {
+    lastSolveComplexityPayload = payload;
+  }
+  const data = lastSolveComplexityPayload;
+  if (!data) return;
+
+  const popPanel = document.getElementById("solve-complexity-pop");
+  const descPanel = document.getElementById("left-tab-panel-desc");
+  const notesPanel = document.getElementById("left-tab-panel-notes");
+  const reopenBtn = document.getElementById("reopen-complexity-btn");
+  if (!popPanel || !descPanel) return;
+
+  // Ensure Description tab is active visually, then swap question out for pop screen
+  notesPanel?.classList.add("hidden");
+  descPanel.classList.add("hidden");
+  popPanel.classList.remove("hidden");
+  reopenBtn?.classList.remove("hidden");
+
+  const descBtn = document.getElementById("left-tab-btn-desc");
+  const notesBtn = document.getElementById("left-tab-btn-notes");
+  const activeClasses = ["font-semibold", "text-white", "bg-surface", "border-accent"];
+  const inactiveClasses = ["text-gray-400", "border-transparent"];
+  notesBtn?.classList.remove(...activeClasses);
+  notesBtn?.classList.add(...inactiveClasses);
+  descBtn?.classList.remove(...inactiveClasses);
+  descBtn?.classList.add(...activeClasses);
+
+  const analysis = analyzeTimeComplexity(data.code, data.language);
+
+  const labelEl = document.getElementById("complexity-problem-label");
+  if (labelEl && data.problem) {
+    labelEl.textContent = `#${data.problem.id} ${data.problem.title || ""}`;
+  }
+
+  const bigOEl = document.getElementById("complexity-big-o");
+  if (bigOEl) bigOEl.textContent = analysis.bigO;
+
+  const ratingEl = document.getElementById("complexity-rating-pill");
+  if (ratingEl) {
+    ratingEl.textContent = analysis.rating;
+    ratingEl.className = `mt-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${analysis.pillClass}`;
+  }
+
+  const expEl = document.getElementById("complexity-explanation");
+  if (expEl) expEl.textContent = analysis.explanation;
+
+  const legendEl = document.getElementById("complexity-curve-legend");
+  if (legendEl) {
+    legendEl.textContent = `${analysis.bigO} Active`;
+    legendEl.style.color = analysis.gradStart;
+  }
+
+  const glowEl = document.getElementById("complexity-circle-glow");
+  if (glowEl) {
+    glowEl.className = `absolute inset-3 rounded-full blur-xl opacity-35 transition-colors duration-500 ${analysis.glowClass}`;
+  }
+
+  document.getElementById("complexity-grad-start")?.setAttribute("stop-color", analysis.gradStart);
+  document.getElementById("complexity-grad-end")?.setAttribute("stop-color", analysis.gradEnd);
+
+  const runtimeEl = document.getElementById("complexity-stat-runtime");
+  if (runtimeEl) {
+    runtimeEl.textContent =
+      typeof data.runtimeMs === "number" && data.runtimeMs > 0 ? `${data.runtimeMs}ms` : "<1ms";
+  }
+
+  const spaceEl = document.getElementById("complexity-stat-space");
+  if (spaceEl) spaceEl.textContent = analysis.spaceBigO;
+
+  const gradeEl = document.getElementById("complexity-stat-grade");
+  if (gradeEl) gradeEl.textContent = data.grade || "Passed";
+
+  const xpEl = document.getElementById("complexity-stat-xp");
+  if (xpEl) xpEl.textContent = `+${Number(data.pointsEarned || 0)}`;
+
+  runComplexityAnimations(analysis);
+}
+
+function hideSolveComplexityPop(resetSolveState = false) {
+  const popPanel = document.getElementById("solve-complexity-pop");
+  const descPanel = document.getElementById("left-tab-panel-desc");
+  const reopenBtn = document.getElementById("reopen-complexity-btn");
+
+  popPanel?.classList.add("hidden");
+  descPanel?.classList.remove("hidden");
+
+  if (resetSolveState) {
+    lastSolveComplexityPayload = null;
+    reopenBtn?.classList.add("hidden");
+  }
+}
+
+function replayComplexityAnimation() {
+  if (!lastSolveComplexityPayload) return;
+  const analysis = analyzeTimeComplexity(
+    lastSolveComplexityPayload.code,
+    lastSolveComplexityPayload.language,
+  );
+  runComplexityAnimations(analysis);
+}
+
+// ─── FROSTED BLUR LANGUAGE DROPDOWN ─────────────────────────────────────────
+const LANG_DROPDOWN_LABELS = {
+  python: "Python 3.11",
+  java: "Java 21",
+  cpp: "C++20",
+  javascript: "JavaScript",
+  typescript: "TypeScript",
+  go: "Go 1.22",
+};
+
+function syncLanguageDropdownUI(lang) {
+  const norm = String(lang || "python").trim().toLowerCase();
+  const labelEl = document.getElementById("lang-dropdown-label");
+  if (labelEl) {
+    labelEl.textContent = LANG_DROPDOWN_LABELS[norm] || norm;
+  }
+  document.querySelectorAll("#lang-dropdown-menu .lang-opt-btn").forEach((btn) => {
+    const isMatch = btn.getAttribute("data-lang") === norm;
+    const check = btn.querySelector(".lang-opt-check");
+    if (isMatch) {
+      btn.classList.add("bg-white/[0.08]");
+      check?.classList.remove("hidden");
+    } else {
+      btn.classList.remove("bg-white/[0.08]");
+      check?.classList.add("hidden");
+    }
+  });
+}
+
+function closeLanguageDropdown() {
+  const menu = document.getElementById("lang-dropdown-menu");
+  const btn = document.getElementById("lang-dropdown-btn");
+  const chevron = document.getElementById("lang-dropdown-chevron");
+  menu?.classList.add("hidden");
+  btn?.setAttribute("aria-expanded", "false");
+  chevron?.classList.remove("rotate-180");
+}
+
+function toggleLanguageDropdown() {
+  const menu = document.getElementById("lang-dropdown-menu");
+  const btn = document.getElementById("lang-dropdown-btn");
+  const chevron = document.getElementById("lang-dropdown-chevron");
+  if (!menu) return;
+  const isOpen = !menu.classList.contains("hidden");
+  if (isOpen) {
+    closeLanguageDropdown();
+  } else {
+    menu.classList.remove("hidden");
+    btn?.setAttribute("aria-expanded", "true");
+    chevron?.classList.add("rotate-180");
+  }
+}
+
+function selectLanguageOption(lang) {
+  const norm = String(lang || "python").trim().toLowerCase();
+  const selectEl = document.getElementById("language-select");
+  if (selectEl) {
+    selectEl.value = norm;
+  }
+  syncLanguageDropdownUI(norm);
+  closeLanguageDropdown();
+  if (typeof window.switchLanguage === "function") {
+    window.switchLanguage(norm);
+  }
+}
+
+document.addEventListener("click", (e) => {
+  const wrapper = document.getElementById("lang-dropdown-wrapper");
+  if (wrapper && !wrapper.contains(e.target)) {
+    closeLanguageDropdown();
+  }
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    closeLanguageDropdown();
+  }
+});
+
 // ─── EXPOSE GLOBALS ──────────────────────────────────────────────────────────
 window.switchLeftTab = switchLeftTab;
+window.toggleLanguageDropdown = toggleLanguageDropdown;
+window.selectLanguageOption = selectLanguageOption;
+window.syncLanguageDropdownUI = syncLanguageDropdownUI;
+window.showSolveComplexityPop = showSolveComplexityPop;
+window.hideSolveComplexityPop = hideSolveComplexityPop;
+window.replayComplexityAnimation = replayComplexityAnimation;
 window.switchTrayTab = switchTrayTab;
 window.toggleTrayCollapse = toggleTrayCollapse;
 window.toggleEditorFullscreen = toggleEditorFullscreen;

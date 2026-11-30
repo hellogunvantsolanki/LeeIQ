@@ -482,22 +482,22 @@
 
   <main class="relative z-10 flex-1 w-full">
 
-    <!-- HERO SECTION (Compact 48px top / 40px bottom on desktop) -->
-    <section class="max-w-[1140px] mx-auto px-5 sm:px-8 pt-10 pb-8 lg:pt-[48px] lg:pb-[40px]">
-      <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-10 items-center">
+    <!-- HERO SECTION (Fluid full-screen across all devices) -->
+    <section class="w-full px-4 sm:px-6 md:px-10 lg:px-12 xl:px-16 2xl:px-24 py-8 sm:py-10 lg:py-12 min-h-[calc(100dvh-3.5rem)] flex items-center">
+      <div class="w-full grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 xl:gap-16 items-center">
         <!-- Left Copy -->
-        <div class="lg:col-span-6 space-y-5">
+        <div class="lg:col-span-6 space-y-4 sm:space-y-5">
           <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/[0.04] border border-white/[0.09] text-zinc-300 text-xs font-medium">
             <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
             <span>Production Debugging Platform</span>
           </div>
 
-          <h1 class="text-3xl sm:text-4xl lg:text-[46px] font-semibold tracking-[-0.03em] text-white leading-[1.08]">
+          <h1 class="text-[clamp(1.85rem,4.2vw,3.35rem)] font-semibold tracking-[-0.03em] text-white leading-[1.08]">
             Stop Shipping AI Slop.<br />
             <span class="hero-accent-gradient">Debug Real Production.</span>
           </h1>
 
-          <p class="text-[15px] sm:text-base text-zinc-400 leading-relaxed max-w-md">
+          <p class="text-sm sm:text-base lg:text-[17px] text-zinc-400 leading-relaxed max-w-xl">
             Isolate webhook bugs, security flaws, and edge-case failures across 6 languages in a server-verified sandbox.
           </p>
 
@@ -528,21 +528,21 @@
             class="hero-card-float conic-beam-frame bg-[#0e1218]/95 border border-white/[0.08] rounded-2xl shadow-2xl shadow-black/75 overflow-hidden backdrop-blur-sm"
           >
             <!-- Window Top Bar -->
-            <div class="px-4 py-2.5 bg-[#131822] border-b border-white/[0.07] flex items-center justify-between gap-2">
+            <div class="px-3 sm:px-4 py-2.5 bg-[#131822] border-b border-white/[0.07] flex flex-wrap items-center justify-between gap-2">
               <div class="flex items-center gap-2 min-w-0">
                 <span class="w-2.5 h-2.5 rounded-full bg-rose-500/75 shrink-0"></span>
                 <span class="w-2.5 h-2.5 rounded-full bg-amber-500/75 shrink-0"></span>
                 <span class="w-2.5 h-2.5 rounded-full bg-emerald-500/75 shrink-0"></span>
-                <span id="landing-preview-filename" class="ml-2 text-xs font-mono text-zinc-300 truncate">webhook_ledger.py</span>
+                <span id="landing-preview-filename" class="ml-1 sm:ml-2 text-[11px] sm:text-xs font-mono text-zinc-300 truncate">webhook_ledger.py</span>
               </div>
               <div class="flex items-center gap-1.5 shrink-0">
-                <span class="px-2 py-0.5 text-[11px] font-medium rounded bg-sky-500/10 text-sky-300 border border-sky-500/20">Fintech</span>
-                <span class="px-2 py-0.5 text-[11px] font-medium rounded bg-violet-500/10 text-violet-300 border border-violet-500/20">Idempotency</span>
+                <span class="px-2 py-0.5 text-[10px] sm:text-[11px] font-medium rounded bg-sky-500/10 text-sky-300 border border-sky-500/20">Fintech</span>
+                <span class="px-2 py-0.5 text-[10px] sm:text-[11px] font-medium rounded bg-violet-500/10 text-violet-300 border border-violet-500/20">Idempotency</span>
               </div>
             </div>
 
             <!-- 6-Language Switcher Bar -->
-            <div id="lang-pill-bar" class="lang-pill-bar px-3 py-1.5 bg-[#0b0e14] border-b border-white/[0.06] flex items-center gap-1 text-[11px] font-mono overflow-hidden">
+            <div id="lang-pill-bar" class="lang-pill-bar px-3 py-1.5 bg-[#0b0e14] border-b border-white/[0.06] flex items-center gap-1 text-[11px] font-mono overflow-x-auto no-scrollbar">
               <div id="lang-pill-indicator" class="lang-pill-indicator" aria-hidden="true"></div>
               <button type="button" onclick="selectPreviewLang('python')" data-prev-lang="python" class="landing-lang-pill relative z-10 px-2.5 py-1 rounded text-white font-medium cursor-pointer transition-colors whitespace-nowrap">Python</button>
               <button type="button" onclick="selectPreviewLang('java')" data-prev-lang="java" class="landing-lang-pill relative z-10 px-2.5 py-1 rounded text-zinc-400 hover:text-zinc-200 cursor-pointer transition-colors whitespace-nowrap">Java</button>
@@ -553,12 +553,12 @@
             </div>
 
             <!-- Zero-Overflow Code Viewport -->
-            <div class="px-4 py-3.5 bg-[#0a0d12] overflow-hidden">
-              <pre id="landing-preview-code" class="code-body-stage font-mono text-[12px] sm:text-[12.5px] leading-[1.6] text-zinc-200 overflow-hidden whitespace-pre-wrap break-words"></pre>
+            <div class="px-3 sm:px-4 py-3 sm:py-3.5 bg-[#0a0d12] overflow-hidden">
+              <pre id="landing-preview-code" class="code-body-stage font-mono text-[11px] sm:text-[12.5px] lg:text-[13px] leading-[1.6] text-zinc-200 overflow-hidden whitespace-pre-wrap break-words"></pre>
             </div>
 
             <!-- Live Bug / Surgical Fix Status Bar -->
-            <div class="px-4 py-2.5 bg-[#131822] border-t border-white/[0.07] flex items-center justify-between gap-3 text-xs">
+            <div class="px-3 sm:px-4 py-2.5 bg-[#131822] border-t border-white/[0.07] flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3 text-xs">
               <div id="landing-status-pill" class="inline-flex items-center gap-2 font-mono min-w-0 truncate text-rose-300">
                 <span class="w-2 h-2 rounded-full bg-rose-400 shrink-0"></span>
                 <span class="truncate">FAIL · Duplicate webhook credited twice</span>
@@ -576,7 +576,7 @@
     </section>
 
     <!-- COMPACT 44px COVERAGE TICKER -->
-    <div class="max-w-[1140px] mx-auto px-5 sm:px-8">
+    <div class="w-full px-4 sm:px-6 md:px-10 lg:px-12 xl:px-16 2xl:px-24">
       <div class="ticker-viewport border-y border-white/[0.06] bg-white/[0.015]">
         <div class="ticker-track font-mono text-[11px] tracking-[0.14em] uppercase text-zinc-400">
           <span class="px-6 whitespace-nowrap">
@@ -610,7 +610,7 @@
     </div>
 
     <!-- THE 3 MODES SHOWCASE (56px vertical padding) -->
-    <section class="max-w-[1140px] mx-auto px-5 sm:px-8 py-12 lg:py-[56px]">
+    <section class="w-full px-4 sm:px-6 md:px-10 lg:px-12 xl:px-16 2xl:px-24 py-10 sm:py-12 lg:py-[56px]">
       <div class="reveal-item mb-6 flex items-end justify-between gap-4 flex-wrap">
         <div>
           <span class="text-xs font-medium uppercase tracking-wider text-emerald-400">3 Debugging Tracks</span>
@@ -620,7 +620,7 @@
         </div>
       </div>
 
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
         <a
           href="problem-directory.html?mode=real_world"
           class="spotlight-card spotlight-card--sky conic-beam-frame tilt-card reveal-item rounded-2xl p-6 sm:p-7 flex flex-col justify-between gap-6"
@@ -680,12 +680,12 @@
       </div>
     </section>
 
-    <div class="max-w-[1140px] mx-auto px-5 sm:px-8">
+    <div class="w-full px-4 sm:px-6 md:px-10 lg:px-12 xl:px-16 2xl:px-24">
       <div class="section-hairline"></div>
     </div>
 
     <!-- WHY LEE IQ + COUNT-UP METRICS (56px vertical padding) -->
-    <section class="max-w-[1140px] mx-auto px-5 sm:px-8 py-12 lg:py-[56px]">
+    <section class="w-full px-4 sm:px-6 md:px-10 lg:px-12 xl:px-16 2xl:px-24 py-10 sm:py-12 lg:py-[56px]">
       <div class="reveal-item mb-6">
         <span class="text-xs font-medium uppercase tracking-wider text-emerald-400">Why Lee IQ</span>
         <h2 class="text-2xl sm:text-3xl font-semibold tracking-[-0.02em] text-white mt-1.5">
@@ -696,27 +696,27 @@
       <!-- Compact Glassmorphic 4-Stat Count-Up Strip -->
       <div
         id="metrics-strip"
-        class="reveal-item mb-6 rounded-xl border border-white/[0.08] bg-white/[0.025] backdrop-blur-sm grid grid-cols-2 md:grid-cols-4 divide-y md:divide-y-0 md:divide-x divide-white/[0.07]"
+        class="reveal-item mb-6 rounded-xl border border-white/[0.08] bg-white/[0.07] backdrop-blur-sm grid grid-cols-2 md:grid-cols-4 gap-px overflow-hidden"
       >
-        <div class="px-5 py-3.5">
-          <div class="text-xl sm:text-2xl font-semibold tabular-nums text-white" data-count-target="2495" data-count-suffix="+">2,495+</div>
-          <div class="text-xs text-zinc-400 mt-0.5">Debugging Challenges</div>
+        <div class="px-4 sm:px-5 py-3.5 bg-[#0b0f17]/95">
+          <div class="text-lg sm:text-2xl font-semibold tabular-nums text-white" data-count-target="2495" data-count-suffix="+">2,495+</div>
+          <div class="text-[11px] sm:text-xs text-zinc-400 mt-0.5">Debugging Challenges</div>
         </div>
-        <div class="px-5 py-3.5">
-          <div class="text-xl sm:text-2xl font-semibold tabular-nums text-emerald-400" data-count-target="6">6</div>
-          <div class="text-xs text-zinc-400 mt-0.5">Native Languages</div>
+        <div class="px-4 sm:px-5 py-3.5 bg-[#0b0f17]/95">
+          <div class="text-lg sm:text-2xl font-semibold tabular-nums text-emerald-400" data-count-target="6">6</div>
+          <div class="text-[11px] sm:text-xs text-zinc-400 mt-0.5">Native Languages</div>
         </div>
-        <div class="px-5 py-3.5">
-          <div class="text-xl sm:text-2xl font-semibold tabular-nums text-sky-400" data-count-target="5">5</div>
-          <div class="text-xs text-zinc-400 mt-0.5">Production Sectors</div>
+        <div class="px-4 sm:px-5 py-3.5 bg-[#0b0f17]/95">
+          <div class="text-lg sm:text-2xl font-semibold tabular-nums text-sky-400" data-count-target="5">5</div>
+          <div class="text-[11px] sm:text-xs text-zinc-400 mt-0.5">Production Sectors</div>
         </div>
-        <div class="px-5 py-3.5">
-          <div class="text-xl sm:text-2xl font-semibold tabular-nums text-white" data-count-target="5" data-count-prefix="&lt;" data-count-suffix="ms">&lt;5ms</div>
-          <div class="text-xs text-zinc-400 mt-0.5">Language Switch</div>
+        <div class="px-4 sm:px-5 py-3.5 bg-[#0b0f17]/95">
+          <div class="text-lg sm:text-2xl font-semibold tabular-nums text-white" data-count-target="5" data-count-prefix="&lt;" data-count-suffix="ms">&lt;5ms</div>
+          <div class="text-[11px] sm:text-xs text-zinc-400 mt-0.5">Language Switch</div>
         </div>
       </div>
 
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
         <div class="spotlight-card tilt-card reveal-item rounded-2xl p-6 sm:p-7 space-y-2.5" style="transition-delay: 0ms;">
           <div class="why-icon-box w-9 h-9 rounded-lg bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-center text-emerald-400">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
@@ -767,12 +767,12 @@
       </div>
     </section>
 
-    <div class="max-w-[1140px] mx-auto px-5 sm:px-8">
+    <div class="w-full px-4 sm:px-6 md:px-10 lg:px-12 xl:px-16 2xl:px-24">
       <div class="section-hairline"></div>
     </div>
 
     <!-- CLOSING CTA CARD (56px vertical padding) -->
-    <section class="max-w-[1140px] mx-auto px-5 sm:px-8 py-12 lg:py-[56px]">
+    <section class="w-full px-4 sm:px-6 md:px-10 lg:px-12 xl:px-16 2xl:px-24 py-10 sm:py-12 lg:py-[56px]">
       <div class="reveal-item relative overflow-hidden rounded-2xl border border-white/[0.09] bg-[#0e1218] p-7 sm:p-9 flex flex-col md:flex-row md:items-center justify-between gap-6">
         <div
           class="absolute -top-24 left-1/3 w-96 h-48 rounded-full pointer-events-none"
@@ -787,16 +787,16 @@
             Open Fintech #1 right in your browser — no signup required.
           </p>
         </div>
-        <div class="relative flex flex-wrap items-center gap-3 shrink-0">
+        <div class="relative flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-3 shrink-0 w-full md:w-auto">
           <a
             href="workspace.html?mode=real_world&amp;id=1"
-            class="cta-shimmer px-5 py-2.5 rounded-lg bg-accent hover:bg-accent-hover text-black font-semibold text-sm transition whitespace-nowrap"
+            class="cta-shimmer px-5 py-2.5 rounded-lg bg-accent hover:bg-accent-hover text-black font-semibold text-sm text-center transition whitespace-nowrap"
           >
             Try a Real-World Bug →
           </a>
           <a
             href="mode-selector.html"
-            class="px-4 py-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.09] text-zinc-200 text-sm font-medium transition whitespace-nowrap"
+            class="px-4 py-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.09] text-zinc-200 text-sm font-medium text-center transition whitespace-nowrap"
           >
             Explore Modes
           </a>
@@ -807,7 +807,7 @@
 
   <!-- MINIMAL SINGLE-ROW FOOTER -->
   <footer class="relative z-10 border-t border-white/[0.07] bg-[#07090d]/90">
-    <div class="max-w-[1140px] mx-auto px-5 sm:px-8 py-5 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-zinc-500">
+    <div class="w-full px-4 sm:px-6 md:px-10 lg:px-12 xl:px-16 2xl:px-24 py-5 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-zinc-500">
       <div class="flex items-center gap-2 text-zinc-300 font-semibold">
         <span class="w-2 h-2 rounded-full bg-accent inline-block"></span>
         <span>Lee <span class="brand-iq text-accent">IQ</span></span>
