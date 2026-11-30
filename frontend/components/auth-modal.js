@@ -1,5 +1,5 @@
 /**
- * LintIQ — auth-modal.js
+ * LeeIQ — auth-modal.js
  * Injects the shared Log In / Sign Up authentication modal onto every page.
  *
  * Usage: Add <div id="lintiq-auth-modal"></div> in <body>, then load this script.
@@ -26,7 +26,7 @@
         </button>
       </div>
 
-      <h3 id="auth-modal-title" class="text-lg font-semibold tracking-[-0.02em] text-white mb-1">Sign in to LintIQ</h3>
+      <h3 id="auth-modal-title" class="text-lg font-semibold tracking-[-0.02em] text-white mb-1">Sign in to LeeIQ</h3>
       <p id="auth-modal-subtitle" class="text-xs text-zinc-400 mb-5 leading-relaxed">Save streaks, claim score points, and track your debugging history.</p>
 
       <div class="space-y-2 mb-4">

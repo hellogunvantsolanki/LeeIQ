@@ -1,5 +1,5 @@
 /**
- * LintIQ — shared.js
+ * LeeIQ — shared.js
  * Single source of truth for: API base URL, Supabase client, Auth state,
  * login/logout handlers, display-name helpers, escapeHtml, and theme toggle.
  * Loaded on EVERY page right after tailwind-config.js + Supabase CDN.
@@ -281,7 +281,7 @@ function switchAuthTab(tab) {
   }
 
   if (titleEl) {
-    titleEl.textContent = isSignup ? "Create your LintIQ account" : "Sign in to LintIQ";
+    titleEl.textContent = isSignup ? "Create your LeeIQ account" : "Sign in to LeeIQ";
   }
   if (subtitleEl) {
     subtitleEl.textContent = isSignup
@@ -631,7 +631,7 @@ function exportLintIQData() {
     github: currentUser?.user_metadata?.user_name || "",
     email: currentUser?.email || "",
     location: "",
-    bio: "LintIQ Bug Hunter",
+    bio: "LeeIQ Bug Hunter",
     website: "",
     language: "python",
   };
@@ -648,7 +648,7 @@ function exportLintIQData() {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = "lintiq-profile-backup.json";
+  a.download = "leeiq-profile-backup.json";
   a.click();
   URL.revokeObjectURL(url);
 }

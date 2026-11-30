@@ -1312,7 +1312,7 @@ async function fetchLeaderboard() {
 
     if (syncStatus) {
       syncStatus.textContent = res.ok
-        ? "Live rankings from LintIQ server"
+        ? "Live rankings from LeeIQ server"
         : "Leaderboard service unavailable";
     }
 
@@ -1736,7 +1736,7 @@ function buildSharePatchSummary() {
       : "";
   const timePart = formattedTime ? ` in ${formattedTime}` : "";
   const shareMode = getWorkspaceMode();
-  return `🛠️ Fixed ${article} ${difficulty} ${language} bug (${category})${timePart} on LintIQ — ${linesChanged} ${linesChanged === 1 ? "line" : "lines"} changed. Can you beat it? https://thelintiq.com/?mode=${encodeURIComponent(shareMode)}&id=${currentProblem.id}`;
+  return `🛠️ Fixed ${article} ${difficulty} ${language} bug (${category})${timePart} on LeeIQ — ${linesChanged} ${linesChanged === 1 ? "line" : "lines"} changed. Can you beat it? https://leeiq.com/?mode=${encodeURIComponent(shareMode)}&id=${currentProblem.id}`;
 }
 
 const COPY_LINK_DEFAULT_HTML = `<svg class="w-3 h-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" /></svg><span>Copy Link</span>`;
@@ -1794,7 +1794,7 @@ async function copyChallengeLink() {
     currentProblem.id === null
   )
     return;
-  const url = `https://thelintiq.com/?mode=${encodeURIComponent(getWorkspaceMode())}&id=${encodeURIComponent(currentProblem.id)}`;
+  const url = `https://leeiq.com/?mode=${encodeURIComponent(getWorkspaceMode())}&id=${encodeURIComponent(currentProblem.id)}`;
   const btn = document.getElementById("copy-challenge-link-btn");
   try {
     await writeTextToClipboard(url);
@@ -1985,12 +1985,12 @@ function buildDiffCardMarkdown(problem, metrics, pointsEarned, solveSecs) {
   const ptsPart = pointsEarned > 0 ? ` | +${pointsEarned} pts` : "";
 
   return [
-    `${icon} LintIQ — ${problem.title} (${problem.id})`,
+    `${icon} LeeIQ — ${problem.title} (${problem.id})`,
     `${metrics.grade} Patch (+${metrics.lines_added} -${metrics.lines_removed} lines${multPart}) | ⚡ ${metrics.runtime_ms}ms | ⏱️ ${solveSecs}s${ptsPart}`,
     fence,
     codeBody,
     fence,
-    "Try to beat my fix 👉 https://thelintiq.com",
+    "Try to beat my fix 👉 https://leeiq.com",
   ].join("\n");
 }
 
@@ -2829,7 +2829,7 @@ async function submitPatch() {
         if (consoleEl)
           consoleEl.textContent =
             result.message ||
-            "Rewrite detected. LintIQ requires patching the existing buggy code rather than rewriting from scratch.";
+            "Rewrite detected. LeeIQ requires patching the existing buggy code rather than rewriting from scratch.";
         document.getElementById("console-action-bar")?.classList.remove("hidden");
       } else {
         if (consoleEl)

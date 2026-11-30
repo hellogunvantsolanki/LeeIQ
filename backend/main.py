@@ -639,7 +639,7 @@ class UTF8JSONResponse(JSONResponse):
 
 
 app = FastAPI(
-    title="LintIQ API",
+    title="LeeIQ API",
     version="1.6.2",
     default_response_class=UTF8JSONResponse,
 )
@@ -648,14 +648,14 @@ app.add_middleware(GZipMiddleware, minimum_size=500)
 
 IS_PRODUCTION = os.getenv("ENVIRONMENT", "development").strip().lower() == "production"
 ALLOWED_ORIGINS = (
-    ["https://thelintiq.com", "https://www.thelintiq.com", "https://lint-iq.vercel.app"]
+    ["https://leeiq.com", "https://www.leeiq.com", "https://lint-iq.vercel.app"]
     if IS_PRODUCTION
     else [
         "http://localhost:5500",
         "http://127.0.0.1:5500",
         "https://lint-iq.vercel.app",
-        "https://thelintiq.com",
-        "https://www.thelintiq.com",
+        "https://leeiq.com",
+        "https://www.leeiq.com",
     ]
 )
 
@@ -706,7 +706,7 @@ ensure_db_indexes()
 def root():
     return {
         "status": "OK",
-        "service": "LintIQ Engine",
+        "service": "LeeIQ Engine",
         "version": "1.6.2",
         "timestamp": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
     }
@@ -1825,7 +1825,7 @@ def get_readme_badge_svg(
     safe_user = html.escape(str(username or "Engineer"), quote=True)
 
     if (style or "").strip().lower() == "pill":
-        left_text = "LintIQ"
+        left_text = "LeeIQ"
         if not profile:
             right_text = "Profile Not Found"
             right_bg = "#1e293b"
@@ -1845,8 +1845,8 @@ def get_readme_badge_svg(
         total_width = left_width + right_width
         right_center_x = left_width + (right_width / 2.0)
 
-        svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="{total_width}" height="28" role="img" aria-label="LintIQ badge for {safe_user}">
-  <title>LintIQ: {safe_user}</title>
+        svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="{total_width}" height="28" role="img" aria-label="LeeIQ badge for {safe_user}">
+  <title>LeeIQ: {safe_user}</title>
   <defs>
     <clipPath id="r">
       <rect width="{total_width}" height="28" rx="6" fill="#fff"/>
@@ -1873,7 +1873,7 @@ def get_readme_badge_svg(
     if not profile:
         pal = _badge_tier_palette(0, found=False)
         tier_line = "PROFILE NOT FOUND"
-        stats_line = "LINTIQ  •  UNRANKED"
+        stats_line = "LEEIQ  •  UNRANKED"
     else:
         solves_cnt = int(profile.get("solves") or 0)
         streak_cnt = int(profile.get("streak") or 0)
@@ -1884,8 +1884,8 @@ def get_readme_badge_svg(
 
     tier_font_size = "10.5" if len(html.unescape(tier_line)) <= 16 else "9.2"
 
-    svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="180" height="210" viewBox="0 0 180 210" role="img" aria-label="LintIQ {pal['metal_name']} Achievement Medal for {safe_user}">
-  <title>LintIQ Medal — {safe_user} ({tier_line})</title>
+    svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="180" height="210" viewBox="0 0 180 210" role="img" aria-label="LeeIQ {pal['metal_name']} Achievement Medal for {safe_user}">
+  <title>LeeIQ Medal — {safe_user} ({tier_line})</title>
   <defs>
     <linearGradient id="rim-grad" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="{pal['c1']}"/>
@@ -1922,7 +1922,7 @@ def get_readme_badge_svg(
   <path d="M 40 70 A 53 53 0 0 1 130 50 A 66 66 0 0 0 43 86 Z" fill="#ffffff" opacity="0.18"/>
 
   <!-- Top Micro-Label -->
-  <text x="90" y="48" fill="{pal['accent']}" font-family="'JetBrains Mono',Consolas,monospace" font-size="8.5" font-weight="700" letter-spacing="2.8" text-anchor="middle" opacity="0.9">LINTIQ</text>
+  <text x="90" y="48" fill="{pal['accent']}" font-family="'JetBrains Mono',Consolas,monospace" font-size="8.5" font-weight="700" letter-spacing="2.8" text-anchor="middle" opacity="0.9">LEEIQ</text>
 
   <!-- Center Vector Bug-Shield / Terminal Crest -->
   <g transform="translate(90, 88)">

@@ -1,5 +1,5 @@
 /**
- * LintIQ — problem-drawer.js
+ * LeeIQ — problem-drawer.js
  * Injects the slide-over Problem Sequence Drawer into the workspace (workspace.html).
  *
  * Usage: Add <div id="lintiq-problem-drawer"></div> in workspace.html <body>, then load this script.

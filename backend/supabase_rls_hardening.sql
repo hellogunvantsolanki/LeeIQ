@@ -1,4 +1,4 @@
--- LintIQ Production Supabase Schema & RLS Hardening (Idempotent)
+-- LeeIQ Production Supabase Schema & RLS Hardening (Idempotent)
 -- Paste directly into the Supabase SQL Editor. Safe to re-run repeatedly.
 -- Guarantees:
 --   1. All scores, XP, streaks, solves, submissions, and timed interview sessions can ONLY be written by FastAPI (service_role).
