@@ -197,7 +197,7 @@ def _normalize_cpp_using_std(code: str) -> str:
     if has_using_std:
         lines.insert(0, "#include <bits/stdc++.h>")
     else:
-        lines = ["#include <bits/stdc++.h>", "using namespace std;", *lines]
+        lines = ["#include <bits/stdc++.h>", "using namespace std;", "", *lines]
 
     return "\n".join(lines)
 

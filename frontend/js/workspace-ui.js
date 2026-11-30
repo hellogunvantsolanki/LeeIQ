@@ -296,7 +296,7 @@ function loadEditorPrefs() {
   if (el("pref-fontsize")) el("pref-fontsize").value = prefs.fontSize || 14;
   if (el("pref-tabsize")) el("pref-tabsize").value = prefs.tabSize || 4;
   if (el("pref-minimap")) el("pref-minimap").checked = Boolean(prefs.minimap);
-  if (el("pref-wordwrap")) el("pref-wordwrap").checked = prefs.wordWrap !== "off";
+  if (el("pref-wordwrap")) el("pref-wordwrap").checked = prefs.wordWrap === "on";
   if (el("pref-autotimer")) el("pref-autotimer").checked = prefs.autoTimer !== false;
   if (el("pref-astwarn")) el("pref-astwarn").checked = prefs.astWarn !== false;
   applyEditorPrefs();

@@ -2956,7 +2956,7 @@ require(["vs/editor/editor.main"], function () {
       tabSize: savedPrefs.tabSize || 4,
       insertSpaces: true,
       minimap: { enabled: Boolean(savedPrefs.minimap) },
-      wordWrap: savedPrefs.wordWrap || "on",
+      wordWrap: savedPrefs.wordWrap || "off",
       automaticLayout: true,
       scrollBeyondLastLine: false,
       padding: { top: 12, bottom: 12 },
