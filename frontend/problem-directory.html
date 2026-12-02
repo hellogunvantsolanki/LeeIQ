@@ -345,53 +345,6 @@
         </div>
       </div>
 
-      <!-- ACTIVE SESSION CARD -->
-      <div
-        class="dir-cascade-card-right w-full bg-surface border border-white/[0.07] rounded-xl p-6 flex flex-col justify-between"
-      >
-          <div>
-            <span id="active-badge-text" class="hidden">Active Session</span>
-            <span id="active-updated" class="hidden">Ready</span>
-            <div class="flex items-center gap-2">
-              <span
-                id="active-diff"
-                class="px-2 py-0.5 text-[11px] font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 rounded"
-                >Easy</span
-              >
-              <span id="active-meta" class="text-xs text-zinc-400 tabular-nums"
-                >1 • Loading...</span
-              >
-            </div>
-            <h3
-              id="active-title"
-              class="text-lg font-semibold text-white tracking-[-0.02em] mt-2.5 truncate"
-            >
-              Loading challenge catalog...
-            </h3>
-            <p
-              id="active-desc"
-              class="text-sm font-normal text-zinc-400 leading-relaxed line-clamp-2 mt-1.5"
-            >
-              Connecting to LeeIQ backend to fetch your debugging catalog...
-            </p>
-          </div>
-          <div class="flex items-center gap-2.5 pt-5">
-            <a
-              id="active-resume-btn"
-              href="workspace.html"
-              class="flex-1 bg-accent hover:bg-accent-hover text-black font-semibold text-[13px] py-2 px-4 rounded-lg text-center transition whitespace-nowrap"
-              >▶ Open Workspace</a
-            >
-            <button
-              id="btn-pick-random"
-              onclick="pickRandomProblem()"
-              class="bg-white/[0.05] hover:bg-white/[0.09] border border-white/[0.08] text-zinc-200 font-medium text-[13px] py-2 px-3.5 rounded-lg transition cursor-pointer whitespace-nowrap"
-            >
-              Pick Random
-            </button>
-          </div>
-      </div>
-
       <!-- FULL DYNAMIC PROBLEMS TABLE -->
       <div
         class="dir-cascade-table bg-surface border border-white/[0.07] rounded-xl overflow-hidden"

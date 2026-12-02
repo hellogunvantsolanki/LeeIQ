@@ -61,30 +61,34 @@ _LANGUAGE_GUIDANCE: Dict[str, Tuple[str, str]] = {
     "java": (
         "Java 21",
         "Produce ONE single self-contained file with `public class Solution` and `public static void main(String[] args)`. "
-        "Import only needed standard classes (`java.util.*`, `java.io.*`). Never place a package declaration.",
+        "Import only needed standard classes (`java.util.*`, `java.io.*`). Never place a package declaration. "
+        "Use clean `camelCase` variable and method names (never `snake_case` with `_`), and keep stdin reading simple without unnecessary temp variables.",
     ),
     "cpp": (
         "C++20",
         "Produce ONE single self-contained C++20 file starting with `#include <bits/stdc++.h>` followed by `using namespace std;`, "
-        "clean `camelCase` helper function(s) (never `snake_case`), and `int main()`. "
+        "clean `camelCase` helper function(s) and variables (never `snake_case` with `_`), and `int main()`. "
         "Read stdin cleanly (`cin >> n;` or `if (getline(cin, line) && !line.empty())`), avoid `stoi` or temporary `nStr` variables, "
         "write exact stdout via `cout`, and never prefix identifiers with `std::`.",
     ),
     "javascript": (
         "JavaScript (Node.js 24)",
         "Produce ONE single runnable Node.js file reading stdin via `const fs = require('fs'); fs.readFileSync(0, 'utf8')` "
-        "(or `readline`/splitting lines) and writing exact stdout via `console.log` / `process.stdout.write`.",
+        "(or splitting lines) and writing exact stdout via `console.log` / `process.stdout.write`. "
+        "Use clean `camelCase` variable and function names (never `snake_case` with `_`), and keep code simple without unnecessary temp variables.",
     ),
     "typescript": (
         "TypeScript (Node.js native strip-types compatible)",
         "Produce ONE single runnable TypeScript file with clean explicit types (e.g. `number`, `string`, `boolean`, `number[]`). "
         "Use `import * as fs from 'fs';` with `fs.readFileSync(0, 'utf8')`. Avoid TypeScript `enum`, `namespace`, or parameter properties "
-        "so Node `--experimental-strip-types` executes it directly cleanly.",
+        "so Node `--experimental-strip-types` executes it directly cleanly. "
+        "Use clean `camelCase` variable and function names (never `snake_case` with `_`), and keep code simple without unnecessary temp variables.",
     ),
     "go": (
         "Go 1.22",
         "Produce ONE single runnable Go file starting with `package main` and defining `func main()`. "
-        "Only import packages actually used (e.g. `fmt`, `os`, `bufio`, `strings`, `strconv`) so `go build` never fails on unused imports.",
+        "Only import packages actually used (e.g. `fmt`, `os`, `bufio`, `strings`, `strconv`) so `go build` never fails on unused imports. "
+        "Use clean `camelCase` variable and function names (never `snake_case` with `_`), and keep code simple.",
     ),
 }
 
@@ -152,22 +156,72 @@ _CPP_STD_UNDERSCORE_IDS = {
     "string_view", "is_permutation", "lexicographical_compare", "reverse_copy",
     "unique_copy", "rotate_copy", "fill_n", "generate_n", "iota",
 }
-_CPP_SNAKE_TOKEN_RE = re.compile(
-    r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|^\s*#[^\n]*|\b([a-z][a-z0-9]*(?:_[a-z0-9]+)+)\b',
+_PYTHON_STD_UNDERSCORE_IDS = {
+    "bisect_left", "bisect_right", "insort_left", "insort_right",
+    "lru_cache", "cmp_to_key", "total_ordering", "singledispatch",
+    "move_to_end", "most_common", "default_factory",
+    "ascii_lowercase", "ascii_uppercase", "ascii_letters",
+    "zip_longest", "from_iterable", "combinations_with_replacement",
+    "is_integer", "as_integer_ratio", "bit_length", "bit_count",
+    "to_bytes", "from_bytes", "is_alive", "is_set", "is_dataclass",
+    "make_dataclass", "max_unicode",
+}
+
+_SNAKE_TOKEN_RE = re.compile(
+    r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|`(?:\\.|[^`\\])*`|^\s*#[^\n]*|\b([a-z][a-z0-9]*(?:_[a-z0-9]+)+)\b',
     flags=re.MULTILINE,
 )
 
 
-def _snake_to_camel_cpp(code: str) -> str:
-    """Converts user-defined snake_case identifiers in C++ to camelCase, preserving strings, headers, and STL names."""
+def _snake_to_camel(code: str, canonical_lang: str = "cpp") -> str:
+    """Converts user-defined snake_case identifiers to camelCase, preserving strings, headers, and stdlib names."""
+    if not code:
+        return code
+    std_ids = _CPP_STD_UNDERSCORE_IDS if canonical_lang == "cpp" else (
+        _PYTHON_STD_UNDERSCORE_IDS if canonical_lang == "python" else set()
+    )
+
     def _repl(match: re.Match) -> str:
         ident = match.group(1)
-        if not ident or ident in _CPP_STD_UNDERSCORE_IDS:
+        if not ident or ident in std_ids:
             return match.group(0)
         parts = ident.split("_")
         return parts[0] + "".join(p[:1].upper() + p[1:] for p in parts[1:] if p)
 
-    return _CPP_SNAKE_TOKEN_RE.sub(_repl, code)
+    return _SNAKE_TOKEN_RE.sub(_repl, code)
+
+
+def _snake_to_camel_cpp(code: str) -> str:
+    """Converts user-defined snake_case identifiers in C++ to camelCase, preserving strings, headers, and STL names."""
+    return _snake_to_camel(code, "cpp")
+
+
+def _pick_unused_loop_var(code: str) -> str:
+    for candidate in ("i", "j", "k", "idx", "step", "cnt"):
+        if not re.search(rf"\b{candidate}\b", code):
+            return candidate
+    return "idx"
+
+
+def _simplify_loop_underscores(code: str, canonical_lang: str) -> str:
+    """Replaces throwaway `for _ in range(...)` / `for (let _ = 0; ...)` loop variables with a simple unused name."""
+    if not code:
+        return code
+    if canonical_lang == "python":
+        if re.search(r"\bfor\s+_\s+in\b", code):
+            var = _pick_unused_loop_var(code)
+            code = re.sub(r"\bfor\s+_\s+in\b", f"for {var} in", code)
+        return code
+    if canonical_lang in ("javascript", "typescript"):
+        if re.search(r"\bfor\s*\(\s*(?:let|var)\s+_\s*=", code):
+            var = _pick_unused_loop_var(code)
+            code = re.sub(
+                r"\bfor\s*\(\s*(let|var)\s+_\s*=([^;]+);\s*_\s*([^;]+);\s*_\+\+\s*\)",
+                rf"for (\1 {var} =\2; {var}\3; {var}++)",
+                code,
+            )
+        return code
+    return code
 
 
 def _normalize_cpp_using_std(code: str) -> str:
@@ -186,6 +240,7 @@ def _normalize_cpp_using_std(code: str) -> str:
         line
         for line in stripped.splitlines()
         if not re.match(r"^\s*#\s*include\s*<[^>]+>", line)
+        and not re.match(r"^\s*#[a-zA-Z0-9_/.]+>\s*$", line)
     ]
 
     while lines and not lines[0].strip():
@@ -210,6 +265,10 @@ def _clean_translated_code(raw_code: str, canonical_lang: str) -> str:
     cleaned = strip_language_comments(text, canonical_lang).strip()
     if cleaned and canonical_lang == "cpp":
         cleaned = _normalize_cpp_using_std(cleaned).strip()
+    elif cleaned:
+        cleaned = _snake_to_camel(cleaned, canonical_lang).strip()
+    if cleaned:
+        cleaned = _simplify_loop_underscores(cleaned, canonical_lang).strip()
     return (cleaned + "\n") if cleaned else ""
 
 
@@ -254,8 +313,9 @@ def _build_translation_prompt(
         "2. PRESERVE THE EXACT LOGICAL BUG(S) present in the Python starter code. Do NOT fix the bug!\n"
         "3. The bug must remain fixable as a minimal surgical patch (1 to 3 edited lines) in the translated code.\n"
         "4. Include ZERO comments (no //, no /* */, no #), ZERO markdown explanations, and NO helper hint variable names.\n"
-        f"5. Target language structure rule: {lang_rules}\n"
-        '6. Respond ONLY with a valid JSON object of the exact form: {"code": "<complete source file>"}\n\n'
+        "5. Use simple, clean `camelCase` variable and function names (NEVER `snake_case` with `_`), and keep stdin parsing simple.\n"
+        f"6. Target language structure rule: {lang_rules}\n"
+        '7. Respond ONLY with a valid JSON object of the exact form: {"code": "<complete source file>"}\n\n'
         f"Python buggy starter code to translate:\n```python\n{python_buggy_code}\n```"
     )
 

@@ -1,11 +1,392 @@
+html {
+  scroll-behavior: smooth;
+}
+
 html,
 body {
   background-color: #090b0f !important;
+  background-image:
+    radial-gradient(ellipse 80% 50% at 50% -15%, rgba(16, 185, 129, 0.08), transparent),
+    radial-gradient(ellipse 60% 40% at 85% 10%, rgba(56, 189, 248, 0.05), transparent);
+  background-attachment: fixed;
   color: #e2e8f0;
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+/* Smooth custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 9999px;
+  transition: background 0.2s ease;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+/* Global frosted-glass surfaces */
+.bg-surface {
+  background-color: rgba(16, 19, 26, 0.68) !important;
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+}
+
+.bg-surface-card {
+  background-color: rgba(25, 30, 41, 0.62) !important;
+  backdrop-filter: blur(16px) saturate(135%);
+  -webkit-backdrop-filter: blur(16px) saturate(135%);
+}
+
+.bg-surface-container {
+  background-color: rgba(21, 25, 34, 0.66) !important;
+  backdrop-filter: blur(16px) saturate(135%);
+  -webkit-backdrop-filter: blur(16px) saturate(135%);
+}
+
+#lintiq-top-header {
+  background-color: rgba(10, 13, 20, 0.72) !important;
+  backdrop-filter: blur(20px) saturate(150%);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  border-bottom-color: rgba(255, 255, 255, 0.09) !important;
+}
+
+/* Smooth micro-interactions */
+button,
+a,
+input,
+select,
+textarea {
+  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes lintiqGlassIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.lintiq-modal:not(.hidden) .lintiq-modal-card,
+#auth-modal:not(.hidden) > div,
+#settings-modal:not(.hidden) > div {
+  animation: lintiqGlassIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .lintiq-modal:not(.hidden) .lintiq-modal-card,
+  #auth-modal:not(.hidden) > div,
+  #settings-modal:not(.hidden) > div {
+    animation: none;
+  }
+}
+
+/* ============================================================================
+   DAY MODE (LIGHT GLASSMORPHIC THEME)
+   ============================================================================ */
+html.lintiq-day,
+html.lintiq-day body {
+  background-color: #eef3f9 !important;
+  background-image:
+    radial-gradient(ellipse 80% 50% at 50% -15%, rgba(16, 185, 129, 0.12), transparent),
+    radial-gradient(ellipse 60% 40% at 85% 10%, rgba(56, 189, 248, 0.12), transparent) !important;
+  color: #0f172a !important;
+}
+
+html.lintiq-day ::-webkit-scrollbar-thumb {
+  background: rgba(15, 23, 42, 0.18);
+}
+
+html.lintiq-day ::-webkit-scrollbar-thumb:hover {
+  background: rgba(15, 23, 42, 0.32);
+}
+
+html.lintiq-day #lintiq-top-header {
+  background-color: rgba(255, 255, 255, 0.78) !important;
+  border-bottom-color: rgba(15, 23, 42, 0.09) !important;
+}
+
+html.lintiq-day .bg-surface {
+  background-color: rgba(255, 255, 255, 0.76) !important;
+}
+
+html.lintiq-day .bg-surface-card {
+  background-color: rgba(255, 255, 255, 0.85) !important;
+}
+
+html.lintiq-day .bg-surface-container,
+html.lintiq-day .bg-surface-dim {
+  background-color: rgba(241, 245, 249, 0.85) !important;
+}
+
+html.lintiq-day #workspace-editor-card,
+html.lintiq-day #workspace-tray,
+html.lintiq-day #problem-list-drawer aside,
+html.lintiq-day #auth-modal > div,
+html.lintiq-day #settings-modal > div {
+  background-color: rgba(255, 255, 255, 0.82) !important;
+  border-color: rgba(15, 23, 42, 0.12) !important;
+  box-shadow: 0 20px 50px -15px rgba(15, 23, 42, 0.16) !important;
+}
+
+html.lintiq-day #settings-popover-menu {
+  background-color: rgba(255, 255, 255, 0.92) !important;
+  backdrop-filter: blur(20px);
+  border-color: rgba(15, 23, 42, 0.12) !important;
+  box-shadow: 0 18px 40px -10px rgba(15, 23, 42, 0.18) !important;
+}
+
+html.lintiq-day #tray-panel-output {
+  background-color: rgba(241, 245, 249, 0.78) !important;
+}
+
+html.lintiq-day #editor-container {
+  background-color: rgba(255, 255, 255, 0.9) !important;
+  border-color: rgba(15, 23, 42, 0.1) !important;
+}
+
+html.lintiq-day #workspace-editor-card > div:nth-child(2) {
+  background-color: rgba(248, 250, 252, 0.92) !important;
+  border-bottom-color: rgba(15, 23, 42, 0.09) !important;
+}
+
+html.lintiq-day #lang-dropdown-menu {
+  background-color: rgba(255, 255, 255, 0.94) !important;
+  border-color: rgba(15, 23, 42, 0.12) !important;
+  box-shadow: 0 16px 40px -10px rgba(15, 23, 42, 0.18) !important;
+}
+
+html.lintiq-day #workspace-editor-card .bg-\[\#0d1118\],
+html.lintiq-day #workspace-editor-card .bg-surface-card {
+  background-color: rgba(15, 23, 42, 0.05) !important;
+}
+
+html.lintiq-day .text-white,
+html.lintiq-day .text-zinc-100,
+html.lintiq-day .text-gray-100 {
+  color: #111827 !important;
+}
+
+html.lintiq-day .text-zinc-200,
+html.lintiq-day .text-gray-200,
+html.lintiq-day .text-zinc-300,
+html.lintiq-day .text-gray-300 {
+  color: #1f2937 !important;
+}
+
+html.lintiq-day .text-zinc-400,
+html.lintiq-day .text-gray-400,
+html.lintiq-day .text-zinc-500,
+html.lintiq-day .text-gray-500,
+html.lintiq-day .text-zinc-600,
+html.lintiq-day .text-gray-600 {
+  color: #374151 !important;
+}
+
+html.lintiq-day input::placeholder,
+html.lintiq-day textarea::placeholder {
+  color: #4b5563 !important;
+}
+
+html.lintiq-day #custom-stdin,
+html.lintiq-day #drawer-search-input,
+html.lintiq-day #difficulty-select,
+html.lintiq-day #console-output,
+html.lintiq-day #problem-desc {
+  color: #1f2937 !important;
+}
+
+/* Keep white text on solid accent/primary buttons */
+html.lintiq-day .bg-accent,
+html.lintiq-day .bg-emerald-600,
+html.lintiq-day .bg-emerald-500,
+html.lintiq-day .lintiq-btn-primary {
+  color: #ffffff !important;
+}
+
+html.lintiq-day .text-emerald-300,
+html.lintiq-day .text-emerald-400 {
+  color: #059669 !important;
+}
+
+html.lintiq-day .border-white\/\[0\.06\],
+html.lintiq-day .border-white\/\[0\.07\],
+html.lintiq-day .border-white\/\[0\.08\],
+html.lintiq-day .border-white\/\[0\.09\],
+html.lintiq-day .border-white\/\[0\.1\],
+html.lintiq-day .border-white\/\[0\.12\],
+html.lintiq-day .border-surface-border {
+  border-color: rgba(15, 23, 42, 0.16) !important;
+}
+
+html.lintiq-day .bg-white\/\[0\.02\],
+html.lintiq-day .bg-white\/\[0\.03\],
+html.lintiq-day .bg-white\/\[0\.04\],
+html.lintiq-day .bg-white\/\[0\.05\] {
+  background-color: rgba(15, 23, 42, 0.04) !important;
+}
+
+html.lintiq-day .bg-white\/\[0\.08\],
+html.lintiq-day .bg-white\/\[0\.09\],
+html.lintiq-day .hover\:bg-white\/\[0\.05\]:hover,
+html.lintiq-day .hover\:bg-white\/\[0\.06\]:hover,
+html.lintiq-day .hover\:bg-white\/\[0\.08\]:hover,
+html.lintiq-day .hover\:bg-white\/\[0\.1\]:hover,
+html.lintiq-day .hover\:bg-surface-hover:hover {
+  background-color: rgba(15, 23, 42, 0.08) !important;
+}
+
+html.lintiq-day .bg-surface-hover {
+  background-color: rgba(15, 23, 42, 0.06) !important;
+}
+
+html.lintiq-day #problem-desc pre,
+html.lintiq-day #problem-examples-list > div {
+  background-color: rgba(241, 245, 249, 0.9) !important;
+  border-color: rgba(15, 23, 42, 0.1) !important;
+}
+
+html.lintiq-day #problem-desc code {
+  background-color: rgba(16, 185, 129, 0.12) !important;
+  border-color: rgba(16, 185, 129, 0.25) !important;
+  color: #047857 !important;
+}
+
+html.lintiq-day .lintiq-modal-backdrop {
+  background: rgba(15, 23, 42, 0.35);
+}
+
+html.lintiq-day .lintiq-modal-card {
+  background: rgba(255, 255, 255, 0.88);
+  border-color: rgba(15, 23, 42, 0.12);
+  color: #0f172a;
+}
+
+html.lintiq-day .lintiq-modal-header {
+  background: rgba(241, 245, 249, 0.85);
+  border-bottom-color: rgba(15, 23, 42, 0.1);
+}
+
+html.lintiq-day #tray-resize-handle > div {
+  background-color: rgba(15, 23, 42, 0.22);
+}
+
+html.lintiq-day #circle-mode-practice,
+html.lintiq-day #circle-mode-interview,
+html.lintiq-day #circle-mode-real_world {
+  background-color: rgba(255, 255, 255, 0.82) !important;
+  backdrop-filter: blur(18px);
+  border-color: rgba(15, 23, 42, 0.14) !important;
+  box-shadow: 0 14px 36px -12px rgba(15, 23, 42, 0.14) !important;
+}
+
+/* Landing page cards, hero demo, stats & footer in Day Mode */
+html.lintiq-day .spotlight-card,
+html.lintiq-day .conic-beam-frame,
+html.lintiq-day .bg-\[\#0e1218\],
+html.lintiq-day .bg-\[\#0e1218\]\/95,
+html.lintiq-day .bg-\[\#0b0f17\]\/95,
+html.lintiq-day .bg-\[\#07090d\]\/90 {
+  background: rgba(255, 255, 255, 0.86) !important;
+  background-color: rgba(255, 255, 255, 0.86) !important;
+  backdrop-filter: blur(18px);
+  border-color: rgba(15, 23, 42, 0.12) !important;
+  box-shadow: 0 14px 34px -12px rgba(15, 23, 42, 0.12) !important;
+}
+
+html.lintiq-day .bg-\[\#131822\],
+html.lintiq-day .bg-\[\#0b0e14\],
+html.lintiq-day .bg-\[\#0a0d12\] {
+  background-color: rgba(241, 245, 249, 0.92) !important;
+}
+
+html.lintiq-day .text-sky-300,
+html.lintiq-day .text-sky-400,
+html.lintiq-day .text-cyan-300,
+html.lintiq-day .text-cyan-400 {
+  color: #0369a1 !important;
+}
+
+html.lintiq-day .text-amber-300,
+html.lintiq-day .text-amber-400 {
+  color: #b45309 !important;
+}
+
+html.lintiq-day .text-violet-300,
+html.lintiq-day .text-violet-400,
+html.lintiq-day .text-purple-300,
+html.lintiq-day .text-purple-400 {
+  color: #6d28d9 !important;
+}
+
+/* Remove colored background fills inside badges/pills in Day Mode; keep clean border + dark colored text */
+html.lintiq-day .bg-sky-500\/10,
+html.lintiq-day .bg-sky-500\/15,
+html.lintiq-day .bg-cyan-500\/10,
+html.lintiq-day .bg-emerald-500\/10,
+html.lintiq-day .bg-emerald-500\/15,
+html.lintiq-day .bg-amber-500\/10,
+html.lintiq-day .bg-amber-500\/15,
+html.lintiq-day .bg-rose-500\/10,
+html.lintiq-day .bg-rose-500\/15,
+html.lintiq-day .bg-violet-500\/10,
+html.lintiq-day .bg-violet-500\/15,
+html.lintiq-day .bg-purple-500\/10 {
+  background-color: transparent !important;
+  border-color: rgba(15, 23, 42, 0.18) !important;
+}
+
+html.lintiq-day .text-rose-300,
+html.lintiq-day .text-rose-400 {
+  color: #be123c !important;
+}
+
+html.lintiq-day .text-emerald-200 {
+  color: #065f46 !important;
+}
+
+html.lintiq-day .code-line-fix {
+  color: #065f46 !important;
+  background-color: rgba(16, 185, 129, 0.16) !important;
+  font-weight: 600;
+}
+
+html.lintiq-day .code-line-bug {
+  color: #9f1239 !important;
+  background-color: rgba(244, 63, 94, 0.14) !important;
+  font-weight: 600;
+}
+
+html.lintiq-day .heatmap-cell[style*="161b22"],
+html.lintiq-day .heatmap-cell[style*="22, 27, 34"] {
+  background-color: #e2e8f0 !important;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+html.lintiq-day #heatmap-tooltip {
+  background-color: rgba(255, 255, 255, 0.94) !important;
+  backdrop-filter: blur(16px);
+  color: #111827 !important;
+  border-color: rgba(15, 23, 42, 0.14) !important;
+  box-shadow: 0 10px 25px -8px rgba(15, 23, 42, 0.2) !important;
 }
 
 .tabular-nums,
@@ -42,10 +423,13 @@ kbd,
 
 #editor-container {
   height: 420px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 0.5rem;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 0.75rem;
   overflow: hidden;
-  background-color: #10131a;
+  background-color: rgba(16, 19, 26, 0.78);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: 0 12px 40px -12px rgba(0, 0, 0, 0.65);
 }
 
 .no-scrollbar::-webkit-scrollbar {
@@ -59,10 +443,13 @@ kbd,
 
 /* Added stat-box styling */
 .stat-box {
-  background: #161b22;
+  background: rgba(22, 27, 34, 0.6);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
   color: #e6edf3;
   padding: 10px;
-  border-radius: 6px;
+  border-radius: 8px;
 }
 .lintiq-btn-secondary {
   background: #21262d;
@@ -112,8 +499,9 @@ kbd,
 .lintiq-modal-backdrop {
   position: absolute;
   inset: 0;
-  background: rgba(1, 4, 9, 0.78);
-  backdrop-filter: blur(4px);
+  background: rgba(2, 6, 12, 0.62);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
 }
 
 .lintiq-modal-card {
@@ -121,11 +509,13 @@ kbd,
   width: min(920px, 94vw);
   max-height: 90vh;
   overflow-y: auto;
-  background: #161b22;
-  border: 1px solid #30363d;
-  border-radius: 10px;
+  background: rgba(16, 20, 29, 0.78);
+  backdrop-filter: blur(24px) saturate(150%);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 14px;
   color: #e6edf3;
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.65);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   z-index: 1;
 }
 
@@ -134,8 +524,8 @@ kbd,
   justify-content: space-between;
   align-items: center;
   padding: 16px 20px;
-  border-bottom: 1px solid #30363d;
-  background: #0d1117;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
 }
 
 .lintiq-modal-header h2 {

@@ -967,6 +967,41 @@
       if (card) {
         card.addEventListener("mouseenter", () => { isHeroHovered = true; });
         card.addEventListener("mouseleave", () => { isHeroHovered = false; });
+
+        const applyHeroTilt = (clientX, clientY) => {
+          const rect = card.getBoundingClientRect();
+          if (!rect.width || !rect.height) return;
+          const normX = ((clientX - rect.left) / rect.width - 0.5) * 2;
+          const normY = ((clientY - rect.top) / rect.height - 0.5) * 2;
+          const rotY = (normX * 6).toFixed(2);
+          const rotX = (-normY * 6).toFixed(2);
+          card.style.animation = "none";
+          card.style.transition = "transform 120ms ease-out";
+          card.style.transform = `perspective(1000px) rotateX(${rotX}deg) rotateY(${rotY}deg) scale3d(1.01, 1.01, 1.01)`;
+        };
+
+        const resetHeroTilt = () => {
+          isHeroHovered = false;
+          card.style.transition = "transform 350ms cubic-bezier(0.22, 1, 0.36, 1)";
+          card.style.transform = "perspective(1000px) rotateX(0deg) rotateY(0deg) scale3d(1, 1, 1)";
+          setTimeout(() => {
+            if (!isHeroHovered) {
+              card.style.animation = "";
+              card.style.transform = "";
+            }
+          }, 360);
+        };
+
+        card.addEventListener("pointermove", (e) => {
+          isHeroHovered = true;
+          applyHeroTilt(e.clientX, e.clientY);
+        });
+        card.addEventListener("pointerdown", (e) => {
+          isHeroHovered = true;
+          applyHeroTilt(e.clientX, e.clientY);
+        });
+        card.addEventListener("pointerleave", resetHeroTilt);
+        card.addEventListener("pointercancel", resetHeroTilt);
       }
 
       const prefersReduced =

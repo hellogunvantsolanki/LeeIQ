@@ -186,6 +186,7 @@ import io
 import sys
 import json
 import time
+import linecache
 import traceback
 
 
@@ -214,6 +215,12 @@ def _run_batch():
         orig_stdout.write(start_tag + json.dumps(obj) + end_tag)
 
     try:
+        linecache.cache["solution.py"] = (
+            len(user_code),
+            None,
+            user_code.splitlines(True),
+            "solution.py",
+        )
         compiled = compile(user_code, "solution.py", "exec")
     except SyntaxError as exc:
         err_text = "".join(traceback.format_exception_only(type(exc), exc)).strip()
@@ -1611,6 +1618,33 @@ def compute_patch_metrics(
 # Batched Python Judge & Parallel Multi-Language Judge
 # ---------------------------------------------------------------------------
 
+def _format_io_field(label: str, value: Any) -> str:
+    """Formats single-line or multi-line test I/O cleanly without escaped \\n or mismatched quotes."""
+    text = str(value if value is not None else "").replace("\r\n", "\n").strip("\n")
+    if not text:
+        return f"{label}: (empty)"
+    if "\n" not in text:
+        return f"{label}: {text}"
+    indented = "\n".join(f"  {line}" for line in text.splitlines())
+    return f"{label}:\n{indented}"
+
+
+def _format_assertion_failure(
+    case_num: int,
+    total_cases: int,
+    tc_input: Any,
+    expected: Any,
+    actual: Any,
+) -> str:
+    """Formats assertion failure output cleanly across all languages."""
+    return (
+        f"Assertion Failed on Test Case {case_num} of {total_cases}\n\n"
+        f"{_format_io_field('Input', tc_input)}\n\n"
+        f"{_format_io_field('Expected', expected)}\n\n"
+        f"{_format_io_field('Received', actual)}"
+    )
+
+
 def _evaluate_python_batched(
     user_code: str,
     test_cases: List[Dict[str, Any]],
@@ -1680,11 +1714,12 @@ def _evaluate_python_batched(
         tc_input = str(test_cases[failed_idx].get("input", "")) if failed_idx < len(test_cases) else ""
         return {
             "passed": False,
-            "message": (
-                f"Assertion Failed on Test Case {failed_idx + 1} of {len(test_cases)}\n"
-                f"Input: {repr(tc_input)}\n"
-                f"Expected: '{report.get('expected', '')}'\n"
-                f"Received: '{report.get('actual', '')}'"
+            "message": _format_assertion_failure(
+                failed_idx + 1,
+                len(test_cases),
+                tc_input,
+                report.get("expected", ""),
+                report.get("actual", ""),
             ),
         }
 
@@ -1730,11 +1765,12 @@ def _evaluate_non_python_local_compiled(
                 test_input = str(tc.get("input", ""))[:500]
                 return {
                     "passed": False,
-                    "message": (
-                        f"Assertion Failed on Test Case {idx + 1} of {len(test_cases)}\n"
-                        f"Input: {repr(test_input)}\n"
-                        f"Expected: '{expected_output}'\n"
-                        f"Received: '{actual_output}'"
+                    "message": _format_assertion_failure(
+                        idx + 1,
+                        len(test_cases),
+                        test_input,
+                        expected_output,
+                        actual_output,
                     ),
                 }
 
@@ -1795,11 +1831,12 @@ def _evaluate_non_python_parallel(
             test_input = str(test_cases[idx].get("input", ""))[:500]
             return {
                 "passed": False,
-                "message": (
-                    f"Assertion Failed on Test Case {idx + 1} of {len(test_cases)}\n"
-                    f"Input: {repr(test_input)}\n"
-                    f"Expected: '{expected_output}'\n"
-                    f"Received: '{actual_output}'"
+                "message": _format_assertion_failure(
+                    idx + 1,
+                    len(test_cases),
+                    test_input,
+                    expected_output,
+                    actual_output,
                 ),
             }
 

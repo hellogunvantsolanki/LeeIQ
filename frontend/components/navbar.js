@@ -56,7 +56,35 @@
             if (s === "practice" || s === "interview" || s === "real_world") return s;
           } catch (_) {}
           return "practice";
-        })();
+          function applyLintiqTheme(theme) {
+    const isDay = theme === "day";
+    document.documentElement.classList.toggle("lintiq-day", isDay);
+    const sun = document.getElementById("lintiq-theme-icon-sun");
+    const moon = document.getElementById("lintiq-theme-icon-moon");
+    const themeLabel = document.getElementById("lintiq-theme-label");
+    if (sun) sun.classList.toggle("hidden", !isDay);
+    if (moon) moon.classList.toggle("hidden", isDay);
+    if (themeLabel) themeLabel.textContent = isDay ? "Switch to Night Mode" : "Switch to Day Mode";
+    if (window.monaco && window.monaco.editor && typeof window.monaco.editor.setTheme === "function") {
+      window.monaco.editor.setTheme(isDay ? "vs" : "vs-dark");
+    }
+    try {
+      localStorage.setItem("lintiq_theme", isDay ? "day" : "dark");
+    } catch (_) {}
+  }
+
+  window.applyLintiqTheme = applyLintiqTheme;
+  window.toggleLintiqTheme = function () {
+    const isDay = document.documentElement.classList.contains("lintiq-day");
+    applyLintiqTheme(isDay ? "dark" : "day");
+  };
+
+  try {
+    applyLintiqTheme(localStorage.getItem("lintiq_theme") === "day" ? "day" : "dark");
+  } catch (_) {
+    applyLintiqTheme("dark");
+  }
+})();
   const encodedMode = encodeURIComponent(activeMode);
   const directoryHref = `problem-directory.html?mode=${encodedMode}`;
   const workspaceHref =
@@ -259,13 +287,11 @@
             title="Back to Full Problem List">
             <span>←</span><span class="hidden sm:inline">Problem List</span>
           </a>
-          <a href="${workspaceHref}" class="lintiq-nav-pill lintiq-nav-workspace-tab hidden md:inline-block ${pill(true)}">Workspace</a>
           <a href="mode-selector.html" class="lintiq-nav-pill hidden lg:inline-block ${pill(false)}">Modes</a>
         `
             : `
           <a href="mode-selector.html" class="lintiq-nav-pill ${pill(page === "modes")}">Modes</a>
           <a href="${directoryHref}" class="lintiq-nav-pill ${pill(page === "directory")}">Problem List</a>
-          <a href="${workspaceHref}" class="lintiq-nav-pill lintiq-nav-workspace-tab hidden md:inline-block ${pill(false)}">Workspace</a>
         `
         }
       </div>
@@ -309,7 +335,6 @@
       <!-- Center: Streak & Timer HUD (workspace only) -->
       <div class="lintiq-nav-center hidden lg:flex items-center gap-2 text-xs shrink-0">
         <div id="lintiq-streak-pill" class="flex items-center gap-1.5 bg-white/[0.03] border border-white/[0.07] px-2.5 py-1 rounded-md text-zinc-300 font-medium whitespace-nowrap">
-          <span class="text-amber-400">⚡</span>
           <span>Streak</span>
           <span id="streak-count" class="text-white font-semibold tabular-nums">0</span>
         </div>
@@ -328,7 +353,6 @@
         page === "directory"
           ? `
         <div class="hidden sm:flex items-center gap-1.5 bg-white/[0.03] border border-white/[0.07] px-2.5 py-1 rounded-md text-zinc-300 font-medium">
-          <span class="text-amber-400">⚡</span>
           <span>Streak</span>
           <span id="dir-streak" class="text-white font-semibold tabular-nums">0</span>
         </div>
@@ -355,7 +379,7 @@
         page === "directory"
           ? `
         <a id="btn-ai-bug" href="workspace.html?mode=${encodedMode}&ai=1" class="flex items-center gap-1.5 bg-white/[0.05] hover:bg-white/[0.09] border border-white/[0.08] text-zinc-200 px-2.5 py-1 rounded-md transition text-[13px] font-medium whitespace-nowrap" title="Generate Instant AI Bug">
-          <span>✨</span><span class="hidden sm:inline">Instant AI Bug</span>
+          <span class="hidden sm:inline">Instant AI Bug</span>
         </a>
       `
           : ""
@@ -377,32 +401,40 @@
           class="hidden absolute right-0 mt-2 w-56 bg-[#141822] border border-surface-border rounded-xl py-2 px-1.5 shadow-2xl shadow-black/80 z-50 select-none">
           <div id="settings-mobile-nav-group">
             <a href="mode-selector.html" class="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium text-gray-200 hover:bg-surface-hover hover:text-white transition text-left">
-              <span>⇄</span><span>Modes</span>
+              <span>Modes</span>
             </a>
             <a href="${directoryHref}" class="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium text-emerald-400 hover:bg-surface-hover transition text-left">
-              <span>📋</span><span>Problem List</span>
-            </a>
-            <a href="${workspaceHref}" class="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium text-gray-200 hover:bg-surface-hover hover:text-white transition text-left md:hidden">
-              <span>💻</span><span>Workspace</span>
+              <span>Problem List</span>
             </a>
             <a href="leaderboard.html" class="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium text-gray-200 hover:bg-surface-hover hover:text-white transition text-left">
-              <span>🏆</span><span>Leaderboard</span>
+              <span>Leaderboard</span>
             </a>
             <a href="profile.html" class="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium text-gray-200 hover:bg-surface-hover hover:text-white transition text-left">
-              <span>📈</span><span>Profile Stats</span>
+              <span>Profile Stats</span>
             </a>
             <div class="my-1 border-t border-surface-border"></div>
           </div>
 
           <a href="settings-profile.html" class="${settingsItemClass("profile")}">
-            <span>👤</span><span>Profile & Bio</span>
+            <span>Profile & Bio</span>
           </a>
           <a href="settings-editor.html" class="${settingsItemClass("editor")}">
-            <span>🖥️</span><span>Editor Settings</span>
+            <span>Editor Settings</span>
           </a>
           <a href="settings-dashboard.html" class="${settingsItemClass("dashboard")}">
-            <span>📊</span><span>Dashboard & Graph</span>
+            <span>Dashboard & Graph</span>
           </a>
+          <button id="lintiq-theme-toggle" type="button" onclick="window.toggleLintiqTheme && window.toggleLintiqTheme()"
+            class="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-gray-200 hover:bg-surface-hover hover:text-white transition text-left cursor-pointer">
+            <svg id="lintiq-theme-icon-sun" class="hidden w-3.5 h-3.5 shrink-0 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="4" />
+              <path stroke-linecap="round" d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41" />
+            </svg>
+            <svg id="lintiq-theme-icon-moon" class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z" />
+            </svg>
+            <span id="lintiq-theme-label">Switch to Day Mode</span>
+          </button>
           <a href="mode-selector.html" class="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium text-gray-200 hover:bg-surface-hover hover:text-white transition text-left">
             <span>⇄</span><span>Switch Mode</span>
           </a>
@@ -466,5 +498,33 @@
     window.supabaseClient.auth.onAuthStateChange((_event, session) => {
       syncNavbarAuth(session || null);
     });
+  }
+  function applyLintiqTheme(theme) {
+    const isDay = theme === "day";
+    document.documentElement.classList.toggle("lintiq-day", isDay);
+    const sun = document.getElementById("lintiq-theme-icon-sun");
+    const moon = document.getElementById("lintiq-theme-icon-moon");
+    const themeLabel = document.getElementById("lintiq-theme-label");
+    if (sun) sun.classList.toggle("hidden", !isDay);
+    if (moon) moon.classList.toggle("hidden", isDay);
+    if (themeLabel) themeLabel.textContent = isDay ? "Switch to Night Mode" : "Switch to Day Mode";
+    if (window.monaco && window.monaco.editor && typeof window.monaco.editor.setTheme === "function") {
+      window.monaco.editor.setTheme(isDay ? "vs" : "vs-dark");
+    }
+    try {
+      localStorage.setItem("lintiq_theme", isDay ? "day" : "dark");
+    } catch (_) {}
+  }
+
+  window.applyLintiqTheme = applyLintiqTheme;
+  window.toggleLintiqTheme = function () {
+    const isDay = document.documentElement.classList.contains("lintiq-day");
+    applyLintiqTheme(isDay ? "dark" : "day");
+  };
+
+  try {
+    applyLintiqTheme(localStorage.getItem("lintiq_theme") === "day" ? "day" : "dark");
+  } catch (_) {
+    applyLintiqTheme("dark");
   }
 })();

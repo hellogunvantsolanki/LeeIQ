@@ -89,7 +89,19 @@
     <!-- USER CARD (dynamic) -->
     <div id="prof-user-card" class="bg-surface border border-white/[0.07] rounded-xl p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
       <div class="flex items-center gap-4">
-        <div id="prof-avatar-box" class="w-16 h-16 rounded-2xl bg-white/[0.04] border border-white/[0.08] flex items-center justify-center text-accent text-xl font-mono shrink-0">&lt;/&gt;</div>
+        <div class="flex flex-col items-center gap-1.5 shrink-0">
+          <label for="prof-avatar-file-input" class="relative group cursor-pointer block" title="Upload profile photo from gallery">
+            <div id="prof-avatar-box" class="w-16 h-16 rounded-2xl bg-white/[0.04] border border-white/[0.08] flex items-center justify-center text-accent text-xl font-mono overflow-hidden">&lt;/&gt;</div>
+            <span id="prof-avatar-overlay-btn" class="hidden sm:flex absolute inset-0 rounded-2xl bg-black/55 backdrop-blur-sm opacity-0 group-hover:opacity-100 items-center justify-center text-[11px] font-medium text-white transition">
+              Photo
+            </span>
+          </label>
+          <input type="file" id="prof-avatar-file-input" accept="image/*" class="sr-only" />
+          <div id="prof-avatar-controls" class="flex items-center gap-2 text-[11px]">
+            <label for="prof-avatar-file-input" class="text-emerald-400 hover:underline font-medium cursor-pointer">Upload</label>
+            <button type="button" id="prof-avatar-remove-btn" onclick="removeProfilePhoto()" class="hidden text-zinc-400 hover:text-rose-400 transition cursor-pointer">Remove</button>
+          </div>
+        </div>
         <div class="min-w-0">
           <div class="flex items-center gap-2.5 flex-wrap">
             <h1 id="prof-name" class="text-xl sm:text-2xl font-semibold tracking-[-0.02em] text-white truncate">Loading...</h1>

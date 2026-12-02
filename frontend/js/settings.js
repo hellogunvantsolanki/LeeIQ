@@ -82,7 +82,7 @@ function updateProfileCardUI(profile, cloudStats = null) {
   const cleanName = (profile.full_name || "Guest Engineer").trim();
   const initials = getInitials(cleanName);
 
-  if (el("card-avatar-initials")) el("card-avatar-initials").textContent = initials;
+  if (el("card-avatar-initials")) renderAvatarElement(el("card-avatar-initials"), initials);
   if (el("card-display-name")) el("card-display-name").textContent = cleanName;
   if (el("card-display-bio")) el("card-display-bio").textContent = (profile.bio || "LeeIQ Bug Hunter").trim();
   if (el("card-primary-stack")) el("card-primary-stack").textContent = RUNTIME_LABELS[profile.language] || "Python 3.11";
@@ -104,12 +104,24 @@ function updateProfileCardUI(profile, cloudStats = null) {
   }
 
   const headerAvatar = el("header-user-avatar");
-  if (headerAvatar && currentUser) headerAvatar.textContent = initials;
+  if (headerAvatar && currentUser) renderAvatarElement(headerAvatar, initials);
   const headerName = el("user-display-name");
   if (headerName && currentUser) headerName.textContent = cleanName;
 }
 
 async function initProfileSettingsPage() {
+  const avatarInput = el("settings-avatar-file-input");
+  if (avatarInput && !avatarInput.dataset.bound) {
+    avatarInput.dataset.bound = "1";
+    avatarInput.addEventListener("change", (e) => {
+      const file = e.target?.files?.[0];
+      if (file && typeof saveCustomAvatarFromFile === "function") {
+        saveCustomAvatarFromFile(file);
+      }
+      e.target.value = "";
+    });
+  }
+
   const defaults = getDefaultProfile();
   const saved = readLocalJson(getSettingsProfileKey(), null);
   const profile = saved ? { ...defaults, ...saved } : defaults;

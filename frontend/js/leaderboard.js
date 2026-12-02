@@ -134,6 +134,11 @@ async function loadLeaderboardPage() {
       const xpVal = Number(player.total_xp ?? player.score ?? 0);
       const streakVal = Number(player.current_streak ?? player.streak ?? 0);
 
+      const myAvatar = isMe && typeof getSavedCustomAvatar === "function" ? getSavedCustomAvatar() : "";
+      const avatarHtml = myAvatar
+        ? `<img src="${myAvatar}" alt="${escapeHtml(name)}" class="w-full h-full object-cover" />`
+        : escapeHtml(getInitials(name));
+
       return `
         <a href="${escapeHtml(profileHref)}" class="group bg-surface border ${isMe ? "border-emerald-500/45" : "border-white/[0.08]"} hover:border-white/20 rounded-xl p-6 flex flex-col justify-between gap-4 transition cursor-pointer">
           <div class="flex items-center justify-between">
@@ -144,8 +149,8 @@ async function loadLeaderboardPage() {
             </div>
           </div>
           <div class="flex items-center gap-3">
-            <div class="w-11 h-11 rounded-full bg-white/[0.05] border border-white/[0.1] flex items-center justify-center text-sm font-semibold text-zinc-100 transition shrink-0">
-              ${escapeHtml(getInitials(name))}
+            <div class="w-11 h-11 rounded-full bg-white/[0.05] border border-white/[0.1] flex items-center justify-center text-sm font-semibold text-zinc-100 overflow-hidden transition shrink-0">
+              ${avatarHtml}
             </div>
             <div class="min-w-0">
               <div class="text-base font-semibold tracking-[-0.01em] text-white group-hover:text-emerald-300 transition truncate">${escapeHtml(name)}</div>
@@ -179,13 +184,18 @@ async function loadLeaderboardPage() {
       const intSolved = Number(player.interview_solved ?? 0);
       const rwSolved = Number(player.real_world_solved ?? 0);
 
+      const myAvatar = isMe && typeof getSavedCustomAvatar === "function" ? getSavedCustomAvatar() : "";
+      const rowAvatarHtml = myAvatar
+        ? `<img src="${myAvatar}" alt="${escapeHtml(name)}" class="w-full h-full object-cover" />`
+        : escapeHtml(getInitials(name));
+
       return `
         <tr data-href="${escapeHtml(profileHref)}" onclick="window.location.href=this.getAttribute('data-href')" class="${rowBg} transition cursor-pointer group">
           <td class="py-3.5 px-4 font-medium tabular-nums text-zinc-400">${rankBadge}</td>
           <td class="py-3.5 px-4">
             <div class="flex items-center gap-2.5 min-w-0">
-              <span class="w-7 h-7 rounded-full bg-white/[0.05] border border-white/[0.08] flex items-center justify-center text-[11px] font-medium text-zinc-200 shrink-0 transition">
-                ${escapeHtml(getInitials(name))}
+              <span class="w-7 h-7 rounded-full bg-white/[0.05] border border-white/[0.08] flex items-center justify-center text-[11px] font-medium text-zinc-200 overflow-hidden shrink-0 transition">
+                ${rowAvatarHtml}
               </span>
               <a href="${escapeHtml(profileHref)}" onclick="event.stopPropagation()" class="font-medium text-zinc-100 group-hover:text-white transition truncate">${escapeHtml(name)}</a>
               ${isMe ? '<span class="text-[11px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-medium shrink-0">You</span>' : ""}

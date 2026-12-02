@@ -530,6 +530,8 @@ async function loadPublicProfileMode(publicUsername, catalogMap) {
 
     if (nameEl) nameEl.textContent = uname;
     if (avatarBox) avatarBox.textContent = getInitials(uname);
+    document.getElementById("prof-avatar-controls")?.classList.add("hidden");
+    document.getElementById("prof-avatar-overlay-btn")?.classList.add("hidden");
     if (tierBadge) tierBadge.textContent = `★ ${prof.tier || computeClientRankTier(prof.score || 0)}`;
     if (bioEl) bioEl.textContent = `Public LeeIQ Developer Profile • ${Number(prof.total_active_days || 0)} active debugging days`;
 
@@ -644,7 +646,7 @@ async function loadProfilePage() {
     shareActions?.classList.add("hidden");
     const guestName = userSettingsProfile.full_name || "Guest Engineer";
     if (nameEl) nameEl.textContent = guestName;
-    if (avatarBox) avatarBox.textContent = getInitials(guestName);
+    if (avatarBox) renderAvatarElement(avatarBox, getInitials(guestName));
     if (tierBadge) tierBadge.textContent = "★ Unranked";
     if (bioEl) bioEl.textContent = "Sign in to record verified submissions, XP, global rank, and interview performance.";
     if (rankEl) rankEl.textContent = "Unranked";
@@ -668,7 +670,7 @@ async function loadProfilePage() {
   activeShareUsername = getDisplayUsername(currentUser);
   shareActions?.classList.remove("hidden");
   if (nameEl) nameEl.textContent = fallbackDisplayName;
-  if (avatarBox) avatarBox.textContent = getInitials(fallbackDisplayName);
+  if (avatarBox) renderAvatarElement(avatarBox, getInitials(fallbackDisplayName));
   if (bioEl) bioEl.textContent = userSettingsProfile.bio || "Verified LeeIQ Engineer";
 
   if (joinedEl && currentUser.created_at) {
@@ -700,7 +702,7 @@ async function loadProfilePage() {
       const ident = data.identity || {};
       const resolvedName = userSettingsProfile.full_name || ident.display_name || ident.username || fallbackDisplayName;
       if (nameEl) nameEl.textContent = resolvedName;
-      if (avatarBox) avatarBox.textContent = ident.initials || getInitials(resolvedName);
+      if (avatarBox) renderAvatarElement(avatarBox, ident.initials || getInitials(resolvedName));
       activeShareUsername = ident.username || activeShareUsername;
 
       score = Number(data.total_xp ?? data.score ?? 0);
@@ -750,10 +752,37 @@ async function loadProfilePage() {
 
 window.loadProfilePage = loadProfilePage;
 
+function syncProfileAvatarButtons() {
+  const hasPhoto = typeof getSavedCustomAvatar === "function" && Boolean(getSavedCustomAvatar());
+  document.getElementById("prof-avatar-remove-btn")?.classList.toggle("hidden", !hasPhoto);
+}
+
+window.openProfilePhotoPicker = function () {
+  document.getElementById("prof-avatar-file-input")?.click();
+};
+
+window.removeProfilePhoto = function () {
+  if (typeof removeCustomAvatar === "function") {
+    removeCustomAvatar(syncProfileAvatarButtons);
+  }
+};
+
 window.addEventListener("DOMContentLoaded", async () => {
+  const fileInput = document.getElementById("prof-avatar-file-input");
+  if (fileInput) {
+    fileInput.addEventListener("change", (e) => {
+      const file = e.target?.files?.[0];
+      if (file && typeof saveCustomAvatarFromFile === "function") {
+        saveCustomAvatarFromFile(file, syncProfileAvatarButtons);
+      }
+      e.target.value = "";
+    });
+  }
+  syncProfileAvatarButtons();
   await initAuth();
   await loadProfilePage();
   supabaseClient.auth.onAuthStateChange(() => {
     loadProfilePage();
+    syncProfileAvatarButtons();
   });
 });
