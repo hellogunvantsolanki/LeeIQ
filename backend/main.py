@@ -66,9 +66,12 @@ if sentry_sdk is not None and _SENTRY_DSN:
     sentry_sdk.init(
         dsn=_SENTRY_DSN,
         environment=(os.getenv("APP_ENV") or os.getenv("ENVIRONMENT") or "production").strip().lower(),
-        send_default_pii=False,
         traces_sample_rate=0.0,
-        enable_tracing=False,
+        data_collection={
+            "user_info": False,
+            "http_bodies": [],
+            "stack_frame_variables": {"mode": "denylist"},
+        },
         before_send=_sentry_before_send,
     )
 

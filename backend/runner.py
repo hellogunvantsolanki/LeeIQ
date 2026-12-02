@@ -36,11 +36,7 @@ def capture_service_exception(exc: BaseException, service: str, **tags: Any) -> 
     if sentry_sdk is None:
         return
     try:
-        scope_factory = getattr(sentry_sdk, "new_scope", None) or getattr(sentry_sdk, "push_scope", None)
-        if scope_factory is None:
-            sentry_sdk.capture_exception(exc)
-            return
-        with scope_factory() as scope:
+        with sentry_sdk.new_scope() as scope:
             scope.set_tag("service", service)
             for k, v in tags.items():
                 if v is not None:
