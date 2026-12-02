@@ -50,7 +50,9 @@ function getWorkspaceMode() {
   }
   try {
     const rawUrl = new URLSearchParams(window.location.search).get("mode");
-    const normUrl = String(rawUrl || "").trim().toLowerCase();
+    const normUrl = String(rawUrl || "")
+      .trim()
+      .toLowerCase();
     if (
       normUrl === "interview" ||
       normUrl === "practice" ||
@@ -62,8 +64,14 @@ function getWorkspaceMode() {
       window.activeWorkspaceMode = m;
       return m;
     }
-    const saved = String(sessionStorage.getItem("lintiq_mode") || "").trim().toLowerCase();
-    if (saved === "interview" || saved === "practice" || saved === "real_world") {
+    const saved = String(sessionStorage.getItem("lintiq_mode") || "")
+      .trim()
+      .toLowerCase();
+    if (
+      saved === "interview" ||
+      saved === "practice" ||
+      saved === "real_world"
+    ) {
       window.activeWorkspaceMode = saved;
       return saved;
     }
@@ -129,6 +137,9 @@ function setLanguageStatusPill(text, tone = "loading") {
  * HTML 502/503 cold-start pages from Render/proxies.
  */
 async function parseJsonResponse(res) {
+  if (typeof window.parseApiJsonResponse === "function") {
+    return window.parseApiJsonResponse(res, res?.url || "");
+  }
   const rawText = await res.text();
   let data = null;
   if (rawText) {
@@ -366,7 +377,9 @@ function selectDifficulty(difficulty) {
 
 function stripCodeComments(code, language = "python") {
   if (typeof code !== "string" || !code.trim()) return code || "";
-  const normLang = String(language || "python").trim().toLowerCase();
+  const normLang = String(language || "python")
+    .trim()
+    .toLowerCase();
   if (normLang !== "python" && normLang !== "python3") return code;
 
   let working = code.replace(/\r\n/g, "\n");
@@ -472,13 +485,18 @@ window.stripCodeComments = stripCodeComments;
 
 function getProblemCode(problem, lang) {
   if (!problem) return "";
-  const requestedLang = String(lang || problem.language || "python").toLowerCase();
+  const requestedLang = String(
+    lang || problem.language || "python",
+  ).toLowerCase();
   const probLang = String(problem.language || "python").toLowerCase();
   if (!problem.starterCode || typeof problem.starterCode !== "object") {
     problem.starterCode = {};
   }
   if (problem.buggy_code && !problem.starterCode[probLang]) {
-    problem.starterCode[probLang] = stripCodeComments(problem.buggy_code, probLang);
+    problem.starterCode[probLang] = stripCodeComments(
+      problem.buggy_code,
+      probLang,
+    );
   }
 
   // Strictly read starter buggy_code for the requested language (never leak Python starter into non-Python tabs)
@@ -495,7 +513,9 @@ function getProblemCode(problem, lang) {
 }
 
 function getWorkspaceDifficultyMeta(rawDiff) {
-  const norm = String(rawDiff || "Medium").trim().toLowerCase();
+  const norm = String(rawDiff || "Medium")
+    .trim()
+    .toLowerCase();
   if (norm === "very easy") {
     return {
       label: "Very Easy",
@@ -604,7 +624,11 @@ window.selectSequenceProblem = function (id) {
   if (idx !== -1) selectProblem(idx);
 };
 
-async function loadLanguageVariantForCurrentProblem(normLang, prevLang, reqSeq) {
+async function loadLanguageVariantForCurrentProblem(
+  normLang,
+  prevLang,
+  reqSeq,
+) {
   const problem = currentProblem || PROBLEMS[currentProblemIndex];
   if (!problem) return;
 
@@ -652,7 +676,10 @@ async function loadLanguageVariantForCurrentProblem(normLang, prevLang, reqSeq) 
       return;
     }
 
-    const translated = stripCodeComments(String(data.buggy_code || ""), normLang);
+    const translated = stripCodeComments(
+      String(data.buggy_code || ""),
+      normLang,
+    );
     if (!translated.trim()) {
       throw new Error(`Received empty starter code for ${displayName}.`);
     }
@@ -674,7 +701,8 @@ async function loadLanguageVariantForCurrentProblem(normLang, prevLang, reqSeq) 
     }
     console.warn(`Language switch to ${normLang} failed:`, err);
     setLanguageStatusPill("");
-    const fallbackLang = prevLang && prevLang !== normLang ? prevLang : "python";
+    const fallbackLang =
+      prevLang && prevLang !== normLang ? prevLang : "python";
     currentLanguage = fallbackLang;
     const langSelect = document.getElementById("language-select");
     if (langSelect && FILE_NAMES[fallbackLang]) {
@@ -692,7 +720,9 @@ async function loadLanguageVariantForCurrentProblem(normLang, prevLang, reqSeq) 
 }
 
 function switchLanguage(lang) {
-  const normLang = String(lang || "python").trim().toLowerCase();
+  const normLang = String(lang || "python")
+    .trim()
+    .toLowerCase();
   const prevLang = currentLanguage || "python";
   const reqSeq = ++activeLangRequestSeq;
 
@@ -764,7 +794,9 @@ function saveEditorDraftDebounced() {
   const key = getDraftStorageKey(pid, lang);
   if (!key) return;
   const code = monacoEditor.getValue();
-  const starterSig = computeStarterSignature(getProblemCode(currentProblem, lang));
+  const starterSig = computeStarterSignature(
+    getProblemCode(currentProblem, lang),
+  );
   clearTimeout(draftSaveTimer);
   draftSaveTimer = setTimeout(() => {
     try {
@@ -786,7 +818,9 @@ function clearEditorDraft(problemId, lang) {
   const key = getDraftStorageKey(problemId, lang);
   try {
     if (key) localStorage.removeItem(key);
-    localStorage.removeItem(`lintiq_draft_default_${(lang || "python").toLowerCase()}`);
+    localStorage.removeItem(
+      `lintiq_draft_default_${(lang || "python").toLowerCase()}`,
+    );
   } catch (_) {}
 }
 
@@ -794,7 +828,9 @@ function readValidScopedDraft(problem, lang, cleanStarter) {
   const key = getDraftStorageKey(problem?.id, lang);
   if (!key) return null;
   try {
-    localStorage.removeItem(`lintiq_draft_default_${(lang || "python").toLowerCase()}`);
+    localStorage.removeItem(
+      `lintiq_draft_default_${(lang || "python").toLowerCase()}`,
+    );
     const raw = localStorage.getItem(key);
     if (!raw) return null;
 
@@ -818,7 +854,10 @@ function readValidScopedDraft(problem, lang, cleanStarter) {
         localStorage.removeItem(key);
         return null;
       }
-      const starterLines = String(cleanStarter || "").split("\n").map((s) => s.trim()).filter(Boolean);
+      const starterLines = String(cleanStarter || "")
+        .split("\n")
+        .map((s) => s.trim())
+        .filter(Boolean);
       const firstDef = starterLines.find((l) => l.startsWith("def "));
       if (firstDef && !raw.includes(firstDef.split("(")[0])) {
         localStorage.removeItem(key);
@@ -827,7 +866,11 @@ function readValidScopedDraft(problem, lang, cleanStarter) {
       draftCode = stripCodeComments(raw, lang);
     }
 
-    if (!draftCode || !draftCode.trim() || /#\s*(Bug|Fix|Fixed|Hint)\s*:/i.test(draftCode)) {
+    if (
+      !draftCode ||
+      !draftCode.trim() ||
+      /#\s*(Bug|Fix|Fixed|Hint)\s*:/i.test(draftCode)
+    ) {
       localStorage.removeItem(key);
       return null;
     }
@@ -1307,7 +1350,9 @@ async function fetchLeaderboard() {
       const data = await res.json();
       leaders = Array.isArray(data?.leaderboard)
         ? data.leaderboard
-        : (Array.isArray(data) ? data : []);
+        : Array.isArray(data)
+          ? data
+          : [];
     }
 
     if (syncStatus) {
@@ -1632,7 +1677,8 @@ function updatePatchBudgetBadge() {
   const lang = currentLanguage || problem.language || "python";
   const starter = getProblemCode(problem, lang) || "";
   const ed = window.editor || window.monacoEditor || monacoEditor;
-  const currentCode = ed && typeof ed.getValue === "function" ? ed.getValue() : starter;
+  const currentCode =
+    ed && typeof ed.getValue === "function" ? ed.getValue() : starter;
 
   const { changedLines, maxAllowed, isEmpty } = computeMinimalPatchDiffStats(
     starter,
@@ -1707,7 +1753,9 @@ function updateSharePatchButtonState() {
 
 function buildSharePatchSummary() {
   if (!currentProblem) return "";
-  const difficulty = getWorkspaceDifficultyMeta(currentProblem.difficulty).label;
+  const difficulty = getWorkspaceDifficultyMeta(
+    currentProblem.difficulty,
+  ).label;
   const article = /^[aeiou]/i.test(difficulty) ? "an" : "a";
   const rawLang = (
     currentLanguage ||
@@ -2080,7 +2128,11 @@ function getServerRemainingSeconds() {
 }
 
 async function startOrResumeInterviewSession(problem) {
-  if (!problem || getWorkspaceMode() !== "interview" || Number(problem.id) >= 100000) {
+  if (
+    !problem ||
+    getWorkspaceMode() !== "interview" ||
+    Number(problem.id) >= 100000
+  ) {
     return;
   }
   const accessToken = currentSession?.access_token || null;
@@ -2118,8 +2170,11 @@ async function startOrResumeInterviewSession(problem) {
 
     activeInterviewSession = sess;
     const expMs = Date.parse(sess.expires_at);
-    const localTargetExpMs = Date.now() + Number(sess.remaining_seconds || 0) * 1000;
-    interviewClockOffsetMs = Number.isFinite(expMs) ? (expMs - localTargetExpMs) : 0;
+    const localTargetExpMs =
+      Date.now() + Number(sess.remaining_seconds || 0) * 1000;
+    interviewClockOffsetMs = Number.isFinite(expMs)
+      ? expMs - localTargetExpMs
+      : 0;
     startTimer();
     updateTimerDisplay();
   } catch (err) {
@@ -2147,7 +2202,8 @@ function startTimer() {
   if (timerRunning) return;
   timerRunning = true;
   const status = document.getElementById("timer-status");
-  const isInterview = getWorkspaceMode() === "interview" && activeInterviewSession;
+  const isInterview =
+    getWorkspaceMode() === "interview" && activeInterviewSession;
   if (status) {
     status.textContent = isInterview ? "Remaining" : "Running";
     status.className = "text-[11px] font-normal text-emerald-400";
@@ -2176,7 +2232,10 @@ function startTimer() {
   }, 1000);
 }
 
-function stopTimer(statusLabel = "Solved", statusTone = "text-[11px] font-normal text-sky-400") {
+function stopTimer(
+  statusLabel = "Solved",
+  statusTone = "text-[11px] font-normal text-sky-400",
+) {
   clearInterval(timerInterval);
   timerInterval = null;
   timerRunning = false;
@@ -2189,7 +2248,8 @@ function stopTimer(statusLabel = "Solved", statusTone = "text-[11px] font-normal
 
 function updateTimerDisplay() {
   let shownSeconds = timerSeconds;
-  const isInterviewTimed = getWorkspaceMode() === "interview" && activeInterviewSession;
+  const isInterviewTimed =
+    getWorkspaceMode() === "interview" && activeInterviewSession;
   if (isInterviewTimed) {
     const rem = getServerRemainingSeconds();
     if (rem !== null) {
@@ -2205,11 +2265,14 @@ function updateTimerDisplay() {
   const hud = document.getElementById("timer-hud");
   if (hud && isInterviewTimed) {
     if (shownSeconds <= 30) {
-      hud.className = "flex items-center gap-1.5 bg-rose-500/10 border border-rose-500/30 px-2.5 py-1 rounded-md text-rose-400 whitespace-nowrap";
+      hud.className =
+        "flex items-center gap-1.5 bg-rose-500/10 border border-rose-500/30 px-2.5 py-1 rounded-md text-rose-400 whitespace-nowrap";
     } else if (shownSeconds <= 120) {
-      hud.className = "flex items-center gap-1.5 bg-amber-500/10 border border-amber-500/30 px-2.5 py-1 rounded-md text-amber-400 whitespace-nowrap";
+      hud.className =
+        "flex items-center gap-1.5 bg-amber-500/10 border border-amber-500/30 px-2.5 py-1 rounded-md text-amber-400 whitespace-nowrap";
     } else {
-      hud.className = "flex items-center gap-1.5 bg-white/[0.03] border border-white/[0.07] px-2.5 py-1 rounded-md text-emerald-400 whitespace-nowrap";
+      hud.className =
+        "flex items-center gap-1.5 bg-white/[0.03] border border-white/[0.07] px-2.5 py-1 rounded-md text-emerald-400 whitespace-nowrap";
     }
   }
 }
@@ -2217,8 +2280,14 @@ function updateTimerDisplay() {
 function formatProblemDescriptionText(rawDesc) {
   let text = String(rawDesc || "").trim();
   if (!text) return "";
-  text = text.replace(/\bWrite a Python program that\b/gi, "Fix the bug in the program that");
-  text = text.replace(/\bWrite a program that\b/gi, "Fix the bug in the program that");
+  text = text.replace(
+    /\bWrite a Python program that\b/gi,
+    "Fix the bug in the program that",
+  );
+  text = text.replace(
+    /\bWrite a program that\b/gi,
+    "Fix the bug in the program that",
+  );
   return text;
 }
 
@@ -2240,14 +2309,20 @@ function renderProblemExamples(problem) {
   sectionEl.classList.remove("hidden");
   listEl.innerHTML = cases
     .map((tc, idx) => {
-      const rawIn = String(tc?.input ?? "").replace(/\r\n/g, "\n").trim();
+      const rawIn = String(tc?.input ?? "")
+        .replace(/\r\n/g, "\n")
+        .trim();
       const rawOut = String(
         tc?.expected_output ?? tc?.output ?? tc?.expected ?? "",
       )
         .replace(/\r\n/g, "\n")
         .trim();
-      const displayIn = rawIn ? escapeHtml(rawIn) : '<span class="text-zinc-500 italic">(empty)</span>';
-      const displayOut = rawOut ? escapeHtml(rawOut) : '<span class="text-zinc-500 italic">(empty)</span>';
+      const displayIn = rawIn
+        ? escapeHtml(rawIn)
+        : '<span class="text-zinc-500 italic">(empty)</span>';
+      const displayOut = rawOut
+        ? escapeHtml(rawOut)
+        : '<span class="text-zinc-500 italic">(empty)</span>';
 
       return `
         <div class="rounded-lg bg-[#0d1118] border border-white/[0.07] border-l-2 border-l-emerald-500/60 p-3 space-y-2">
@@ -2304,7 +2379,10 @@ function renderProblem(problem, customConsoleMsg = null) {
   }
   const initLang = String(problem.language || "python").toLowerCase();
   if (problem.buggy_code && !problem.starterCode[initLang]) {
-    problem.starterCode[initLang] = stripCodeComments(problem.buggy_code, initLang);
+    problem.starterCode[initLang] = stripCodeComments(
+      problem.buggy_code,
+      initLang,
+    );
   }
 
   currentProblem = problem;
@@ -2331,7 +2409,8 @@ function renderProblem(problem, customConsoleMsg = null) {
   if (sectorEl) {
     const showSector = Boolean(
       problem.sector &&
-      problem.sector.toLowerCase() !== String(problem.category || "").toLowerCase(),
+      problem.sector.toLowerCase() !==
+        String(problem.category || "").toLowerCase(),
     );
     sectorEl.textContent = problem.sector || "";
     sectorEl.classList.toggle("hidden", !showSector);
@@ -2446,9 +2525,7 @@ async function loadNewProblem() {
       return;
     }
 
-    if (!res.ok) throw new Error("Could not fetch problem from backend.");
-
-    const problem = await res.json();
+    const problem = await parseJsonResponse(res);
     renderProblem(problem);
     renderProblemSequence();
   } catch (err) {
@@ -2789,8 +2866,12 @@ async function submitPatch() {
       const pidKey = String(currentProblem.id);
       const prevRecord = solvedMap[pidKey];
 
-      let pointsEarned = Number(result.xp_awarded ?? result.profile?.points_earned ?? 0);
-      let solveNote = result.profile?.already_solved ? " (Already solved — 0 duplicate XP)" : "";
+      let pointsEarned = Number(
+        result.xp_awarded ?? result.profile?.points_earned ?? 0,
+      );
+      let solveNote = result.profile?.already_solved
+        ? " (Already solved — 0 duplicate XP)"
+        : "";
 
       if (result.profile) {
         streak = Number(
@@ -2857,7 +2938,9 @@ async function submitPatch() {
         showToast("🔥 2x Daily XP Applied!", "success");
       }
 
-      const rwPostPanel = document.getElementById("real-world-post-solve-panel");
+      const rwPostPanel = document.getElementById(
+        "real-world-post-solve-panel",
+      );
       if (rwPostPanel && (result.root_cause || result.followup_question)) {
         const rwRootWrap = document.getElementById("rw-root-cause-wrap");
         const rwRootText = document.getElementById("rw-root-cause-text");
@@ -2885,7 +2968,10 @@ async function submitPatch() {
         solveSeconds: serverElapsed,
         problem: currentProblem,
       });
-    } else if (result.status === "timed_out" || result.rejected_reason === "timed_out") {
+    } else if (
+      result.status === "timed_out" ||
+      result.rejected_reason === "timed_out"
+    ) {
       stopTimer("Time Expired", "text-[11px] font-semibold text-rose-400");
       setSandboxStatusTag(
         "Time Expired",
@@ -2910,7 +2996,9 @@ async function submitPatch() {
           consoleEl.textContent =
             result.message ||
             "Rewrite detected. Lee IQ requires patching the existing buggy code rather than rewriting from scratch.";
-        document.getElementById("console-action-bar")?.classList.remove("hidden");
+        document
+          .getElementById("console-action-bar")
+          ?.classList.remove("hidden");
       } else {
         if (consoleEl)
           consoleEl.textContent = `✖ Patch Failed:\n${result.message || "Logic or assertion error."}`;
@@ -2936,35 +3024,52 @@ async function submitPatch() {
 }
 
 // --- 10. MONACO INITIALIZATION & DEEP-LINK ROUTING ---
-require.config({
-  paths: {
-    vs: "https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.44.0/min/vs",
-  },
-});
-require(["vs/editor/editor.main"], function () {
-  if (window.__lintiqRedirectingToMode) return;
-  const savedPrefs =
-    JSON.parse(localStorage.getItem("lintiq_editor_prefs_v1") || "null") || {};
-
-  monacoEditor = monaco.editor.create(
-    document.getElementById("editor-container"),
-    {
-      value: "# Loading challenge code...",
-      language: "python",
-      theme: "vs-dark",
-      fontSize: savedPrefs.fontSize || 14,
-      tabSize: savedPrefs.tabSize || 4,
-      insertSpaces: true,
-      minimap: { enabled: Boolean(savedPrefs.minimap) },
-      wordWrap: savedPrefs.wordWrap || "off",
-      automaticLayout: true,
-      scrollBeyondLastLine: false,
-      padding: { top: 12, bottom: 12 },
+if (typeof require !== "function") {
+  if (typeof captureFrontendError === "function") {
+    captureFrontendError(new Error("Monaco AMD loader (require) is unavailable"), {
+      component: "monaco",
+      stage: "amd_missing",
+    });
+  }
+} else {
+  require.config({
+    paths: {
+      vs: "https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.44.0/min/vs",
     },
-  );
+  });
+  require(
+    ["vs/editor/editor.main"],
+    function () {
+      if (window.__lintiqRedirectingToMode) return;
+      const savedPrefs =
+        JSON.parse(localStorage.getItem("lintiq_editor_prefs_v1") || "null") || {};
 
-  window.editor = monacoEditor;
-  window.monacoEditor = monacoEditor;
+      try {
+        monacoEditor = monaco.editor.create(
+          document.getElementById("editor-container"),
+          {
+            value: "# Loading challenge code...",
+            language: "python",
+            theme: "vs-dark",
+            fontSize: savedPrefs.fontSize || 14,
+            tabSize: savedPrefs.tabSize || 4,
+            insertSpaces: true,
+            minimap: { enabled: Boolean(savedPrefs.minimap) },
+            wordWrap: savedPrefs.wordWrap || "off",
+            automaticLayout: true,
+            scrollBeyondLastLine: false,
+            padding: { top: 12, bottom: 12 },
+          },
+        );
+      } catch (err) {
+        if (typeof captureFrontendError === "function") {
+          captureFrontendError(err, { component: "monaco", stage: "create" });
+        }
+        return;
+      }
+
+      window.editor = monacoEditor;
+      window.monacoEditor = monacoEditor;
 
   monacoEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => {
     if (isExecutionBusy) return;
@@ -3054,7 +3159,11 @@ require(["vs/editor/editor.main"], function () {
     supabaseClient.auth.onAuthStateChange((_event, session) => {
       if (session?.user) {
         syncUserProfileWithCloud(session.user);
-        if (getWorkspaceMode() === "interview" && currentProblem && !activeInterviewSession) {
+        if (
+          getWorkspaceMode() === "interview" &&
+          currentProblem &&
+          !activeInterviewSession
+        ) {
           startOrResumeInterviewSession(currentProblem);
         }
       }
@@ -3109,7 +3218,17 @@ require(["vs/editor/editor.main"], function () {
   updateMetrics();
   initCategoryCounts();
   loadDailyChallengeInfo();
-});
+    },
+    function (err) {
+      if (typeof captureFrontendError === "function") {
+        captureFrontendError(err || new Error("Failed to load Monaco editor"), {
+          component: "monaco",
+          stage: "load",
+        });
+      }
+    },
+  );
+}
 
 // --- 11. INSTANT SHARED AI POOL GENERATOR & CATEGORY REFRESH ---
 async function generateAIChallenge(options = {}) {

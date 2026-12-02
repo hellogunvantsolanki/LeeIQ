@@ -8,7 +8,7 @@ import sqlite3
 from typing import Optional, Dict, Any, List
 
 import httpx
-from runner import verify_ai_problem_in_sandbox
+from runner import verify_ai_problem_in_sandbox, capture_service_exception
 from database import insert_ai_problem_to_supabase
 
 logger = logging.getLogger(__name__)
@@ -167,12 +167,23 @@ def _call_gemini_api(
             )
             if resp.status_code != 200:
                 logger.warning("Gemini %s HTTP %s: %s", model_name, resp.status_code, resp.text[:250])
+                capture_service_exception(
+                    RuntimeError(f"Gemini {model_name} HTTP {resp.status_code}"),
+                    service="gemini_api",
+                    model=model_name,
+                    status_code=resp.status_code,
+                )
                 continue
 
             raw_data = resp.json()
             candidates = raw_data.get("candidates") or []
             if not candidates:
                 logger.warning("Gemini %s returned empty candidates: %s", model_name, str(raw_data)[:250])
+                capture_service_exception(
+                    ValueError(f"Gemini {model_name} returned empty candidates"),
+                    service="gemini_json",
+                    model=model_name,
+                )
                 continue
             parts = candidates[0].get("content", {}).get("parts") or []
             text_content = "".join(
@@ -183,10 +194,20 @@ def _call_gemini_api(
             match = re.search(r"\{[\s\S]*\}", cleaned_text)
             if not match:
                 logger.warning("Gemini %s returned non-JSON response: %s", model_name, cleaned_text[:250])
+                capture_service_exception(
+                    ValueError(f"Gemini {model_name} returned non-JSON response"),
+                    service="gemini_json",
+                    model=model_name,
+                )
                 continue
             return json.loads(match.group(0), strict=False)
         except Exception as err:
             logger.warning("Gemini %s error (%s): %s", model_name, type(err).__name__, err)
+            capture_service_exception(
+                err,
+                service="gemini_json" if isinstance(err, json.JSONDecodeError) else "gemini_api",
+                model=model_name,
+            )
 
     return None
 

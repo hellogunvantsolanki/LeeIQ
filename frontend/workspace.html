@@ -1,11 +1,33 @@
 <!doctype html>
 <html lang="en" class="dark">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Lee IQ Workspace – Live 6-Language Debugging IDE</title>
-  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg" />
-  <meta name="description" content="Debug real production incidents and interview bugs in Python, Java, C++, JavaScript, TypeScript, and Go inside Lee IQ's server-verified sandbox." />
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Lee IQ Workspace – Live 6-Language Debugging IDE</title>
+    <link rel="icon" type="image/x-icon" href="/favicon.ico?v=2" />
+    <link
+      rel="icon"
+      type="image/png"
+      sizes="32x32"
+      href="/assets/favicon-32x32.png?v=2"
+    />
+    <link
+      rel="icon"
+      type="image/png"
+      sizes="16x16"
+      href="/assets/favicon-16x16.png?v=2"
+    />
+    <link
+      rel="apple-touch-icon"
+      sizes="180x180"
+      href="/assets/apple-touch-icon.png?v=2"
+    />
+    <meta name="theme-color" content="#0f172a" />
+    <meta
+      name="description"
+      content="Debug real production incidents and interview bugs in Python, Java, C++, JavaScript, TypeScript, and Go inside Lee IQ's server-verified IDE."
+    />
+    <link rel="canonical" href="https://leeiq.com/workspace.html" />
 
     <!-- Open Graph & Twitter / X Preview -->
     <meta property="og:type" content="website" />
@@ -17,12 +39,12 @@
     />
     <meta
       property="og:description"
-      content="Hunt real production bugs, pass hidden assertions, and earn Surgical Patch scores across 6 languages."
+      content="Debug real production incidents and interview bugs in Python, Java, C++, JavaScript, TypeScript, and Go inside Lee IQ's server-verified IDE."
     />
-    <meta
-      property="og:image"
-      content="https://leeiq.com/assets/og-preview.png"
-    />
+    <meta property="og:image" content="https://leeiq.com/assets/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Lee IQ" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta
       name="twitter:title"
@@ -30,12 +52,15 @@
     />
     <meta
       name="twitter:description"
-      content="Hunt real production bugs, pass hidden assertions, and earn Surgical Patch scores across 6 languages."
+      content="Debug real production incidents and interview bugs in Python, Java, C++, JavaScript, TypeScript, and Go inside Lee IQ's server-verified IDE."
     />
     <meta
       name="twitter:image"
-      content="https://leeiq.com/assets/og-preview.png"
+      content="https://leeiq.com/assets/og-image.png"
     />
+
+    <!-- Sentry Browser SDK (Error Tracking, Ad-Blocker Safe) -->
+    <script src="https://browser.sentry-cdn.com/8.34.0/bundle.min.js" crossorigin="anonymous"></script>
 
     <!-- Tailwind CSS CDN -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -68,7 +93,11 @@
       body {
         background-color: #090b0f;
         color: #e2e8f0;
-        font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+        font-family:
+          "Inter",
+          -apple-system,
+          BlinkMacSystemFont,
+          sans-serif;
         font-feature-settings: "cv02", "cv03", "cv04", "cv11";
       }
       /* Zero-scroll locked workspace on desktop; natural scroll on mobile/tablet */
@@ -231,12 +260,16 @@
             Connecting to challenge bank...
           </h1>
           <div id="problem-tags" class="flex flex-wrap gap-1.5"></div>
-          <div class="text-sm font-normal text-zinc-200 leading-[1.7] bg-white/[0.02] border border-white/[0.06] rounded-xl p-4">
+          <div
+            class="text-sm font-normal text-zinc-200 leading-[1.7] bg-white/[0.02] border border-white/[0.06] rounded-xl p-4"
+          >
             <p id="problem-desc" class="whitespace-pre-line break-words"></p>
           </div>
           <!-- 3 SAMPLE TEST CASES (INPUT & OUTPUT) -->
           <div id="problem-examples-section" class="hidden space-y-3 pt-1">
-            <div class="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+            <div
+              class="text-xs font-semibold uppercase tracking-wider text-zinc-400"
+            >
               Examples
             </div>
             <div id="problem-examples-list" class="space-y-2.5"></div>
@@ -245,16 +278,29 @@
             id="real-world-post-solve-panel"
             class="hidden mt-4 p-4 rounded-xl bg-sky-500/[0.06] border border-sky-500/25 space-y-3"
           >
-            <div class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-sky-300">
+            <div
+              class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-sky-300"
+            >
               <span>Post-Incident Debrief</span>
             </div>
             <div id="rw-root-cause-wrap" class="hidden space-y-1">
               <div class="text-xs font-semibold text-zinc-200">Root Cause</div>
-              <p id="rw-root-cause-text" class="text-xs text-zinc-300 leading-relaxed whitespace-pre-line"></p>
+              <p
+                id="rw-root-cause-text"
+                class="text-xs text-zinc-300 leading-relaxed whitespace-pre-line"
+              ></p>
             </div>
-            <div id="rw-followup-wrap" class="hidden space-y-1 pt-2 border-t border-white/[0.07]">
-              <div class="text-xs font-semibold text-zinc-200">Follow-Up Interview Question</div>
-              <p id="rw-followup-text" class="text-xs text-zinc-300 leading-relaxed whitespace-pre-line"></p>
+            <div
+              id="rw-followup-wrap"
+              class="hidden space-y-1 pt-2 border-t border-white/[0.07]"
+            >
+              <div class="text-xs font-semibold text-zinc-200">
+                Follow-Up Interview Question
+              </div>
+              <p
+                id="rw-followup-text"
+                class="text-xs text-zinc-300 leading-relaxed whitespace-pre-line"
+              ></p>
             </div>
           </div>
         </div>
@@ -266,8 +312,12 @@
         >
           <div class="flex items-center justify-between gap-2 shrink-0">
             <div class="flex items-center gap-2">
-              <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shadow-sm">
-                <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+              <span
+                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shadow-sm"
+              >
+                <span
+                  class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"
+                ></span>
                 ACCEPTED
               </span>
               <span
@@ -291,11 +341,28 @@
                 id="complexity-circle-glow"
                 class="absolute inset-3 rounded-full blur-xl opacity-35 transition-colors duration-500 bg-emerald-500"
               ></div>
-              <svg class="w-44 h-44 -rotate-90 relative z-10" viewBox="0 0 180 180">
+              <svg
+                class="w-44 h-44 -rotate-90 relative z-10"
+                viewBox="0 0 180 180"
+              >
                 <defs>
-                  <linearGradient id="complexity-ring-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop id="complexity-grad-start" offset="0%" stop-color="#10b981" />
-                    <stop id="complexity-grad-end" offset="100%" stop-color="#06b6d4" />
+                  <linearGradient
+                    id="complexity-ring-grad"
+                    x1="0%"
+                    y1="0%"
+                    x2="100%"
+                    y2="100%"
+                  >
+                    <stop
+                      id="complexity-grad-start"
+                      offset="0%"
+                      stop-color="#10b981"
+                    />
+                    <stop
+                      id="complexity-grad-end"
+                      offset="100%"
+                      stop-color="#06b6d4"
+                    />
                   </linearGradient>
                 </defs>
                 <circle
@@ -330,8 +397,12 @@
                   class="complexity-ring-arc"
                 />
               </svg>
-              <div class="absolute inset-0 z-20 flex flex-col items-center justify-center text-center px-4">
-                <span class="text-[9px] font-mono uppercase tracking-[0.16em] text-zinc-400">
+              <div
+                class="absolute inset-0 z-20 flex flex-col items-center justify-center text-center px-4"
+              >
+                <span
+                  class="text-[9px] font-mono uppercase tracking-[0.16em] text-zinc-400"
+                >
                   Time Complexity
                 </span>
                 <span
@@ -354,10 +425,18 @@
             ></p>
           </div>
 
-          <div class="bg-[#0b0e16] border border-white/[0.07] rounded-xl p-3 space-y-2 shrink-0">
-            <div class="flex items-center justify-between text-[11px] font-mono">
+          <div
+            class="bg-[#0b0e16] border border-white/[0.07] rounded-xl p-3 space-y-2 shrink-0"
+          >
+            <div
+              class="flex items-center justify-between text-[11px] font-mono"
+            >
               <span class="text-zinc-400">Growth Curve Animation</span>
-              <span id="complexity-curve-legend" class="text-emerald-400 font-semibold">O(N) Active</span>
+              <span
+                id="complexity-curve-legend"
+                class="text-emerald-400 font-semibold"
+                >O(N) Active</span
+              >
             </div>
             <svg
               id="complexity-curve-svg"
@@ -365,15 +444,68 @@
               class="w-full h-28 overflow-visible"
               aria-label="Time complexity growth curve"
             >
-              <line x1="26" y1="12" x2="26" y2="96" stroke="rgba(255,255,255,0.1)" stroke-width="1" />
-              <line x1="26" y1="96" x2="308" y2="96" stroke="rgba(255,255,255,0.1)" stroke-width="1" />
-              <line x1="26" y1="54" x2="308" y2="54" stroke="rgba(255,255,255,0.04)" stroke-dasharray="3 3" />
-              <line x1="167" y1="12" x2="167" y2="96" stroke="rgba(255,255,255,0.04)" stroke-dasharray="3 3" />
-              <path d="M 26 88 L 306 88" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="1.2" />
-              <path d="M 26 94 Q 90 74, 306 68" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="1.2" />
-              <path d="M 26 95 L 306 34" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="1.2" />
-              <path d="M 26 95 Q 160 70, 306 18" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="1.2" />
-              <path d="M 26 95 Q 175 90, 255 12" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="1.2" />
+              <line
+                x1="26"
+                y1="12"
+                x2="26"
+                y2="96"
+                stroke="rgba(255,255,255,0.1)"
+                stroke-width="1"
+              />
+              <line
+                x1="26"
+                y1="96"
+                x2="308"
+                y2="96"
+                stroke="rgba(255,255,255,0.1)"
+                stroke-width="1"
+              />
+              <line
+                x1="26"
+                y1="54"
+                x2="308"
+                y2="54"
+                stroke="rgba(255,255,255,0.04)"
+                stroke-dasharray="3 3"
+              />
+              <line
+                x1="167"
+                y1="12"
+                x2="167"
+                y2="96"
+                stroke="rgba(255,255,255,0.04)"
+                stroke-dasharray="3 3"
+              />
+              <path
+                d="M 26 88 L 306 88"
+                fill="none"
+                stroke="rgba(255,255,255,0.08)"
+                stroke-width="1.2"
+              />
+              <path
+                d="M 26 94 Q 90 74, 306 68"
+                fill="none"
+                stroke="rgba(255,255,255,0.08)"
+                stroke-width="1.2"
+              />
+              <path
+                d="M 26 95 L 306 34"
+                fill="none"
+                stroke="rgba(255,255,255,0.08)"
+                stroke-width="1.2"
+              />
+              <path
+                d="M 26 95 Q 160 70, 306 18"
+                fill="none"
+                stroke="rgba(255,255,255,0.08)"
+                stroke-width="1.2"
+              />
+              <path
+                d="M 26 95 Q 175 90, 255 12"
+                fill="none"
+                stroke="rgba(255,255,255,0.08)"
+                stroke-width="1.2"
+              />
               <path
                 id="complexity-active-curve"
                 d="M 26 95 L 306 34"
@@ -383,27 +515,79 @@
                 stroke-linecap="round"
                 class="complexity-curve-active"
               />
-              <text x="12" y="18" fill="#71717a" font-size="8" font-family="JetBrains Mono, monospace">Ops</text>
-              <text x="286" y="108" fill="#71717a" font-size="8" font-family="JetBrains Mono, monospace">N →</text>
+              <text
+                x="12"
+                y="18"
+                fill="#71717a"
+                font-size="8"
+                font-family="JetBrains Mono, monospace"
+              >
+                Ops
+              </text>
+              <text
+                x="286"
+                y="108"
+                fill="#71717a"
+                font-size="8"
+                font-family="JetBrains Mono, monospace"
+              >
+                N →
+              </text>
             </svg>
           </div>
 
           <div class="grid grid-cols-4 gap-2 shrink-0">
-            <div class="bg-white/[0.03] border border-white/[0.07] rounded-lg px-2.5 py-2 text-center">
-              <div class="text-[10px] font-mono text-zinc-500 uppercase">Runtime</div>
-              <div id="complexity-stat-runtime" class="text-xs font-mono font-semibold text-white mt-0.5 tabular-nums">--</div>
+            <div
+              class="bg-white/[0.03] border border-white/[0.07] rounded-lg px-2.5 py-2 text-center"
+            >
+              <div class="text-[10px] font-mono text-zinc-500 uppercase">
+                Runtime
+              </div>
+              <div
+                id="complexity-stat-runtime"
+                class="text-xs font-mono font-semibold text-white mt-0.5 tabular-nums"
+              >
+                --
+              </div>
             </div>
-            <div class="bg-white/[0.03] border border-white/[0.07] rounded-lg px-2.5 py-2 text-center">
-              <div class="text-[10px] font-mono text-zinc-500 uppercase">Space</div>
-              <div id="complexity-stat-space" class="text-xs font-mono font-semibold text-cyan-300 mt-0.5">O(1)</div>
+            <div
+              class="bg-white/[0.03] border border-white/[0.07] rounded-lg px-2.5 py-2 text-center"
+            >
+              <div class="text-[10px] font-mono text-zinc-500 uppercase">
+                Space
+              </div>
+              <div
+                id="complexity-stat-space"
+                class="text-xs font-mono font-semibold text-cyan-300 mt-0.5"
+              >
+                O(1)
+              </div>
             </div>
-            <div class="bg-white/[0.03] border border-white/[0.07] rounded-lg px-2.5 py-2 text-center">
-              <div class="text-[10px] font-mono text-zinc-500 uppercase">Patch</div>
-              <div id="complexity-stat-grade" class="text-xs font-mono font-semibold text-emerald-300 mt-0.5">--</div>
+            <div
+              class="bg-white/[0.03] border border-white/[0.07] rounded-lg px-2.5 py-2 text-center"
+            >
+              <div class="text-[10px] font-mono text-zinc-500 uppercase">
+                Patch
+              </div>
+              <div
+                id="complexity-stat-grade"
+                class="text-xs font-mono font-semibold text-emerald-300 mt-0.5"
+              >
+                --
+              </div>
             </div>
-            <div class="bg-white/[0.03] border border-white/[0.07] rounded-lg px-2.5 py-2 text-center">
-              <div class="text-[10px] font-mono text-zinc-500 uppercase">Earned</div>
-              <div id="complexity-stat-xp" class="text-xs font-mono font-semibold text-amber-300 mt-0.5 tabular-nums">+0</div>
+            <div
+              class="bg-white/[0.03] border border-white/[0.07] rounded-lg px-2.5 py-2 text-center"
+            >
+              <div class="text-[10px] font-mono text-zinc-500 uppercase">
+                Earned
+              </div>
+              <div
+                id="complexity-stat-xp"
+                class="text-xs font-mono font-semibold text-amber-300 mt-0.5 tabular-nums"
+              >
+                +0
+              </div>
             </div>
           </div>
 
@@ -426,7 +610,13 @@
               <button
                 id="complexity-next-btn"
                 type="button"
-                onclick="if (typeof loadNextProblem === 'function') { loadNextProblem(); } else if (typeof loadNewProblem === 'function') { loadNewProblem(); }"
+                onclick="
+                  if (typeof loadNextProblem === 'function') {
+                    loadNextProblem();
+                  } else if (typeof loadNewProblem === 'function') {
+                    loadNewProblem();
+                  }
+                "
                 class="inline-flex items-center gap-1 px-3 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white transition cursor-pointer shadow-sm"
               >
                 <span>Next Bug</span><span>→</span>
@@ -440,7 +630,9 @@
           id="left-tab-panel-notes"
           class="hidden flex-1 flex flex-col p-4 min-h-0"
         >
-          <div class="flex items-center justify-between mb-2 text-xs text-gray-400">
+          <div
+            class="flex items-center justify-between mb-2 text-xs text-gray-400"
+          >
             <span>Personal Debugging Notes (auto-saved locally)</span>
             <button
               onclick="clearWorkspaceNotes()"
@@ -465,7 +657,9 @@
             class="text-xs font-medium text-zinc-300 tabular-nums whitespace-nowrap"
             >0 Test Assertions</span
           >
-          <div class="flex items-center gap-1.5 sm:gap-2 flex-wrap sm:flex-nowrap shrink-0">
+          <div
+            class="flex items-center gap-1.5 sm:gap-2 flex-wrap sm:flex-nowrap shrink-0"
+          >
             <button
               id="ai-generate-btn"
               onclick="generateAIChallenge()"
@@ -500,7 +694,9 @@
           <div
             class="h-9 bg-surface-container border-b border-white/[0.07] px-3 flex items-center justify-between gap-2 shrink-0 select-none"
           >
-            <div class="flex items-center gap-1.5 text-xs font-semibold text-white">
+            <div
+              class="flex items-center gap-1.5 text-xs font-semibold text-white"
+            >
               <svg
                 class="w-3.5 h-3.5 text-emerald-400 shrink-0"
                 fill="none"
@@ -563,7 +759,12 @@
                     stroke="currentColor"
                     viewBox="0 0 24 24"
                   >
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                    <path
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      stroke-width="2"
+                      d="M19 9l-7 7-7-7"
+                    />
                   </svg>
                 </button>
                 <div
@@ -571,29 +772,113 @@
                   role="listbox"
                   class="hidden absolute left-0 mt-1.5 w-44 rounded-xl bg-[#0c1018]/75 backdrop-blur-xl border border-white/[0.14] shadow-[0_16px_40px_rgba(0,0,0,0.65)] p-1.5 z-50 origin-top-left transition-all duration-150"
                 >
-                  <button type="button" data-lang="python" onclick="selectLanguageOption('python')" class="lang-opt-btn w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-left hover:bg-white/[0.08] transition cursor-pointer">
-                    <span class="flex items-center gap-2"><span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300">PY</span><span class="text-zinc-100 font-medium">Python 3.11</span></span>
-                    <span class="lang-opt-check text-emerald-400 text-xs">✓</span>
+                  <button
+                    type="button"
+                    data-lang="python"
+                    onclick="selectLanguageOption('python')"
+                    class="lang-opt-btn w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-left hover:bg-white/[0.08] transition cursor-pointer"
+                  >
+                    <span class="flex items-center gap-2"
+                      ><span
+                        class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300"
+                        >PY</span
+                      ><span class="text-zinc-100 font-medium"
+                        >Python 3.11</span
+                      ></span
+                    >
+                    <span class="lang-opt-check text-emerald-400 text-xs"
+                      >✓</span
+                    >
                   </button>
-                  <button type="button" data-lang="java" onclick="selectLanguageOption('java')" class="lang-opt-btn w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-left hover:bg-white/[0.08] transition cursor-pointer">
-                    <span class="flex items-center gap-2"><span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300">JV</span><span class="text-zinc-100 font-medium">Java 21</span></span>
-                    <span class="lang-opt-check hidden text-emerald-400 text-xs">✓</span>
+                  <button
+                    type="button"
+                    data-lang="java"
+                    onclick="selectLanguageOption('java')"
+                    class="lang-opt-btn w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-left hover:bg-white/[0.08] transition cursor-pointer"
+                  >
+                    <span class="flex items-center gap-2"
+                      ><span
+                        class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300"
+                        >JV</span
+                      ><span class="text-zinc-100 font-medium"
+                        >Java 21</span
+                      ></span
+                    >
+                    <span class="lang-opt-check hidden text-emerald-400 text-xs"
+                      >✓</span
+                    >
                   </button>
-                  <button type="button" data-lang="cpp" onclick="selectLanguageOption('cpp')" class="lang-opt-btn w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-left hover:bg-white/[0.08] transition cursor-pointer">
-                    <span class="flex items-center gap-2"><span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300">C++</span><span class="text-zinc-100 font-medium">C++20</span></span>
-                    <span class="lang-opt-check hidden text-emerald-400 text-xs">✓</span>
+                  <button
+                    type="button"
+                    data-lang="cpp"
+                    onclick="selectLanguageOption('cpp')"
+                    class="lang-opt-btn w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-left hover:bg-white/[0.08] transition cursor-pointer"
+                  >
+                    <span class="flex items-center gap-2"
+                      ><span
+                        class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300"
+                        >C++</span
+                      ><span class="text-zinc-100 font-medium"
+                        >C++20</span
+                      ></span
+                    >
+                    <span class="lang-opt-check hidden text-emerald-400 text-xs"
+                      >✓</span
+                    >
                   </button>
-                  <button type="button" data-lang="javascript" onclick="selectLanguageOption('javascript')" class="lang-opt-btn w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-left hover:bg-white/[0.08] transition cursor-pointer">
-                    <span class="flex items-center gap-2"><span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-yellow-500/15 text-yellow-300">JS</span><span class="text-zinc-100 font-medium">JavaScript</span></span>
-                    <span class="lang-opt-check hidden text-emerald-400 text-xs">✓</span>
+                  <button
+                    type="button"
+                    data-lang="javascript"
+                    onclick="selectLanguageOption('javascript')"
+                    class="lang-opt-btn w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-left hover:bg-white/[0.08] transition cursor-pointer"
+                  >
+                    <span class="flex items-center gap-2"
+                      ><span
+                        class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-yellow-500/15 text-yellow-300"
+                        >JS</span
+                      ><span class="text-zinc-100 font-medium"
+                        >JavaScript</span
+                      ></span
+                    >
+                    <span class="lang-opt-check hidden text-emerald-400 text-xs"
+                      >✓</span
+                    >
                   </button>
-                  <button type="button" data-lang="typescript" onclick="selectLanguageOption('typescript')" class="lang-opt-btn w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-left hover:bg-white/[0.08] transition cursor-pointer">
-                    <span class="flex items-center gap-2"><span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-300">TS</span><span class="text-zinc-100 font-medium">TypeScript</span></span>
-                    <span class="lang-opt-check hidden text-emerald-400 text-xs">✓</span>
+                  <button
+                    type="button"
+                    data-lang="typescript"
+                    onclick="selectLanguageOption('typescript')"
+                    class="lang-opt-btn w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-left hover:bg-white/[0.08] transition cursor-pointer"
+                  >
+                    <span class="flex items-center gap-2"
+                      ><span
+                        class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-300"
+                        >TS</span
+                      ><span class="text-zinc-100 font-medium"
+                        >TypeScript</span
+                      ></span
+                    >
+                    <span class="lang-opt-check hidden text-emerald-400 text-xs"
+                      >✓</span
+                    >
                   </button>
-                  <button type="button" data-lang="go" onclick="selectLanguageOption('go')" class="lang-opt-btn w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-left hover:bg-white/[0.08] transition cursor-pointer">
-                    <span class="flex items-center gap-2"><span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300">GO</span><span class="text-zinc-100 font-medium">Go 1.22</span></span>
-                    <span class="lang-opt-check hidden text-emerald-400 text-xs">✓</span>
+                  <button
+                    type="button"
+                    data-lang="go"
+                    onclick="selectLanguageOption('go')"
+                    class="lang-opt-btn w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-left hover:bg-white/[0.08] transition cursor-pointer"
+                  >
+                    <span class="flex items-center gap-2"
+                      ><span
+                        class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300"
+                        >GO</span
+                      ><span class="text-zinc-100 font-medium"
+                        >Go 1.22</span
+                      ></span
+                    >
+                    <span class="lang-opt-check hidden text-emerald-400 text-xs"
+                      >✓</span
+                    >
                   </button>
                 </div>
               </div>
@@ -750,13 +1035,18 @@
               >
 Click inside the code editor to start timing and solve the bug. Use ▶ Test Run anytime without risking your streak.</pre
               >
-              <div id="console-action-bar" class="hidden mt-2 flex items-center gap-2">
+              <div
+                id="console-action-bar"
+                class="hidden mt-2 flex items-center gap-2"
+              >
                 <button
                   type="button"
                   id="btn-console-reset-code"
                   onclick="resetStarterCode()"
                   class="inline-flex items-center gap-1 text-xs font-mono font-semibold text-amber-300 hover:text-amber-200 underline underline-offset-2 cursor-pointer"
-                >↺ Reset Code</button>
+                >
+                  ↺ Reset Code
+                </button>
               </div>
             </div>
           </div>
@@ -805,7 +1095,8 @@ Click inside the code editor to start timing and solve the bug. Use ▶ Test Run
       <div>Lee <span class="brand-iq text-accent">IQ</span></div>
       <div class="flex items-center gap-2.5">
         <span class="hidden sm:inline"
-          ><kbd class="font-mono text-zinc-300">Ctrl+'</kbd> Test Run · <kbd class="font-mono text-zinc-300">Ctrl+Enter</kbd> Submit</span
+          ><kbd class="font-mono text-zinc-300">Ctrl+'</kbd> Test Run ·
+          <kbd class="font-mono text-zinc-300">Ctrl+Enter</kbd> Submit</span
         >
         <button
           id="btn-shortcuts-help"

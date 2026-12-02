@@ -1,1111 +1,1532 @@
 <!doctype html>
 <html lang="en" class="dark">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <script>
-    // Backwards-compatible deep-link safety net for legacy workspace bookmarks (?id=, ?mode=, ?ai=)
-    (function () {
-      try {
-        var params = new URLSearchParams(window.location.search);
-        if (params.has("id") || params.has("mode") || params.has("ai")) {
-          document.documentElement.style.visibility = "hidden";
-          window.location.replace(
-            "workspace.html" + window.location.search + window.location.hash,
-          );
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script>
+      // Backwards-compatible deep-link safety net for legacy workspace bookmarks (?id=, ?mode=, ?ai=)
+      (function () {
+        try {
+          var params = new URLSearchParams(window.location.search);
+          if (params.has("id") || params.has("mode") || params.has("ai")) {
+            document.documentElement.style.visibility = "hidden";
+            window.location.replace(
+              "workspace.html" + window.location.search + window.location.hash,
+            );
+          }
+        } catch (_) {}
+      })();
+    </script>
+    <title>Lee IQ – Stop Shipping AI Slop. Debug Real Production.</title>
+    <link rel="icon" type="image/x-icon" href="/favicon.ico?v=2" />
+    <link
+      rel="icon"
+      type="image/png"
+      sizes="32x32"
+      href="/assets/favicon-32x32.png?v=2"
+    />
+    <link
+      rel="icon"
+      type="image/png"
+      sizes="16x16"
+      href="/assets/favicon-16x16.png?v=2"
+    />
+    <link
+      rel="apple-touch-icon"
+      sizes="180x180"
+      href="/assets/apple-touch-icon.png?v=2"
+    />
+    <meta name="theme-color" content="#0f172a" />
+    <meta
+      name="description"
+      content="Isolate webhook bugs, security flaws, and edge-case failures across 6 languages in Lee IQ's server-verified production debugging sandbox."
+    />
+    <link rel="canonical" href="https://leeiq.com/" />
+
+    <!-- Open Graph & Twitter / X Preview -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Lee IQ" />
+    <meta property="og:url" content="https://leeiq.com/" />
+    <meta
+      property="og:title"
+      content="Lee IQ – Stop Shipping AI Slop. Debug Real Production."
+    />
+    <meta
+      property="og:description"
+      content="Isolate webhook bugs, security flaws, and edge-case failures across 6 languages in Lee IQ's server-verified production debugging sandbox."
+    />
+    <meta property="og:image" content="https://leeiq.com/assets/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Lee IQ" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta
+      name="twitter:title"
+      content="Lee IQ – Stop Shipping AI Slop. Debug Real Production."
+    />
+    <meta
+      name="twitter:description"
+      content="Isolate webhook bugs, security flaws, and edge-case failures across 6 languages in Lee IQ's server-verified production debugging sandbox."
+    />
+    <meta
+      name="twitter:image"
+      content="https://leeiq.com/assets/og-image.png"
+    />
+
+  <!-- Sentry Browser SDK (Error Tracking, Ad-Blocker Safe) -->
+  <script src="https://browser.sentry-cdn.com/8.34.0/bundle.min.js" crossorigin="anonymous"></script>
+
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- Fonts: Inter & JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+
+    <!-- Shared Tailwind Config -->
+    <script src="js/tailwind-config.js"></script>
+
+    <!-- Supabase JS Client CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+    <!-- Shared Stylesheet -->
+    <link rel="stylesheet" href="style.css" />
+
+    <style>
+      @property --beam-angle {
+        syntax: "<angle>";
+        initial-value: 0deg;
+        inherits: false;
+      }
+
+      html,
+      body {
+        background-color: #090b0f;
+        color: #e2e8f0;
+        font-family:
+          "Inter",
+          -apple-system,
+          BlinkMacSystemFont,
+          sans-serif;
+        font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+        -webkit-font-smoothing: antialiased;
+        overflow-x: clip;
+      }
+
+      /* Subtle dot-grid backdrop */
+      .landing-dot-grid {
+        background-image: radial-gradient(
+          rgba(255, 255, 255, 0.055) 1px,
+          transparent 1px
+        );
+        background-size: 26px 26px;
+        mask-image: radial-gradient(
+          ellipse 82% 58% at 50% 10%,
+          #000 35%,
+          transparent 100%
+        );
+        -webkit-mask-image: radial-gradient(
+          ellipse 82% 58% at 50% 10%,
+          #000 35%,
+          transparent 100%
+        );
+      }
+
+      /* Dual drifting radial aurora orbs */
+      @keyframes orbEmeraldDrift {
+        0%,
+        100% {
+          transform: translate3d(-12%, 0, 0) scale(1);
+          opacity: 0.13;
         }
-      } catch (_) {}
-    })();
-  </script>
-  <title>Lee IQ – Stop Shipping AI Slop. Debug Real Production.</title>
-  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg" />
-  <meta
-    name="description"
-    content="Isolate webhook bugs, security flaws, and edge-case failures across 6 languages in a server-verified production debugging sandbox."
-  />
-
-  <!-- Open Graph & Twitter / X Preview -->
-  <meta property="og:type" content="website" />
-  <meta property="og:site_name" content="Lee IQ" />
-  <meta property="og:url" content="https://leeiq.com/" />
-  <meta
-    property="og:title"
-    content="Lee IQ – Stop Shipping AI Slop. Debug Real Production."
-  />
-  <meta
-    property="og:description"
-    content="Isolate webhook bugs, security flaws, and edge-case failures across 6 languages in a server-verified sandbox."
-  />
-  <meta property="og:image" content="https://leeiq.com/assets/og-preview.png" />
-  <meta name="twitter:card" content="summary_large_image" />
-  <meta
-    name="twitter:title"
-    content="Lee IQ – Stop Shipping AI Slop. Debug Real Production."
-  />
-  <meta
-    name="twitter:description"
-    content="Isolate webhook bugs, security flaws, and edge-case failures across 6 languages in a server-verified sandbox."
-  />
-  <meta name="twitter:image" content="https://leeiq.com/assets/og-preview.png" />
-
-  <!-- Tailwind CSS CDN -->
-  <script src="https://cdn.tailwindcss.com"></script>
-
-  <!-- Fonts: Inter & JetBrains Mono -->
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link
-    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
-    rel="stylesheet"
-  />
-
-  <!-- Shared Tailwind Config -->
-  <script src="js/tailwind-config.js"></script>
-
-  <!-- Supabase JS Client CDN -->
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-
-  <!-- Shared Stylesheet -->
-  <link rel="stylesheet" href="style.css" />
-
-  <style>
-    @property --beam-angle {
-      syntax: "<angle>";
-      initial-value: 0deg;
-      inherits: false;
-    }
-
-    html,
-    body {
-      background-color: #090b0f;
-      color: #e2e8f0;
-      font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
-      font-feature-settings: "cv02", "cv03", "cv04", "cv11";
-      -webkit-font-smoothing: antialiased;
-      overflow-x: clip;
-    }
-
-    /* Subtle dot-grid backdrop */
-    .landing-dot-grid {
-      background-image: radial-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1px);
-      background-size: 26px 26px;
-      mask-image: radial-gradient(ellipse 82% 58% at 50% 10%, #000 35%, transparent 100%);
-      -webkit-mask-image: radial-gradient(ellipse 82% 58% at 50% 10%, #000 35%, transparent 100%);
-    }
-
-    /* Dual drifting radial aurora orbs */
-    @keyframes orbEmeraldDrift {
-      0%, 100% {
-        transform: translate3d(-12%, 0, 0) scale(1);
-        opacity: 0.13;
+        50% {
+          transform: translate3d(6%, 22px, 0) scale(1.08);
+          opacity: 0.14;
+        }
       }
-      50% {
-        transform: translate3d(6%, 22px, 0) scale(1.08);
-        opacity: 0.14;
+      @keyframes orbTealDrift {
+        0%,
+        100% {
+          transform: translate3d(10%, 10px, 0) scale(1);
+          opacity: 0.1;
+        }
+        50% {
+          transform: translate3d(-8%, -14px, 0) scale(1.07);
+          opacity: 0.13;
+        }
       }
-    }
-    @keyframes orbTealDrift {
-      0%, 100% {
-        transform: translate3d(10%, 10px, 0) scale(1);
-        opacity: 0.10;
+
+      .aurora-orb-emerald {
+        position: absolute;
+        top: -150px;
+        left: 20%;
+        width: 640px;
+        height: 420px;
+        border-radius: 9999px;
+        background: radial-gradient(
+          circle,
+          rgba(16, 185, 129, 0.85) 0%,
+          transparent 70%
+        );
+        filter: blur(55px);
+        will-change: transform, opacity;
+        animation: orbEmeraldDrift 16s ease-in-out infinite;
       }
-      50% {
-        transform: translate3d(-8%, -14px, 0) scale(1.07);
-        opacity: 0.13;
+      .aurora-orb-teal {
+        position: absolute;
+        top: -90px;
+        right: 12%;
+        width: 540px;
+        height: 380px;
+        border-radius: 9999px;
+        background: radial-gradient(
+          circle,
+          rgba(20, 184, 166, 0.72) 0%,
+          rgba(56, 189, 248, 0.45) 40%,
+          transparent 72%
+        );
+        filter: blur(60px);
+        will-change: transform, opacity;
+        animation: orbTealDrift 20s ease-in-out infinite;
       }
-    }
 
-    .aurora-orb-emerald {
-      position: absolute;
-      top: -150px;
-      left: 20%;
-      width: 640px;
-      height: 420px;
-      border-radius: 9999px;
-      background: radial-gradient(circle, rgba(16, 185, 129, 0.85) 0%, transparent 70%);
-      filter: blur(55px);
-      will-change: transform, opacity;
-      animation: orbEmeraldDrift 16s ease-in-out infinite;
-    }
-    .aurora-orb-teal {
-      position: absolute;
-      top: -90px;
-      right: 12%;
-      width: 540px;
-      height: 380px;
-      border-radius: 9999px;
-      background: radial-gradient(circle, rgba(20, 184, 166, 0.72) 0%, rgba(56, 189, 248, 0.45) 40%, transparent 72%);
-      filter: blur(60px);
-      will-change: transform, opacity;
-      animation: orbTealDrift 20s ease-in-out infinite;
-    }
-
-    /* Animated light-sheen hero headline gradient */
-    @keyframes headlineSheen {
-      0% { background-position: 0% 50%; }
-      50% { background-position: 100% 50%; }
-      100% { background-position: 0% 50%; }
-    }
-    .hero-accent-gradient {
-      background: linear-gradient(110deg, #ffffff 0%, #6ee7b7 30%, #10b981 52%, #7dd3fc 72%, #ffffff 100%);
-      background-size: 220% auto;
-      -webkit-background-clip: text;
-      background-clip: text;
-      color: transparent;
-      animation: headlineSheen 8s ease-in-out infinite;
-    }
-
-    /* Primary CTA shimmer sweep */
-    .cta-shimmer {
-      position: relative;
-      overflow: hidden;
-      box-shadow: 0 0 26px rgba(16, 185, 129, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.35);
-    }
-    .cta-shimmer::after {
-      content: "";
-      position: absolute;
-      inset: 0;
-      width: 45%;
-      background: linear-gradient(105deg, transparent 0%, rgba(255, 255, 255, 0.45) 50%, transparent 100%);
-      transform: translate3d(-150%, 0, 0);
-      transition: transform 650ms cubic-bezier(0.16, 1, 0.3, 1);
-      pointer-events: none;
-    }
-    .cta-shimmer:hover::after {
-      transform: translate3d(260%, 0, 0);
-    }
-
-    /* Subtle 1px gradient hairline divider (0 extra vertical bloat) */
-    .section-hairline {
-      height: 1px;
-      width: 100%;
-      background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.085) 50%, transparent 100%);
-    }
-
-    /* Compact 44px infinite marquee ticker */
-    @keyframes tickerScroll {
-      0% { transform: translate3d(0, 0, 0); }
-      100% { transform: translate3d(-50%, 0, 0); }
-    }
-    .ticker-viewport {
-      height: 44px;
-      overflow: hidden;
-      mask-image: linear-gradient(to right, transparent 0%, #000 10%, #000 90%, transparent 100%);
-      -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 10%, #000 90%, transparent 100%);
-    }
-    .ticker-track {
-      display: flex;
-      width: max-content;
-      align-items: center;
-      height: 100%;
-      will-change: transform;
-      animation: tickerScroll 34s linear infinite;
-    }
-    .ticker-viewport:hover .ticker-track {
-      animation-play-state: paused;
-    }
-
-    /* Animated Conic Border Beam (Linear / Raycast signature effect) */
-    @keyframes beamSpin {
-      to { --beam-angle: 360deg; }
-    }
-    .conic-beam-frame {
-      position: relative;
-      isolation: isolate;
-    }
-    .conic-beam-frame::after {
-      content: "";
-      position: absolute;
-      inset: 0;
-      border-radius: inherit;
-      padding: 1px;
-      background: conic-gradient(
-        from var(--beam-angle, 0deg),
-        transparent 0deg,
-        transparent 270deg,
-        rgba(16, 185, 129, 0.72) 315deg,
-        rgba(56, 189, 248, 0.65) 345deg,
-        transparent 360deg
-      );
-      -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-      -webkit-mask-composite: xor;
-      mask-composite: exclude;
-      pointer-events: none;
-      z-index: 20;
-      animation: beamSpin 5.5s linear infinite;
-    }
-
-    /* Hero Code Card ambient float & Laser Scan Patch animation */
-    @keyframes heroCardFloat {
-      0%, 100% { transform: translate3d(0, 0, 0); }
-      50% { transform: translate3d(0, -6px, 0); }
-    }
-    .hero-card-float {
-      will-change: transform;
-      animation: heroCardFloat 6s ease-in-out infinite;
-      transition: transform 350ms cubic-bezier(0.16, 1, 0.3, 1);
-    }
-    .hero-card-float:hover {
-      animation-play-state: paused;
-      transform: translate3d(0, -2px, 0);
-    }
-
-    .code-body-stage {
-      transition: opacity 180ms ease, transform 180ms ease;
-    }
-    .code-body-stage.is-swapping {
-      opacity: 0;
-      transform: translate3d(0, 4px, 0);
-    }
-
-    @keyframes bugPulse {
-      0%, 100% {
-        background-color: rgba(244, 63, 94, 0.12);
-        box-shadow: inset 2px 0 0 #fb7185;
+      /* Animated light-sheen hero headline gradient */
+      @keyframes headlineSheen {
+        0% {
+          background-position: 0% 50%;
+        }
+        50% {
+          background-position: 100% 50%;
+        }
+        100% {
+          background-position: 0% 50%;
+        }
       }
-      50% {
-        background-color: rgba(244, 63, 94, 0.22);
-        box-shadow: inset 2px 0 0 #f43f5e, 0 0 18px rgba(244, 63, 94, 0.12);
+      .hero-accent-gradient {
+        background: linear-gradient(
+          110deg,
+          #ffffff 0%,
+          #6ee7b7 30%,
+          #10b981 52%,
+          #7dd3fc 72%,
+          #ffffff 100%
+        );
+        background-size: 220% auto;
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+        animation: headlineSheen 8s ease-in-out infinite;
       }
-    }
-    .code-line-bug {
-      display: block;
-      margin: 2px -16px;
-      padding: 4px 16px;
-      color: #fecdd3;
-      animation: bugPulse 2s ease-in-out infinite;
-    }
 
-    @keyframes patchGlowIn {
-      0% {
+      /* Primary CTA shimmer sweep */
+      .cta-shimmer {
+        position: relative;
+        overflow: hidden;
+        box-shadow:
+          0 0 26px rgba(16, 185, 129, 0.24),
+          inset 0 1px 0 rgba(255, 255, 255, 0.35);
+      }
+      .cta-shimmer::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        width: 45%;
+        background: linear-gradient(
+          105deg,
+          transparent 0%,
+          rgba(255, 255, 255, 0.45) 50%,
+          transparent 100%
+        );
+        transform: translate3d(-150%, 0, 0);
+        transition: transform 650ms cubic-bezier(0.16, 1, 0.3, 1);
+        pointer-events: none;
+      }
+      .cta-shimmer:hover::after {
+        transform: translate3d(260%, 0, 0);
+      }
+
+      /* Subtle 1px gradient hairline divider (0 extra vertical bloat) */
+      .section-hairline {
+        height: 1px;
+        width: 100%;
+        background: linear-gradient(
+          90deg,
+          transparent 0%,
+          rgba(255, 255, 255, 0.085) 50%,
+          transparent 100%
+        );
+      }
+
+      /* Compact 44px infinite marquee ticker */
+      @keyframes tickerScroll {
+        0% {
+          transform: translate3d(0, 0, 0);
+        }
+        100% {
+          transform: translate3d(-50%, 0, 0);
+        }
+      }
+      .ticker-viewport {
+        height: 44px;
+        overflow: hidden;
+        mask-image: linear-gradient(
+          to right,
+          transparent 0%,
+          #000 10%,
+          #000 90%,
+          transparent 100%
+        );
+        -webkit-mask-image: linear-gradient(
+          to right,
+          transparent 0%,
+          #000 10%,
+          #000 90%,
+          transparent 100%
+        );
+      }
+      .ticker-track {
+        display: flex;
+        width: max-content;
+        align-items: center;
+        height: 100%;
+        will-change: transform;
+        animation: tickerScroll 34s linear infinite;
+      }
+      .ticker-viewport:hover .ticker-track {
+        animation-play-state: paused;
+      }
+
+      /* Animated Conic Border Beam (Linear / Raycast signature effect) */
+      @keyframes beamSpin {
+        to {
+          --beam-angle: 360deg;
+        }
+      }
+      .conic-beam-frame {
+        position: relative;
+        isolation: isolate;
+      }
+      .conic-beam-frame::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        padding: 1px;
+        background: conic-gradient(
+          from var(--beam-angle, 0deg),
+          transparent 0deg,
+          transparent 270deg,
+          rgba(16, 185, 129, 0.72) 315deg,
+          rgba(56, 189, 248, 0.65) 345deg,
+          transparent 360deg
+        );
+        -webkit-mask:
+          linear-gradient(#fff 0 0) content-box,
+          linear-gradient(#fff 0 0);
+        -webkit-mask-composite: xor;
+        mask-composite: exclude;
+        pointer-events: none;
+        z-index: 20;
+        animation: beamSpin 5.5s linear infinite;
+      }
+
+      /* Hero Code Card ambient float & Laser Scan Patch animation */
+      @keyframes heroCardFloat {
+        0%,
+        100% {
+          transform: translate3d(0, 0, 0);
+        }
+        50% {
+          transform: translate3d(0, -6px, 0);
+        }
+      }
+      .hero-card-float {
+        will-change: transform;
+        animation: heroCardFloat 6s ease-in-out infinite;
+        transition: transform 350ms cubic-bezier(0.16, 1, 0.3, 1);
+      }
+      .hero-card-float:hover {
+        animation-play-state: paused;
+        transform: translate3d(0, -2px, 0);
+      }
+
+      .code-body-stage {
+        transition:
+          opacity 180ms ease,
+          transform 180ms ease;
+      }
+      .code-body-stage.is-swapping {
         opacity: 0;
         transform: translate3d(0, 4px, 0);
-        background-color: rgba(16, 185, 129, 0.32);
       }
-      100% {
+
+      @keyframes bugPulse {
+        0%,
+        100% {
+          background-color: rgba(244, 63, 94, 0.12);
+          box-shadow: inset 2px 0 0 #fb7185;
+        }
+        50% {
+          background-color: rgba(244, 63, 94, 0.22);
+          box-shadow:
+            inset 2px 0 0 #f43f5e,
+            0 0 18px rgba(244, 63, 94, 0.12);
+        }
+      }
+      .code-line-bug {
+        display: block;
+        margin: 2px -16px;
+        padding: 4px 16px;
+        color: #fecdd3;
+        animation: bugPulse 2s ease-in-out infinite;
+      }
+
+      @keyframes patchGlowIn {
+        0% {
+          opacity: 0;
+          transform: translate3d(0, 4px, 0);
+          background-color: rgba(16, 185, 129, 0.32);
+        }
+        100% {
+          opacity: 1;
+          transform: translate3d(0, 0, 0);
+          background-color: rgba(16, 185, 129, 0.14);
+        }
+      }
+      @keyframes laserSweep {
+        0% {
+          transform: translate3d(-110%, 0, 0);
+          opacity: 0;
+        }
+        18% {
+          opacity: 1;
+        }
+        82% {
+          opacity: 1;
+        }
+        100% {
+          transform: translate3d(220%, 0, 0);
+          opacity: 0;
+        }
+      }
+      .code-line-fix {
+        position: relative;
+        overflow: hidden;
+        display: block;
+        margin: 2px -16px;
+        padding: 4px 16px;
+        color: #a7f3d0;
+        box-shadow: inset 2px 0 0 #10b981;
+        animation: patchGlowIn 380ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      }
+      .code-line-fix::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        width: 48%;
+        background: linear-gradient(
+          90deg,
+          transparent 0%,
+          rgba(52, 211, 153, 0.55) 50%,
+          rgba(125, 211, 252, 0.25) 75%,
+          transparent 100%
+        );
+        pointer-events: none;
+        will-change: transform, opacity;
+        animation: laserSweep 720ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      }
+
+      @keyframes statusSpringPop {
+        0% {
+          transform: scale(0.84);
+          opacity: 0;
+        }
+        65% {
+          transform: scale(1.06);
+          opacity: 1;
+        }
+        100% {
+          transform: scale(1);
+          opacity: 1;
+        }
+      }
+      .status-pop {
+        animation: statusSpringPop 420ms cubic-bezier(0.34, 1.56, 0.64, 1);
+      }
+
+      /* Interactive 3D Magnetic Tilt + Spotlight Cards */
+      .spotlight-card {
+        position: relative;
+        isolation: isolate;
+        background: rgba(16, 20, 27, 0.78);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        transform-style: preserve-3d;
+        will-change: transform;
+        transition:
+          transform 360ms cubic-bezier(0.16, 1, 0.3, 1),
+          border-color 280ms ease;
+      }
+      .spotlight-card::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        background: radial-gradient(
+          400px circle at var(--mouse-x, 50%) var(--mouse-y, 50%),
+          rgba(16, 185, 129, 0.12),
+          rgba(56, 189, 248, 0.045) 42%,
+          transparent 72%
+        );
+        opacity: 0;
+        transition: opacity 260ms ease;
+        pointer-events: none;
+        z-index: -1;
+      }
+      .spotlight-card--sky::before {
+        background: radial-gradient(
+          400px circle at var(--mouse-x, 50%) var(--mouse-y, 50%),
+          rgba(56, 189, 248, 0.14),
+          rgba(16, 185, 129, 0.05) 42%,
+          transparent 72%
+        );
+      }
+      .spotlight-card--amber::before {
+        background: radial-gradient(
+          400px circle at var(--mouse-x, 50%) var(--mouse-y, 50%),
+          rgba(245, 158, 11, 0.13),
+          transparent 72%
+        );
+      }
+      .spotlight-card:hover {
+        border-color: rgba(255, 255, 255, 0.18);
+      }
+      .spotlight-card:hover::before {
+        opacity: 1;
+      }
+
+      .card-arrow {
+        display: inline-block;
+        transition: transform 240ms cubic-bezier(0.16, 1, 0.3, 1);
+      }
+      .spotlight-card:hover .card-arrow {
+        transform: translateX(4px);
+      }
+
+      /* Animated SVG icon glow & float inside Why Lee IQ cards */
+      .why-icon-box {
+        position: relative;
+        transition:
+          transform 320ms cubic-bezier(0.16, 1, 0.3, 1),
+          box-shadow 320ms ease;
+      }
+      .why-icon-box svg {
+        transition: transform 320ms cubic-bezier(0.16, 1, 0.3, 1);
+      }
+      .spotlight-card:hover .why-icon-box {
+        transform: translate3d(0, -2px, 0) scale(1.06);
+        box-shadow: 0 0 18px rgba(16, 185, 129, 0.22);
+      }
+      .spotlight-card:hover .why-icon-box--sky {
+        box-shadow: 0 0 18px rgba(56, 189, 248, 0.24);
+      }
+      .spotlight-card:hover .why-icon-box--amber {
+        box-shadow: 0 0 18px rgba(245, 158, 11, 0.24);
+      }
+      .spotlight-card:hover .why-icon-box svg {
+        transform: scale(1.08);
+      }
+
+      /* Snappy spring scroll reveals */
+      .reveal-item {
+        opacity: 0;
+        transform: translate3d(0, 18px, 0);
+        transition:
+          opacity 560ms cubic-bezier(0.16, 1, 0.3, 1),
+          transform 560ms cubic-bezier(0.16, 1, 0.3, 1);
+        will-change: opacity, transform;
+      }
+      .reveal-item.is-visible {
         opacity: 1;
         transform: translate3d(0, 0, 0);
-        background-color: rgba(16, 185, 129, 0.14);
       }
-    }
-    @keyframes laserSweep {
-      0% {
-        transform: translate3d(-110%, 0, 0);
-        opacity: 0;
+
+      /* Animated pill indicator in language tab bar */
+      .lang-pill-bar {
+        position: relative;
       }
-      18% { opacity: 1; }
-      82% { opacity: 1; }
-      100% {
-        transform: translate3d(220%, 0, 0);
-        opacity: 0;
-      }
-    }
-    .code-line-fix {
-      position: relative;
-      overflow: hidden;
-      display: block;
-      margin: 2px -16px;
-      padding: 4px 16px;
-      color: #a7f3d0;
-      box-shadow: inset 2px 0 0 #10b981;
-      animation: patchGlowIn 380ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
-    }
-    .code-line-fix::after {
-      content: "";
-      position: absolute;
-      inset: 0;
-      width: 48%;
-      background: linear-gradient(90deg, transparent 0%, rgba(52, 211, 153, 0.55) 50%, rgba(125, 211, 252, 0.25) 75%, transparent 100%);
-      pointer-events: none;
-      will-change: transform, opacity;
-      animation: laserSweep 720ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
-    }
-
-    @keyframes statusSpringPop {
-      0% { transform: scale(0.84); opacity: 0; }
-      65% { transform: scale(1.06); opacity: 1; }
-      100% { transform: scale(1); opacity: 1; }
-    }
-    .status-pop {
-      animation: statusSpringPop 420ms cubic-bezier(0.34, 1.56, 0.64, 1);
-    }
-
-    /* Interactive 3D Magnetic Tilt + Spotlight Cards */
-    .spotlight-card {
-      position: relative;
-      isolation: isolate;
-      background: rgba(16, 20, 27, 0.78);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      transform-style: preserve-3d;
-      will-change: transform;
-      transition: transform 360ms cubic-bezier(0.16, 1, 0.3, 1), border-color 280ms ease;
-    }
-    .spotlight-card::before {
-      content: "";
-      position: absolute;
-      inset: 0;
-      border-radius: inherit;
-      background: radial-gradient(
-        400px circle at var(--mouse-x, 50%) var(--mouse-y, 50%),
-        rgba(16, 185, 129, 0.12),
-        rgba(56, 189, 248, 0.045) 42%,
-        transparent 72%
-      );
-      opacity: 0;
-      transition: opacity 260ms ease;
-      pointer-events: none;
-      z-index: -1;
-    }
-    .spotlight-card--sky::before {
-      background: radial-gradient(
-        400px circle at var(--mouse-x, 50%) var(--mouse-y, 50%),
-        rgba(56, 189, 248, 0.14),
-        rgba(16, 185, 129, 0.05) 42%,
-        transparent 72%
-      );
-    }
-    .spotlight-card--amber::before {
-      background: radial-gradient(
-        400px circle at var(--mouse-x, 50%) var(--mouse-y, 50%),
-        rgba(245, 158, 11, 0.13),
-        transparent 72%
-      );
-    }
-    .spotlight-card:hover {
-      border-color: rgba(255, 255, 255, 0.18);
-    }
-    .spotlight-card:hover::before {
-      opacity: 1;
-    }
-
-    .card-arrow {
-      display: inline-block;
-      transition: transform 240ms cubic-bezier(0.16, 1, 0.3, 1);
-    }
-    .spotlight-card:hover .card-arrow {
-      transform: translateX(4px);
-    }
-
-    /* Animated SVG icon glow & float inside Why Lee IQ cards */
-    .why-icon-box {
-      position: relative;
-      transition: transform 320ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 320ms ease;
-    }
-    .why-icon-box svg {
-      transition: transform 320ms cubic-bezier(0.16, 1, 0.3, 1);
-    }
-    .spotlight-card:hover .why-icon-box {
-      transform: translate3d(0, -2px, 0) scale(1.06);
-      box-shadow: 0 0 18px rgba(16, 185, 129, 0.22);
-    }
-    .spotlight-card:hover .why-icon-box--sky {
-      box-shadow: 0 0 18px rgba(56, 189, 248, 0.24);
-    }
-    .spotlight-card:hover .why-icon-box--amber {
-      box-shadow: 0 0 18px rgba(245, 158, 11, 0.24);
-    }
-    .spotlight-card:hover .why-icon-box svg {
-      transform: scale(1.08);
-    }
-
-    /* Snappy spring scroll reveals */
-    .reveal-item {
-      opacity: 0;
-      transform: translate3d(0, 18px, 0);
-      transition:
-        opacity 560ms cubic-bezier(0.16, 1, 0.3, 1),
-        transform 560ms cubic-bezier(0.16, 1, 0.3, 1);
-      will-change: opacity, transform;
-    }
-    .reveal-item.is-visible {
-      opacity: 1;
-      transform: translate3d(0, 0, 0);
-    }
-
-    /* Animated pill indicator in language tab bar */
-    .lang-pill-bar {
-      position: relative;
-    }
-    .lang-pill-indicator {
-      position: absolute;
-      top: 6px;
-      bottom: 6px;
-      left: 0;
-      border-radius: 6px;
-      background: rgba(255, 255, 255, 0.09);
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      transition: transform 240ms cubic-bezier(0.16, 1, 0.3, 1), width 240ms cubic-bezier(0.16, 1, 0.3, 1);
-      pointer-events: none;
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      .aurora-orb-emerald,
-      .aurora-orb-teal,
-      .hero-accent-gradient,
-      .ticker-track,
-      .conic-beam-frame::after,
-      .hero-card-float,
-      .code-line-bug,
-      .code-line-fix,
-      .code-line-fix::after,
-      .status-pop {
-        animation: none !important;
-      }
-      .reveal-item {
-        opacity: 1 !important;
-        transform: none !important;
-        transition: none !important;
-      }
-      .cta-shimmer::after,
-      .spotlight-card,
-      .card-arrow,
-      .why-icon-box,
-      .why-icon-box svg,
-      .code-body-stage,
       .lang-pill-indicator {
-        transition: none !important;
+        position: absolute;
+        top: 6px;
+        bottom: 6px;
+        left: 0;
+        border-radius: 6px;
+        background: rgba(255, 255, 255, 0.09);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        transition:
+          transform 240ms cubic-bezier(0.16, 1, 0.3, 1),
+          width 240ms cubic-bezier(0.16, 1, 0.3, 1);
+        pointer-events: none;
       }
-    }
-  </style>
-</head>
-<body class="flex flex-col min-h-screen antialiased relative">
 
-  <!-- LIVING AMBIENT BACKDROP -->
-  <div class="fixed inset-0 pointer-events-none overflow-hidden z-0" aria-hidden="true">
-    <div class="landing-dot-grid absolute inset-0"></div>
-    <div class="aurora-orb-emerald"></div>
-    <div class="aurora-orb-teal"></div>
-  </div>
+      @media (prefers-reduced-motion: reduce) {
+        .aurora-orb-emerald,
+        .aurora-orb-teal,
+        .hero-accent-gradient,
+        .ticker-track,
+        .conic-beam-frame::after,
+        .hero-card-float,
+        .code-line-bug,
+        .code-line-fix,
+        .code-line-fix::after,
+        .status-pop {
+          animation: none !important;
+        }
+        .reveal-item {
+          opacity: 1 !important;
+          transform: none !important;
+          transition: none !important;
+        }
+        .cta-shimmer::after,
+        .spotlight-card,
+        .card-arrow,
+        .why-icon-box,
+        .why-icon-box svg,
+        .code-body-stage,
+        .lang-pill-indicator {
+          transition: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body class="flex flex-col min-h-screen antialiased relative">
+    <!-- LIVING AMBIENT BACKDROP -->
+    <div
+      class="fixed inset-0 pointer-events-none overflow-hidden z-0"
+      aria-hidden="true"
+    >
+      <div class="landing-dot-grid absolute inset-0"></div>
+      <div class="aurora-orb-emerald"></div>
+      <div class="aurora-orb-teal"></div>
+    </div>
 
-  <!-- SHARED TOP NAVBAR -->
-  <nav id="lintiq-navbar" data-page="landing" class="relative z-40"></nav>
+    <!-- SHARED TOP NAVBAR -->
+    <nav id="lintiq-navbar" data-page="landing" class="relative z-40"></nav>
 
-  <main class="relative z-10 flex-1 w-full">
-
-    <!-- HERO SECTION (Fluid full-screen across all devices) -->
-    <section class="w-full px-4 sm:px-6 md:px-10 lg:px-12 xl:px-16 2xl:px-24 py-8 sm:py-10 lg:py-12 min-h-[calc(100dvh-3.5rem)] flex items-center">
-      <div class="w-full grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 xl:gap-16 items-center">
-        <!-- Left Copy -->
-        <div class="lg:col-span-6 space-y-4 sm:space-y-5">
-          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/[0.04] border border-white/[0.09] text-zinc-300 text-xs font-medium">
-            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-            <span>Production Debugging Platform</span>
-          </div>
-
-          <h1 class="text-[clamp(1.85rem,4.2vw,3.35rem)] font-semibold tracking-[-0.03em] text-white leading-[1.08]">
-            Stop Shipping AI Slop.<br />
-            <span class="hero-accent-gradient">Debug Real Production.</span>
-          </h1>
-
-          <p class="text-sm sm:text-base lg:text-[17px] text-zinc-400 leading-relaxed max-w-xl">
-            Isolate webhook bugs, security flaws, and edge-case failures across 6 languages in a server-verified sandbox.
-          </p>
-
-          <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-1">
-            <a
-              id="hero-try-real-world-cta"
-              href="workspace.html?mode=real_world&amp;id=1"
-              class="cta-shimmer inline-flex items-center justify-center gap-2 px-5 py-3 rounded-lg bg-accent hover:bg-accent-hover text-black font-semibold text-sm transition whitespace-nowrap"
+    <main class="relative z-10 flex-1 w-full">
+      <!-- HERO SECTION (Fluid full-screen across all devices) -->
+      <section
+        class="w-full px-4 sm:px-6 md:px-10 lg:px-12 xl:px-16 2xl:px-24 py-8 sm:py-10 lg:py-12 min-h-[calc(100dvh-3.5rem)] flex items-center"
+      >
+        <div
+          class="w-full grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 xl:gap-16 items-center"
+        >
+          <!-- Left Copy -->
+          <div class="lg:col-span-6 space-y-4 sm:space-y-5">
+            <div
+              class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/[0.04] border border-white/[0.09] text-zinc-300 text-xs font-medium"
             >
-              <span>▶</span>
-              <span>Try a Real-World Bug</span>
-            </a>
-            <a
-              id="hero-explore-modes-cta"
-              href="mode-selector.html"
-              class="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-lg bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.1] text-zinc-200 font-medium text-sm transition whitespace-nowrap"
+              <span
+                class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"
+              ></span>
+              <span>Production Debugging Platform</span>
+            </div>
+
+            <h1
+              class="text-[clamp(1.85rem,4.2vw,3.35rem)] font-semibold tracking-[-0.03em] text-white leading-[1.08]"
             >
-              <span>Explore Modes</span>
-              <span aria-hidden="true">→</span>
-            </a>
-          </div>
-        </div>
+              Stop Shipping AI Slop.<br />
+              <span class="hero-accent-gradient">Debug Real Production.</span>
+            </h1>
 
-        <!-- Right Animated Code Card (Conic Beam + Float + Laser Scan Patch, Zero Scrollbars) -->
-        <div class="lg:col-span-6 min-w-0">
-          <div
-            id="hero-code-card"
-            class="hero-card-float conic-beam-frame bg-[#0e1218]/95 border border-white/[0.08] rounded-2xl shadow-2xl shadow-black/75 overflow-hidden backdrop-blur-sm"
-          >
-            <!-- Window Top Bar -->
-            <div class="px-3 sm:px-4 py-2.5 bg-[#131822] border-b border-white/[0.07] flex flex-wrap items-center justify-between gap-2">
-              <div class="flex items-center gap-2 min-w-0">
-                <span class="w-2.5 h-2.5 rounded-full bg-rose-500/75 shrink-0"></span>
-                <span class="w-2.5 h-2.5 rounded-full bg-amber-500/75 shrink-0"></span>
-                <span class="w-2.5 h-2.5 rounded-full bg-emerald-500/75 shrink-0"></span>
-                <span id="landing-preview-filename" class="ml-1 sm:ml-2 text-[11px] sm:text-xs font-mono text-zinc-300 truncate">webhook_ledger.py</span>
-              </div>
-              <div class="flex items-center gap-1.5 shrink-0">
-                <span class="px-2 py-0.5 text-[10px] sm:text-[11px] font-medium rounded bg-sky-500/10 text-sky-300 border border-sky-500/20">Fintech</span>
-                <span class="px-2 py-0.5 text-[10px] sm:text-[11px] font-medium rounded bg-violet-500/10 text-violet-300 border border-violet-500/20">Idempotency</span>
-              </div>
-            </div>
+            <p
+              class="text-sm sm:text-base lg:text-[17px] text-zinc-400 leading-relaxed max-w-xl"
+            >
+              Isolate webhook bugs, security flaws, and edge-case failures
+              across 6 languages in a server-verified sandbox.
+            </p>
 
-            <!-- 6-Language Switcher Bar -->
-            <div id="lang-pill-bar" class="lang-pill-bar px-3 py-1.5 bg-[#0b0e14] border-b border-white/[0.06] flex items-center gap-1 text-[11px] font-mono overflow-x-auto no-scrollbar">
-              <div id="lang-pill-indicator" class="lang-pill-indicator" aria-hidden="true"></div>
-              <button type="button" onclick="selectPreviewLang('python')" data-prev-lang="python" class="landing-lang-pill relative z-10 px-2.5 py-1 rounded text-white font-medium cursor-pointer transition-colors whitespace-nowrap">Python</button>
-              <button type="button" onclick="selectPreviewLang('java')" data-prev-lang="java" class="landing-lang-pill relative z-10 px-2.5 py-1 rounded text-zinc-400 hover:text-zinc-200 cursor-pointer transition-colors whitespace-nowrap">Java</button>
-              <button type="button" onclick="selectPreviewLang('cpp')" data-prev-lang="cpp" class="landing-lang-pill relative z-10 px-2.5 py-1 rounded text-zinc-400 hover:text-zinc-200 cursor-pointer transition-colors whitespace-nowrap">C++</button>
-              <button type="button" onclick="selectPreviewLang('javascript')" data-prev-lang="javascript" class="landing-lang-pill relative z-10 px-2.5 py-1 rounded text-zinc-400 hover:text-zinc-200 cursor-pointer transition-colors whitespace-nowrap">JS</button>
-              <button type="button" onclick="selectPreviewLang('typescript')" data-prev-lang="typescript" class="landing-lang-pill relative z-10 px-2.5 py-1 rounded text-zinc-400 hover:text-zinc-200 cursor-pointer transition-colors whitespace-nowrap">TS</button>
-              <button type="button" onclick="selectPreviewLang('go')" data-prev-lang="go" class="landing-lang-pill relative z-10 px-2.5 py-1 rounded text-zinc-400 hover:text-zinc-200 cursor-pointer transition-colors whitespace-nowrap">Go</button>
-            </div>
-
-            <!-- Zero-Overflow Code Viewport -->
-            <div class="px-3 sm:px-4 py-3 sm:py-3.5 bg-[#0a0d12] overflow-hidden">
-              <pre id="landing-preview-code" class="code-body-stage font-mono text-[11px] sm:text-[12.5px] lg:text-[13px] leading-[1.6] text-zinc-200 overflow-hidden whitespace-pre-wrap break-words"></pre>
-            </div>
-
-            <!-- Live Bug / Surgical Fix Status Bar -->
-            <div class="px-3 sm:px-4 py-2.5 bg-[#131822] border-t border-white/[0.07] flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3 text-xs">
-              <div id="landing-status-pill" class="inline-flex items-center gap-2 font-mono min-w-0 truncate text-rose-300">
-                <span class="w-2 h-2 rounded-full bg-rose-400 shrink-0"></span>
-                <span class="truncate">FAIL · Duplicate webhook credited twice</span>
-              </div>
+            <div
+              class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-1"
+            >
               <a
+                id="hero-try-real-world-cta"
                 href="workspace.html?mode=real_world&amp;id=1"
-                class="text-emerald-400 hover:text-emerald-300 font-medium whitespace-nowrap shrink-0 transition"
+                class="cta-shimmer inline-flex items-center justify-center gap-2 px-5 py-3 rounded-lg bg-accent hover:bg-accent-hover text-black font-semibold text-sm transition whitespace-nowrap"
               >
-                Fix in IDE →
+                <span>▶</span>
+                <span>Try a Real-World Bug</span>
+              </a>
+              <a
+                id="hero-explore-modes-cta"
+                href="mode-selector.html"
+                class="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-lg bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.1] text-zinc-200 font-medium text-sm transition whitespace-nowrap"
+              >
+                <span>Explore Modes</span>
+                <span aria-hidden="true">→</span>
               </a>
             </div>
           </div>
-        </div>
-      </div>
-    </section>
 
-    <!-- COMPACT 44px COVERAGE TICKER -->
-    <div class="w-full px-4 sm:px-6 md:px-10 lg:px-12 xl:px-16 2xl:px-24">
-      <div class="ticker-viewport border-y border-white/[0.06] bg-white/[0.015]">
-        <div class="ticker-track font-mono text-[11px] tracking-[0.14em] uppercase text-zinc-400">
-          <span class="px-6 whitespace-nowrap">
-            FINTECH IDEMPOTENCY <span class="text-emerald-500/70 mx-2">·</span>
-            SAAS IDOR &amp; SQLI <span class="text-emerald-500/70 mx-2">·</span>
-            E-COMMERCE PAGINATION <span class="text-emerald-500/70 mx-2">·</span>
-            LOGISTICS BOUNDARIES <span class="text-emerald-500/70 mx-2">·</span>
-            HEALTHCARE PII <span class="text-emerald-500/70 mx-2">·</span>
-            PYTHON 3.11 <span class="text-emerald-500/70 mx-2">·</span>
-            JAVA 21 <span class="text-emerald-500/70 mx-2">·</span>
-            C++20 <span class="text-emerald-500/70 mx-2">·</span>
-            GO 1.22 <span class="text-emerald-500/70 mx-2">·</span>
-            TYPESCRIPT <span class="text-emerald-500/70 mx-2">·</span>
-            JAVASCRIPT
-          </span>
-          <span class="px-6 whitespace-nowrap" aria-hidden="true">
-            FINTECH IDEMPOTENCY <span class="text-emerald-500/70 mx-2">·</span>
-            SAAS IDOR &amp; SQLI <span class="text-emerald-500/70 mx-2">·</span>
-            E-COMMERCE PAGINATION <span class="text-emerald-500/70 mx-2">·</span>
-            LOGISTICS BOUNDARIES <span class="text-emerald-500/70 mx-2">·</span>
-            HEALTHCARE PII <span class="text-emerald-500/70 mx-2">·</span>
-            PYTHON 3.11 <span class="text-emerald-500/70 mx-2">·</span>
-            JAVA 21 <span class="text-emerald-500/70 mx-2">·</span>
-            C++20 <span class="text-emerald-500/70 mx-2">·</span>
-            GO 1.22 <span class="text-emerald-500/70 mx-2">·</span>
-            TYPESCRIPT <span class="text-emerald-500/70 mx-2">·</span>
-            JAVASCRIPT
-          </span>
-        </div>
-      </div>
-    </div>
+          <!-- Right Animated Code Card (Conic Beam + Float + Laser Scan Patch, Zero Scrollbars) -->
+          <div class="lg:col-span-6 min-w-0">
+            <div
+              id="hero-code-card"
+              class="hero-card-float conic-beam-frame bg-[#0e1218]/95 border border-white/[0.08] rounded-2xl shadow-2xl shadow-black/75 overflow-hidden backdrop-blur-sm"
+            >
+              <!-- Window Top Bar -->
+              <div
+                class="px-3 sm:px-4 py-2.5 bg-[#131822] border-b border-white/[0.07] flex flex-wrap items-center justify-between gap-2"
+              >
+                <div class="flex items-center gap-2 min-w-0">
+                  <span
+                    class="w-2.5 h-2.5 rounded-full bg-rose-500/75 shrink-0"
+                  ></span>
+                  <span
+                    class="w-2.5 h-2.5 rounded-full bg-amber-500/75 shrink-0"
+                  ></span>
+                  <span
+                    class="w-2.5 h-2.5 rounded-full bg-emerald-500/75 shrink-0"
+                  ></span>
+                  <span
+                    id="landing-preview-filename"
+                    class="ml-1 sm:ml-2 text-[11px] sm:text-xs font-mono text-zinc-300 truncate"
+                    >webhook_ledger.py</span
+                  >
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <span
+                    class="px-2 py-0.5 text-[10px] sm:text-[11px] font-medium rounded bg-sky-500/10 text-sky-300 border border-sky-500/20"
+                    >Fintech</span
+                  >
+                  <span
+                    class="px-2 py-0.5 text-[10px] sm:text-[11px] font-medium rounded bg-violet-500/10 text-violet-300 border border-violet-500/20"
+                    >Idempotency</span
+                  >
+                </div>
+              </div>
 
-    <!-- THE 3 MODES SHOWCASE (56px vertical padding) -->
-    <section class="w-full px-4 sm:px-6 md:px-10 lg:px-12 xl:px-16 2xl:px-24 py-10 sm:py-12 lg:py-[56px]">
-      <div class="reveal-item mb-6 flex items-end justify-between gap-4 flex-wrap">
-        <div>
-          <span class="text-xs font-medium uppercase tracking-wider text-emerald-400">3 Debugging Tracks</span>
-          <h2 class="text-2xl sm:text-3xl font-semibold tracking-[-0.02em] text-white mt-1.5">
-            Built for Every Skill Tier
-          </h2>
-        </div>
-      </div>
+              <!-- 6-Language Switcher Bar -->
+              <div
+                id="lang-pill-bar"
+                class="lang-pill-bar px-3 py-1.5 bg-[#0b0e14] border-b border-white/[0.06] flex items-center gap-1 text-[11px] font-mono overflow-x-auto no-scrollbar"
+              >
+                <div
+                  id="lang-pill-indicator"
+                  class="lang-pill-indicator"
+                  aria-hidden="true"
+                ></div>
+                <button
+                  type="button"
+                  onclick="selectPreviewLang('python')"
+                  data-prev-lang="python"
+                  class="landing-lang-pill relative z-10 px-2.5 py-1 rounded text-white font-medium cursor-pointer transition-colors whitespace-nowrap"
+                >
+                  Python
+                </button>
+                <button
+                  type="button"
+                  onclick="selectPreviewLang('java')"
+                  data-prev-lang="java"
+                  class="landing-lang-pill relative z-10 px-2.5 py-1 rounded text-zinc-400 hover:text-zinc-200 cursor-pointer transition-colors whitespace-nowrap"
+                >
+                  Java
+                </button>
+                <button
+                  type="button"
+                  onclick="selectPreviewLang('cpp')"
+                  data-prev-lang="cpp"
+                  class="landing-lang-pill relative z-10 px-2.5 py-1 rounded text-zinc-400 hover:text-zinc-200 cursor-pointer transition-colors whitespace-nowrap"
+                >
+                  C++
+                </button>
+                <button
+                  type="button"
+                  onclick="selectPreviewLang('javascript')"
+                  data-prev-lang="javascript"
+                  class="landing-lang-pill relative z-10 px-2.5 py-1 rounded text-zinc-400 hover:text-zinc-200 cursor-pointer transition-colors whitespace-nowrap"
+                >
+                  JS
+                </button>
+                <button
+                  type="button"
+                  onclick="selectPreviewLang('typescript')"
+                  data-prev-lang="typescript"
+                  class="landing-lang-pill relative z-10 px-2.5 py-1 rounded text-zinc-400 hover:text-zinc-200 cursor-pointer transition-colors whitespace-nowrap"
+                >
+                  TS
+                </button>
+                <button
+                  type="button"
+                  onclick="selectPreviewLang('go')"
+                  data-prev-lang="go"
+                  class="landing-lang-pill relative z-10 px-2.5 py-1 rounded text-zinc-400 hover:text-zinc-200 cursor-pointer transition-colors whitespace-nowrap"
+                >
+                  Go
+                </button>
+              </div>
 
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
-        <a
-          href="problem-directory.html?mode=real_world"
-          class="spotlight-card spotlight-card--sky conic-beam-frame tilt-card reveal-item rounded-2xl p-6 sm:p-7 flex flex-col justify-between gap-6"
-          style="transition-delay: 0ms;"
-        >
-          <div class="space-y-2.5">
-            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full bg-sky-500/10 border border-sky-500/25 text-sky-300 text-[11px] font-medium">
-              Flagship
-            </span>
-            <h3 class="text-lg font-semibold text-white">Real World Bugs</h3>
-            <p class="text-sm text-zinc-400 leading-relaxed">
-              Multi-function production incidents across Fintech, SaaS security, E-Commerce, and Healthcare.
-            </p>
+              <!-- Zero-Overflow Code Viewport -->
+              <div
+                class="px-3 sm:px-4 py-3 sm:py-3.5 bg-[#0a0d12] overflow-hidden"
+              >
+                <pre
+                  id="landing-preview-code"
+                  class="code-body-stage font-mono text-[11px] sm:text-[12.5px] lg:text-[13px] leading-[1.6] text-zinc-200 overflow-hidden whitespace-pre-wrap break-words"
+                ></pre>
+              </div>
+
+              <!-- Live Bug / Surgical Fix Status Bar -->
+              <div
+                class="px-3 sm:px-4 py-2.5 bg-[#131822] border-t border-white/[0.07] flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3 text-xs"
+              >
+                <div
+                  id="landing-status-pill"
+                  class="inline-flex items-center gap-2 font-mono min-w-0 truncate text-rose-300"
+                >
+                  <span
+                    class="w-2 h-2 rounded-full bg-rose-400 shrink-0"
+                  ></span>
+                  <span class="truncate"
+                    >FAIL · Duplicate webhook credited twice</span
+                  >
+                </div>
+                <a
+                  href="workspace.html?mode=real_world&amp;id=1"
+                  class="text-emerald-400 hover:text-emerald-300 font-medium whitespace-nowrap shrink-0 transition"
+                >
+                  Fix in IDE →
+                </a>
+              </div>
+            </div>
           </div>
-          <div class="text-xs font-medium text-sky-300 flex items-center gap-1.5">
-            <span>Enter</span><span class="card-arrow" aria-hidden="true">→</span>
-          </div>
-        </a>
-
-        <a
-          href="problem-directory.html?mode=interview"
-          class="spotlight-card spotlight-card--amber tilt-card reveal-item rounded-2xl p-6 sm:p-7 flex flex-col justify-between gap-6"
-          style="transition-delay: 50ms;"
-        >
-          <div class="space-y-2.5">
-            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/25 text-amber-300 text-[11px] font-medium">
-              750 Timed
-            </span>
-            <h3 class="text-lg font-semibold text-white">Interview Mode</h3>
-            <p class="text-sm text-zinc-400 leading-relaxed">
-              High-signal technical screening rounds enforced by authoritative backend timers.
-            </p>
-          </div>
-          <div class="text-xs font-medium text-amber-300 flex items-center gap-1.5">
-            <span>Enter</span><span class="card-arrow" aria-hidden="true">→</span>
-          </div>
-        </a>
-
-        <a
-          href="problem-directory.html?mode=practice"
-          class="spotlight-card tilt-card reveal-item rounded-2xl p-6 sm:p-7 flex flex-col justify-between gap-6"
-          style="transition-delay: 100ms;"
-        >
-          <div class="space-y-2.5">
-            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 text-[11px] font-medium">
-              1,740+ Bugs
-            </span>
-            <h3 class="text-lg font-semibold text-white">Practice Mode</h3>
-            <p class="text-sm text-zinc-400 leading-relaxed">
-              Very Easy to Hard challenges with Surgical Patch grading and daily 2x XP hunts.
-            </p>
-          </div>
-          <div class="text-xs font-medium text-emerald-300 flex items-center gap-1.5">
-            <span>Enter</span><span class="card-arrow" aria-hidden="true">→</span>
-          </div>
-        </a>
-      </div>
-    </section>
-
-    <div class="w-full px-4 sm:px-6 md:px-10 lg:px-12 xl:px-16 2xl:px-24">
-      <div class="section-hairline"></div>
-    </div>
-
-    <!-- WHY LEE IQ + COUNT-UP METRICS (56px vertical padding) -->
-    <section class="w-full px-4 sm:px-6 md:px-10 lg:px-12 xl:px-16 2xl:px-24 py-10 sm:py-12 lg:py-[56px]">
-      <div class="reveal-item mb-6">
-        <span class="text-xs font-medium uppercase tracking-wider text-emerald-400">Why Lee IQ</span>
-        <h2 class="text-2xl sm:text-3xl font-semibold tracking-[-0.02em] text-white mt-1.5">
-          Signal Beyond Toy Puzzles
-        </h2>
-      </div>
-
-      <!-- Compact Glassmorphic 4-Stat Count-Up Strip -->
-      <div
-        id="metrics-strip"
-        class="reveal-item mb-6 rounded-xl border border-white/[0.08] bg-white/[0.07] backdrop-blur-sm grid grid-cols-2 md:grid-cols-4 gap-px overflow-hidden"
-      >
-        <div class="px-4 sm:px-5 py-3.5 bg-[#0b0f17]/95">
-          <div class="text-lg sm:text-2xl font-semibold tabular-nums text-white" data-count-target="2495" data-count-suffix="+">2,495+</div>
-          <div class="text-[11px] sm:text-xs text-zinc-400 mt-0.5">Debugging Challenges</div>
         </div>
-        <div class="px-4 sm:px-5 py-3.5 bg-[#0b0f17]/95">
-          <div class="text-lg sm:text-2xl font-semibold tabular-nums text-emerald-400" data-count-target="6">6</div>
-          <div class="text-[11px] sm:text-xs text-zinc-400 mt-0.5">Native Languages</div>
-        </div>
-        <div class="px-4 sm:px-5 py-3.5 bg-[#0b0f17]/95">
-          <div class="text-lg sm:text-2xl font-semibold tabular-nums text-sky-400" data-count-target="5">5</div>
-          <div class="text-[11px] sm:text-xs text-zinc-400 mt-0.5">Production Sectors</div>
-        </div>
-        <div class="px-4 sm:px-5 py-3.5 bg-[#0b0f17]/95">
-          <div class="text-lg sm:text-2xl font-semibold tabular-nums text-white" data-count-target="5" data-count-prefix="&lt;" data-count-suffix="ms">&lt;5ms</div>
-          <div class="text-[11px] sm:text-xs text-zinc-400 mt-0.5">Language Switch</div>
-        </div>
-      </div>
+      </section>
 
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
-        <div class="spotlight-card tilt-card reveal-item rounded-2xl p-6 sm:p-7 space-y-2.5" style="transition-delay: 0ms;">
-          <div class="why-icon-box w-9 h-9 rounded-lg bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-center text-emerald-400">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
-            </svg>
-          </div>
-          <h3 class="text-base font-semibold text-white">Real Production Failures</h3>
-          <p class="text-sm text-zinc-400 leading-relaxed">
-            Debug Fintech, E-Commerce, SaaS security, Logistics, and Healthcare codebases.
-          </p>
-        </div>
-
-        <div class="spotlight-card spotlight-card--sky tilt-card reveal-item rounded-2xl p-6 sm:p-7 space-y-2.5" style="transition-delay: 80ms;">
-          <div class="why-icon-box why-icon-box--sky w-9 h-9 rounded-lg bg-sky-500/10 border border-sky-500/25 flex items-center justify-center text-sky-400">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-            </svg>
-          </div>
-          <h3 class="text-base font-semibold text-white">Six Native Runtimes</h3>
-          <p class="text-sm text-zinc-400 leading-relaxed">
-            Switch between Python, Java, C++, JavaScript, TypeScript, and Go in one click.
-          </p>
-        </div>
-
-        <div class="spotlight-card tilt-card reveal-item rounded-2xl p-6 sm:p-7 space-y-2.5" style="transition-delay: 160ms;">
-          <div class="why-icon-box w-9 h-9 rounded-lg bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-center text-emerald-400">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-            </svg>
-          </div>
-          <h3 class="text-base font-semibold text-white">Minimal Patch Verification</h3>
-          <p class="text-sm text-zinc-400 leading-relaxed">
-            AST diff guards block full rewrites and verify surgical production fixes.
-          </p>
-        </div>
-
-        <div class="spotlight-card spotlight-card--amber tilt-card reveal-item rounded-2xl p-6 sm:p-7 space-y-2.5" style="transition-delay: 240ms;">
-          <div class="why-icon-box why-icon-box--amber w-9 h-9 rounded-lg bg-amber-500/10 border border-amber-500/25 flex items-center justify-center text-amber-400">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-            </svg>
-          </div>
-          <h3 class="text-base font-semibold text-white">Tamper-Proof Screening</h3>
-          <p class="text-sm text-zinc-400 leading-relaxed">
-            Server-side timers, hidden test suites, and post-solve root-cause debriefs.
-          </p>
-        </div>
-      </div>
-    </section>
-
-    <div class="w-full px-4 sm:px-6 md:px-10 lg:px-12 xl:px-16 2xl:px-24">
-      <div class="section-hairline"></div>
-    </div>
-
-    <!-- CLOSING CTA CARD (56px vertical padding) -->
-    <section class="w-full px-4 sm:px-6 md:px-10 lg:px-12 xl:px-16 2xl:px-24 py-10 sm:py-12 lg:py-[56px]">
-      <div class="reveal-item relative overflow-hidden rounded-2xl border border-white/[0.09] bg-[#0e1218] p-7 sm:p-9 flex flex-col md:flex-row md:items-center justify-between gap-6">
+      <!-- COMPACT 44px COVERAGE TICKER -->
+      <div class="w-full px-4 sm:px-6 md:px-10 lg:px-12 xl:px-16 2xl:px-24">
         <div
-          class="absolute -top-24 left-1/3 w-96 h-48 rounded-full pointer-events-none"
-          style="background: radial-gradient(circle, rgba(16, 185, 129, 0.14), transparent 70%);"
-          aria-hidden="true"
-        ></div>
-        <div class="relative space-y-1">
-          <h2 class="text-xl sm:text-2xl font-semibold text-white tracking-[-0.02em]">
-            Ship verified debugging signal.
+          class="ticker-viewport border-y border-white/[0.06] bg-white/[0.015]"
+        >
+          <div
+            class="ticker-track font-mono text-[11px] tracking-[0.14em] uppercase text-zinc-400"
+          >
+            <span class="px-6 whitespace-nowrap">
+              FINTECH IDEMPOTENCY
+              <span class="text-emerald-500/70 mx-2">·</span> SAAS IDOR &amp;
+              SQLI <span class="text-emerald-500/70 mx-2">·</span> E-COMMERCE
+              PAGINATION
+              <span class="text-emerald-500/70 mx-2">·</span> LOGISTICS
+              BOUNDARIES
+              <span class="text-emerald-500/70 mx-2">·</span> HEALTHCARE PII
+              <span class="text-emerald-500/70 mx-2">·</span> PYTHON 3.11
+              <span class="text-emerald-500/70 mx-2">·</span> JAVA 21
+              <span class="text-emerald-500/70 mx-2">·</span> C++20
+              <span class="text-emerald-500/70 mx-2">·</span> GO 1.22
+              <span class="text-emerald-500/70 mx-2">·</span> TYPESCRIPT
+              <span class="text-emerald-500/70 mx-2">·</span>
+              JAVASCRIPT
+            </span>
+            <span class="px-6 whitespace-nowrap" aria-hidden="true">
+              FINTECH IDEMPOTENCY
+              <span class="text-emerald-500/70 mx-2">·</span> SAAS IDOR &amp;
+              SQLI <span class="text-emerald-500/70 mx-2">·</span> E-COMMERCE
+              PAGINATION
+              <span class="text-emerald-500/70 mx-2">·</span> LOGISTICS
+              BOUNDARIES
+              <span class="text-emerald-500/70 mx-2">·</span> HEALTHCARE PII
+              <span class="text-emerald-500/70 mx-2">·</span> PYTHON 3.11
+              <span class="text-emerald-500/70 mx-2">·</span> JAVA 21
+              <span class="text-emerald-500/70 mx-2">·</span> C++20
+              <span class="text-emerald-500/70 mx-2">·</span> GO 1.22
+              <span class="text-emerald-500/70 mx-2">·</span> TYPESCRIPT
+              <span class="text-emerald-500/70 mx-2">·</span>
+              JAVASCRIPT
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <!-- THE 3 MODES SHOWCASE (56px vertical padding) -->
+      <section
+        class="w-full px-4 sm:px-6 md:px-10 lg:px-12 xl:px-16 2xl:px-24 py-10 sm:py-12 lg:py-[56px]"
+      >
+        <div
+          class="reveal-item mb-6 flex items-end justify-between gap-4 flex-wrap"
+        >
+          <div>
+            <span
+              class="text-xs font-medium uppercase tracking-wider text-emerald-400"
+              >3 Debugging Tracks</span
+            >
+            <h2
+              class="text-2xl sm:text-3xl font-semibold tracking-[-0.02em] text-white mt-1.5"
+            >
+              Built for Every Skill Tier
+            </h2>
+          </div>
+        </div>
+
+        <div
+          class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5"
+        >
+          <a
+            href="problem-directory.html?mode=real_world"
+            class="spotlight-card spotlight-card--sky conic-beam-frame tilt-card reveal-item rounded-2xl p-6 sm:p-7 flex flex-col justify-between gap-6"
+            style="transition-delay: 0ms"
+          >
+            <div class="space-y-2.5">
+              <span
+                class="inline-flex items-center px-2.5 py-0.5 rounded-full bg-sky-500/10 border border-sky-500/25 text-sky-300 text-[11px] font-medium"
+              >
+                Flagship
+              </span>
+              <h3 class="text-lg font-semibold text-white">Real World Bugs</h3>
+              <p class="text-sm text-zinc-400 leading-relaxed">
+                Multi-function production incidents across Fintech, SaaS
+                security, E-Commerce, and Healthcare.
+              </p>
+            </div>
+            <div
+              class="text-xs font-medium text-sky-300 flex items-center gap-1.5"
+            >
+              <span>Enter</span
+              ><span class="card-arrow" aria-hidden="true">→</span>
+            </div>
+          </a>
+
+          <a
+            href="problem-directory.html?mode=interview"
+            class="spotlight-card spotlight-card--amber tilt-card reveal-item rounded-2xl p-6 sm:p-7 flex flex-col justify-between gap-6"
+            style="transition-delay: 50ms"
+          >
+            <div class="space-y-2.5">
+              <span
+                class="inline-flex items-center px-2.5 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/25 text-amber-300 text-[11px] font-medium"
+              >
+                750 Timed
+              </span>
+              <h3 class="text-lg font-semibold text-white">Interview Mode</h3>
+              <p class="text-sm text-zinc-400 leading-relaxed">
+                High-signal technical screening rounds enforced by authoritative
+                backend timers.
+              </p>
+            </div>
+            <div
+              class="text-xs font-medium text-amber-300 flex items-center gap-1.5"
+            >
+              <span>Enter</span
+              ><span class="card-arrow" aria-hidden="true">→</span>
+            </div>
+          </a>
+
+          <a
+            href="problem-directory.html?mode=practice"
+            class="spotlight-card tilt-card reveal-item rounded-2xl p-6 sm:p-7 flex flex-col justify-between gap-6"
+            style="transition-delay: 100ms"
+          >
+            <div class="space-y-2.5">
+              <span
+                class="inline-flex items-center px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 text-[11px] font-medium"
+              >
+                1,740+ Bugs
+              </span>
+              <h3 class="text-lg font-semibold text-white">Practice Mode</h3>
+              <p class="text-sm text-zinc-400 leading-relaxed">
+                Very Easy to Hard challenges with Surgical Patch grading and
+                daily 2x XP hunts.
+              </p>
+            </div>
+            <div
+              class="text-xs font-medium text-emerald-300 flex items-center gap-1.5"
+            >
+              <span>Enter</span
+              ><span class="card-arrow" aria-hidden="true">→</span>
+            </div>
+          </a>
+        </div>
+      </section>
+
+      <div class="w-full px-4 sm:px-6 md:px-10 lg:px-12 xl:px-16 2xl:px-24">
+        <div class="section-hairline"></div>
+      </div>
+
+      <!-- WHY LEE IQ + COUNT-UP METRICS (56px vertical padding) -->
+      <section
+        class="w-full px-4 sm:px-6 md:px-10 lg:px-12 xl:px-16 2xl:px-24 py-10 sm:py-12 lg:py-[56px]"
+      >
+        <div class="reveal-item mb-6">
+          <span
+            class="text-xs font-medium uppercase tracking-wider text-emerald-400"
+            >Why Lee IQ</span
+          >
+          <h2
+            class="text-2xl sm:text-3xl font-semibold tracking-[-0.02em] text-white mt-1.5"
+          >
+            Signal Beyond Toy Puzzles
           </h2>
-          <p class="text-sm text-zinc-400">
-            Open Fintech #1 right in your browser — no signup required.
-          </p>
         </div>
-        <div class="relative flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-3 shrink-0 w-full md:w-auto">
-          <a
-            href="workspace.html?mode=real_world&amp;id=1"
-            class="cta-shimmer px-5 py-2.5 rounded-lg bg-accent hover:bg-accent-hover text-black font-semibold text-sm text-center transition whitespace-nowrap"
+
+        <!-- Compact Glassmorphic 4-Stat Count-Up Strip -->
+        <div
+          id="metrics-strip"
+          class="reveal-item mb-6 rounded-xl border border-white/[0.08] bg-white/[0.07] backdrop-blur-sm grid grid-cols-2 md:grid-cols-4 gap-px overflow-hidden"
+        >
+          <div class="px-4 sm:px-5 py-3.5 bg-[#0b0f17]/95">
+            <div
+              class="text-lg sm:text-2xl font-semibold tabular-nums text-white"
+              data-count-target="2495"
+              data-count-suffix="+"
+            >
+              2,495+
+            </div>
+            <div class="text-[11px] sm:text-xs text-zinc-400 mt-0.5">
+              Debugging Challenges
+            </div>
+          </div>
+          <div class="px-4 sm:px-5 py-3.5 bg-[#0b0f17]/95">
+            <div
+              class="text-lg sm:text-2xl font-semibold tabular-nums text-emerald-400"
+              data-count-target="6"
+            >
+              6
+            </div>
+            <div class="text-[11px] sm:text-xs text-zinc-400 mt-0.5">
+              Native Languages
+            </div>
+          </div>
+          <div class="px-4 sm:px-5 py-3.5 bg-[#0b0f17]/95">
+            <div
+              class="text-lg sm:text-2xl font-semibold tabular-nums text-sky-400"
+              data-count-target="5"
+            >
+              5
+            </div>
+            <div class="text-[11px] sm:text-xs text-zinc-400 mt-0.5">
+              Production Sectors
+            </div>
+          </div>
+          <div class="px-4 sm:px-5 py-3.5 bg-[#0b0f17]/95">
+            <div
+              class="text-lg sm:text-2xl font-semibold tabular-nums text-white"
+              data-count-target="5"
+              data-count-prefix="&lt;"
+              data-count-suffix="ms"
+            >
+              &lt;5ms
+            </div>
+            <div class="text-[11px] sm:text-xs text-zinc-400 mt-0.5">
+              Language Switch
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
+          <div
+            class="spotlight-card tilt-card reveal-item rounded-2xl p-6 sm:p-7 space-y-2.5"
+            style="transition-delay: 0ms"
           >
-            Try a Real-World Bug →
-          </a>
-          <a
-            href="mode-selector.html"
-            class="px-4 py-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.09] text-zinc-200 text-sm font-medium text-center transition whitespace-nowrap"
+            <div
+              class="why-icon-box w-9 h-9 rounded-lg bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-center text-emerald-400"
+            >
+              <svg
+                class="w-4 h-4"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"
+                />
+              </svg>
+            </div>
+            <h3 class="text-base font-semibold text-white">
+              Real Production Failures
+            </h3>
+            <p class="text-sm text-zinc-400 leading-relaxed">
+              Debug Fintech, E-Commerce, SaaS security, Logistics, and
+              Healthcare codebases.
+            </p>
+          </div>
+
+          <div
+            class="spotlight-card spotlight-card--sky tilt-card reveal-item rounded-2xl p-6 sm:p-7 space-y-2.5"
+            style="transition-delay: 80ms"
           >
-            Explore Modes
-          </a>
+            <div
+              class="why-icon-box why-icon-box--sky w-9 h-9 rounded-lg bg-sky-500/10 border border-sky-500/25 flex items-center justify-center text-sky-400"
+            >
+              <svg
+                class="w-4 h-4"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
+                />
+              </svg>
+            </div>
+            <h3 class="text-base font-semibold text-white">
+              Six Native Runtimes
+            </h3>
+            <p class="text-sm text-zinc-400 leading-relaxed">
+              Switch between Python, Java, C++, JavaScript, TypeScript, and Go
+              in one click.
+            </p>
+          </div>
+
+          <div
+            class="spotlight-card tilt-card reveal-item rounded-2xl p-6 sm:p-7 space-y-2.5"
+            style="transition-delay: 160ms"
+          >
+            <div
+              class="why-icon-box w-9 h-9 rounded-lg bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-center text-emerald-400"
+            >
+              <svg
+                class="w-4 h-4"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
+                />
+              </svg>
+            </div>
+            <h3 class="text-base font-semibold text-white">
+              Minimal Patch Verification
+            </h3>
+            <p class="text-sm text-zinc-400 leading-relaxed">
+              AST diff guards block full rewrites and verify surgical production
+              fixes.
+            </p>
+          </div>
+
+          <div
+            class="spotlight-card spotlight-card--amber tilt-card reveal-item rounded-2xl p-6 sm:p-7 space-y-2.5"
+            style="transition-delay: 240ms"
+          >
+            <div
+              class="why-icon-box why-icon-box--amber w-9 h-9 rounded-lg bg-amber-500/10 border border-amber-500/25 flex items-center justify-center text-amber-400"
+            >
+              <svg
+                class="w-4 h-4"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
+                />
+              </svg>
+            </div>
+            <h3 class="text-base font-semibold text-white">
+              Tamper-Proof Screening
+            </h3>
+            <p class="text-sm text-zinc-400 leading-relaxed">
+              Server-side timers, hidden test suites, and post-solve root-cause
+              debriefs.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <div class="w-full px-4 sm:px-6 md:px-10 lg:px-12 xl:px-16 2xl:px-24">
+        <div class="section-hairline"></div>
+      </div>
+
+      <!-- CLOSING CTA CARD (56px vertical padding) -->
+      <section
+        class="w-full px-4 sm:px-6 md:px-10 lg:px-12 xl:px-16 2xl:px-24 py-10 sm:py-12 lg:py-[56px]"
+      >
+        <div
+          class="reveal-item relative overflow-hidden rounded-2xl border border-white/[0.09] bg-[#0e1218] p-7 sm:p-9 flex flex-col md:flex-row md:items-center justify-between gap-6"
+        >
+          <div
+            class="absolute -top-24 left-1/3 w-96 h-48 rounded-full pointer-events-none"
+            style="
+              background: radial-gradient(
+                circle,
+                rgba(16, 185, 129, 0.14),
+                transparent 70%
+              );
+            "
+            aria-hidden="true"
+          ></div>
+          <div class="relative space-y-1">
+            <h2
+              class="text-xl sm:text-2xl font-semibold text-white tracking-[-0.02em]"
+            >
+              Ship verified debugging signal.
+            </h2>
+            <p class="text-sm text-zinc-400">
+              Open Fintech #1 right in your browser — no signup required.
+            </p>
+          </div>
+          <div
+            class="relative flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-3 shrink-0 w-full md:w-auto"
+          >
+            <a
+              href="workspace.html?mode=real_world&amp;id=1"
+              class="cta-shimmer px-5 py-2.5 rounded-lg bg-accent hover:bg-accent-hover text-black font-semibold text-sm text-center transition whitespace-nowrap"
+            >
+              Try a Real-World Bug →
+            </a>
+            <a
+              href="mode-selector.html"
+              class="px-4 py-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.09] text-zinc-200 text-sm font-medium text-center transition whitespace-nowrap"
+            >
+              Explore Modes
+            </a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- MINIMAL SINGLE-ROW FOOTER -->
+    <footer class="relative z-10 border-t border-white/[0.07] bg-[#07090d]/90">
+      <div
+        class="w-full px-4 sm:px-6 md:px-10 lg:px-12 xl:px-16 2xl:px-24 py-5 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-zinc-500"
+      >
+        <div class="flex items-center gap-2 text-zinc-300 font-semibold">
+          <span class="w-2 h-2 rounded-full bg-accent inline-block"></span>
+          <span>Lee <span class="brand-iq text-accent">IQ</span></span>
+        </div>
+        <div class="flex items-center gap-6">
+          <a href="privacy.html" class="hover:text-zinc-200 transition"
+            >Privacy Policy</a
+          >
+          <a href="terms.html" class="hover:text-zinc-200 transition"
+            >Terms of Service</a
+          >
         </div>
       </div>
-    </section>
-  </main>
+    </footer>
 
-  <!-- MINIMAL SINGLE-ROW FOOTER -->
-  <footer class="relative z-10 border-t border-white/[0.07] bg-[#07090d]/90">
-    <div class="w-full px-4 sm:px-6 md:px-10 lg:px-12 xl:px-16 2xl:px-24 py-5 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-zinc-500">
-      <div class="flex items-center gap-2 text-zinc-300 font-semibold">
-        <span class="w-2 h-2 rounded-full bg-accent inline-block"></span>
-        <span>Lee <span class="brand-iq text-accent">IQ</span></span>
-      </div>
-      <div class="flex items-center gap-6">
-        <a href="privacy.html" class="hover:text-zinc-200 transition">Privacy Policy</a>
-        <a href="terms.html" class="hover:text-zinc-200 transition">Terms of Service</a>
-      </div>
-    </div>
-  </footer>
+    <div id="lintiq-auth-modal"></div>
 
-  <div id="lintiq-auth-modal"></div>
-
-  <script src="js/shared.js"></script>
-  <script src="components/navbar.js"></script>
-  <script src="components/auth-modal.js"></script>
-  <script>
-    const PATCH_DEMOS = {
-      python: {
-        file: "webhook_ledger.py",
-        top: [
-          '<span class="text-zinc-500"># Double credit on retried payment webhook</span>',
-          '<span class="text-purple-400">def</span> <span class="text-sky-300">handle_event</span>(conn, ev):',
-          '    <span class="text-purple-400">if</span> seen(conn, ev[<span class="text-emerald-300">"id"</span>]):',
-          '        <span class="text-purple-400">return</span> <span class="text-emerald-300">"duplicate"</span>',
-        ].join("\n"),
-        bugLine: 'set_balance(conn, ev["acct"], bal + amt)',
-        fixLine: 'mark_processed(conn, ev["id"])',
-        bottom: '    <span class="text-purple-400">return</span> <span class="text-emerald-300">"credited"</span>',
-      },
-      java: {
-        file: "WebhookLedger.java",
-        top: [
-          '<span class="text-zinc-500">// Double credit on retried payment webhook</span>',
-          '<span class="text-purple-400">static</span> String <span class="text-sky-300">handleEvent</span>(Store s, Event ev) {',
-          '    <span class="text-purple-400">if</span> (s.seen(ev.id)) <span class="text-purple-400">return</span> <span class="text-emerald-300">"duplicate"</span>;',
-        ].join("\n"),
-        bugLine: 's.credit(ev.acct, ev.amount);',
-        fixLine: 's.markProcessed(ev.id);',
-        bottom: '    <span class="text-purple-400">return</span> <span class="text-emerald-300">"credited"</span>;\n}',
-      },
-      cpp: {
-        file: "webhook_ledger.cpp",
-        top: [
-          '<span class="text-zinc-500">// Double credit on retried payment webhook</span>',
-          'string <span class="text-sky-300">handle_event</span>(Ledger&amp; l, Event ev) {',
-          '    <span class="text-purple-400">if</span> (l.seen.count(ev.id)) <span class="text-purple-400">return</span> <span class="text-emerald-300">"duplicate"</span>;',
-        ].join("\n"),
-        bugLine: 'l.balance[ev.acct] += ev.cents;',
-        fixLine: 'l.seen.insert(ev.id);',
-        bottom: '    <span class="text-purple-400">return</span> <span class="text-emerald-300">"credited"</span>;\n}',
-      },
-      javascript: {
-        file: "webhookLedger.js",
-        top: [
-          '<span class="text-zinc-500">// Double credit on retried payment webhook</span>',
-          '<span class="text-purple-400">function</span> <span class="text-sky-300">handleEvent</span>(ledger, ev) {',
-          '  <span class="text-purple-400">if</span> (ledger.seen.has(ev.id)) <span class="text-purple-400">return</span> <span class="text-emerald-300">"duplicate"</span>;',
-        ].join("\n"),
-        bugLine: 'ledger.credit(ev.acct, ev.cents);',
-        fixLine: 'ledger.seen.add(ev.id);',
-        bottom: '  <span class="text-purple-400">return</span> <span class="text-emerald-300">"credited"</span>;\n}',
-      },
-      typescript: {
-        file: "webhookLedger.ts",
-        top: [
-          '<span class="text-zinc-500">// Double credit on retried payment webhook</span>',
-          '<span class="text-purple-400">function</span> <span class="text-sky-300">handleEvent</span>(l: Ledger, ev: Event): string {',
-          '  <span class="text-purple-400">if</span> (l.seen.has(ev.id)) <span class="text-purple-400">return</span> <span class="text-emerald-300">"duplicate"</span>;',
-        ].join("\n"),
-        bugLine: 'l.credit(ev.acct, ev.cents);',
-        fixLine: 'l.seen.add(ev.id);',
-        bottom: '  <span class="text-purple-400">return</span> <span class="text-emerald-300">"credited"</span>;\n}',
-      },
-      go: {
-        file: "webhook_ledger.go",
-        top: [
-          '<span class="text-zinc-500">// Double credit on retried payment webhook</span>',
-          '<span class="text-purple-400">func</span> <span class="text-sky-300">handleEvent</span>(l *Ledger, ev Event) string {',
-          '    <span class="text-purple-400">if</span> l.Seen[ev.ID] { <span class="text-purple-400">return</span> <span class="text-emerald-300">"duplicate"</span> }',
-        ].join("\n"),
-        bugLine: 'l.Credit(ev.Acct, ev.Cents)',
-        fixLine: 'l.Seen[ev.ID] = true',
-        bottom: '    <span class="text-purple-400">return</span> <span class="text-emerald-300">"credited"</span>\n}',
-      },
-    };
-
-    let activePreviewLang = "python";
-    let isPatchedState = false;
-    let isHeroHovered = false;
-    let cycleTimerId = null;
-
-    function positionLangIndicator(lang) {
-      const bar = document.getElementById("lang-pill-bar");
-      const indicator = document.getElementById("lang-pill-indicator");
-      const activeBtn = bar?.querySelector(`[data-prev-lang="${lang}"]`);
-      if (!bar || !indicator || !activeBtn) return;
-      indicator.style.width = `${activeBtn.offsetWidth}px`;
-      indicator.style.transform = `translate3d(${activeBtn.offsetLeft}px, 0, 0)`;
-    }
-
-    function renderCodeStage(animateSwap) {
-      const cfg = PATCH_DEMOS[activePreviewLang] || PATCH_DEMOS.python;
-      const fnEl = document.getElementById("landing-preview-filename");
-      const codeEl = document.getElementById("landing-preview-code");
-      const statusEl = document.getElementById("landing-status-pill");
-      if (!codeEl) return;
-
-      const applyMarkup = () => {
-        if (fnEl) fnEl.textContent = cfg.file;
-        const activeLine = isPatchedState
-          ? `<span class="code-line-fix">+  ${cfg.fixLine.trimStart()}</span>`
-          : `<span class="code-line-bug">-  ${cfg.bugLine.trimStart()}</span>`;
-        codeEl.innerHTML = `${cfg.top}\n${activeLine}${cfg.bottom}`;
-
-        if (statusEl) {
-          statusEl.className = isPatchedState
-            ? "inline-flex items-center gap-2 font-mono min-w-0 truncate text-emerald-300 status-pop"
-            : "inline-flex items-center gap-2 font-mono min-w-0 truncate text-rose-300";
-          statusEl.innerHTML = isPatchedState
-            ? '<span class="relative flex h-2 w-2 shrink-0"><span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span><span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-400"></span></span><span class="truncate">PASS · 5/5 tests verified</span>'
-            : '<span class="w-2 h-2 rounded-full bg-rose-400 shrink-0"></span><span class="truncate">FAIL · Duplicate webhook credited twice</span>';
-        }
-      };
-
-      if (animateSwap) {
-        codeEl.classList.add("is-swapping");
-        setTimeout(() => {
-          applyMarkup();
-          codeEl.classList.remove("is-swapping");
-        }, 120);
-      } else {
-        applyMarkup();
-      }
-    }
-
-    function selectPreviewLang(lang) {
-      if (!PATCH_DEMOS[lang]) return;
-      activePreviewLang = lang;
-      document.querySelectorAll(".landing-lang-pill").forEach((btn) => {
-        const match = btn.getAttribute("data-prev-lang") === lang;
-        btn.classList.toggle("text-white", match);
-        btn.classList.toggle("font-medium", match);
-        btn.classList.toggle("text-zinc-400", !match);
-      });
-      positionLangIndicator(lang);
-      renderCodeStage(true);
-    }
-    window.selectPreviewLang = selectPreviewLang;
-
-    function initHeroPatchCycle() {
-      const card = document.getElementById("hero-code-card");
-      renderCodeStage(false);
-      requestAnimationFrame(() => positionLangIndicator(activePreviewLang));
-      window.addEventListener("resize", () => positionLangIndicator(activePreviewLang));
-
-      if (card) {
-        card.addEventListener("mouseenter", () => { isHeroHovered = true; });
-        card.addEventListener("mouseleave", () => { isHeroHovered = false; });
-      }
-
-      const prefersReduced =
-        typeof window.matchMedia === "function" &&
-        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      if (prefersReduced) return;
-
-      setTimeout(() => {
-        if (!isHeroHovered && !document.hidden) {
-          isPatchedState = true;
-          renderCodeStage(false);
-        }
-        cycleTimerId = setInterval(() => {
-          if (isHeroHovered || document.hidden) return;
-          isPatchedState = !isPatchedState;
-          renderCodeStage(false);
-        }, 4200);
-      }, 2400);
-    }
-
-    function initSpotlightAndTiltCards() {
-      const prefersReduced =
-        typeof window.matchMedia === "function" &&
-        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-      document.querySelectorAll(".spotlight-card").forEach((card) => {
-        const isTilt = card.classList.contains("tilt-card") && !prefersReduced;
-        card.addEventListener("mousemove", (e) => {
-          const rect = card.getBoundingClientRect();
-          const relX = e.clientX - rect.left;
-          const relY = e.clientY - rect.top;
-          card.style.setProperty("--mouse-x", `${relX}px`);
-          card.style.setProperty("--mouse-y", `${relY}px`);
-
-          if (isTilt && rect.width > 0 && rect.height > 0) {
-            const normX = (relX / rect.width - 0.5) * 2;
-            const normY = (relY / rect.height - 0.5) * 2;
-            const rotY = (normX * 4).toFixed(2);
-            const rotX = (-normY * 4).toFixed(2);
-            card.style.transform = `perspective(900px) rotateX(${rotX}deg) rotateY(${rotY}deg) translate3d(0, -4px, 0)`;
-          }
-        });
-        card.addEventListener("mouseleave", () => {
-          if (isTilt) {
-            card.style.transform = "perspective(900px) rotateX(0deg) rotateY(0deg) translate3d(0, 0, 0)";
-          }
-        });
-      });
-    }
-
-    function initCountUpMetrics() {
-      const strip = document.getElementById("metrics-strip");
-      if (!strip) return;
-      const counters = Array.from(strip.querySelectorAll("[data-count-target]"));
-      const prefersReduced =
-        typeof window.matchMedia === "function" &&
-        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-      const formatVal = (el, n) => {
-        const prefix = el.getAttribute("data-count-prefix") || "";
-        const suffix = el.getAttribute("data-count-suffix") || "";
-        const formatted = n >= 1000 ? Math.round(n).toLocaleString() : String(Math.round(n));
-        return `${prefix}${formatted}${suffix}`;
-      };
-
-      const runAll = () => {
-        counters.forEach((el) => {
-          const target = Number(el.getAttribute("data-count-target") || 0);
-          if (prefersReduced || target <= 0) {
-            el.textContent = formatVal(el, target);
-            return;
-          }
-          const duration = target > 100 ? 1050 : 650;
-          const start = performance.now();
-          const tick = (now) => {
-            const progress = Math.min(1, (now - start) / duration);
-            const eased = 1 - Math.pow(1 - progress, 3);
-            el.textContent = formatVal(el, target * eased);
-            if (progress < 1) {
-              requestAnimationFrame(tick);
-            } else {
-              el.textContent = formatVal(el, target);
-            }
-          };
-          requestAnimationFrame(tick);
-        });
-      };
-
-      if (prefersReduced || typeof IntersectionObserver !== "function") {
-        runAll();
-        return;
-      }
-      let triggered = false;
-      const io = new IntersectionObserver(
-        (entries) => {
-          if (entries.some((en) => en.isIntersecting) && !triggered) {
-            triggered = true;
-            runAll();
-            io.disconnect();
-          }
+    <script src="js/shared.js"></script>
+    <script src="components/navbar.js"></script>
+    <script src="components/auth-modal.js"></script>
+    <script>
+      const PATCH_DEMOS = {
+        python: {
+          file: "webhook_ledger.py",
+          top: [
+            '<span class="text-zinc-500"># Double credit on retried payment webhook</span>',
+            '<span class="text-purple-400">def</span> <span class="text-sky-300">handle_event</span>(conn, ev):',
+            '    <span class="text-purple-400">if</span> seen(conn, ev[<span class="text-emerald-300">"id"</span>]):',
+            '        <span class="text-purple-400">return</span> <span class="text-emerald-300">"duplicate"</span>',
+          ].join("\n"),
+          bugLine: 'set_balance(conn, ev["acct"], bal + amt)',
+          fixLine: 'mark_processed(conn, ev["id"])',
+          bottom:
+            '    <span class="text-purple-400">return</span> <span class="text-emerald-300">"credited"</span>',
         },
-        { threshold: 0.25 },
-      );
-      io.observe(strip);
-    }
+        java: {
+          file: "WebhookLedger.java",
+          top: [
+            '<span class="text-zinc-500">// Double credit on retried payment webhook</span>',
+            '<span class="text-purple-400">static</span> String <span class="text-sky-300">handleEvent</span>(Store s, Event ev) {',
+            '    <span class="text-purple-400">if</span> (s.seen(ev.id)) <span class="text-purple-400">return</span> <span class="text-emerald-300">"duplicate"</span>;',
+          ].join("\n"),
+          bugLine: "s.credit(ev.acct, ev.amount);",
+          fixLine: "s.markProcessed(ev.id);",
+          bottom:
+            '    <span class="text-purple-400">return</span> <span class="text-emerald-300">"credited"</span>;\n}',
+        },
+        cpp: {
+          file: "webhook_ledger.cpp",
+          top: [
+            '<span class="text-zinc-500">// Double credit on retried payment webhook</span>',
+            'string <span class="text-sky-300">handle_event</span>(Ledger&amp; l, Event ev) {',
+            '    <span class="text-purple-400">if</span> (l.seen.count(ev.id)) <span class="text-purple-400">return</span> <span class="text-emerald-300">"duplicate"</span>;',
+          ].join("\n"),
+          bugLine: "l.balance[ev.acct] += ev.cents;",
+          fixLine: "l.seen.insert(ev.id);",
+          bottom:
+            '    <span class="text-purple-400">return</span> <span class="text-emerald-300">"credited"</span>;\n}',
+        },
+        javascript: {
+          file: "webhookLedger.js",
+          top: [
+            '<span class="text-zinc-500">// Double credit on retried payment webhook</span>',
+            '<span class="text-purple-400">function</span> <span class="text-sky-300">handleEvent</span>(ledger, ev) {',
+            '  <span class="text-purple-400">if</span> (ledger.seen.has(ev.id)) <span class="text-purple-400">return</span> <span class="text-emerald-300">"duplicate"</span>;',
+          ].join("\n"),
+          bugLine: "ledger.credit(ev.acct, ev.cents);",
+          fixLine: "ledger.seen.add(ev.id);",
+          bottom:
+            '  <span class="text-purple-400">return</span> <span class="text-emerald-300">"credited"</span>;\n}',
+        },
+        typescript: {
+          file: "webhookLedger.ts",
+          top: [
+            '<span class="text-zinc-500">// Double credit on retried payment webhook</span>',
+            '<span class="text-purple-400">function</span> <span class="text-sky-300">handleEvent</span>(l: Ledger, ev: Event): string {',
+            '  <span class="text-purple-400">if</span> (l.seen.has(ev.id)) <span class="text-purple-400">return</span> <span class="text-emerald-300">"duplicate"</span>;',
+          ].join("\n"),
+          bugLine: "l.credit(ev.acct, ev.cents);",
+          fixLine: "l.seen.add(ev.id);",
+          bottom:
+            '  <span class="text-purple-400">return</span> <span class="text-emerald-300">"credited"</span>;\n}',
+        },
+        go: {
+          file: "webhook_ledger.go",
+          top: [
+            '<span class="text-zinc-500">// Double credit on retried payment webhook</span>',
+            '<span class="text-purple-400">func</span> <span class="text-sky-300">handleEvent</span>(l *Ledger, ev Event) string {',
+            '    <span class="text-purple-400">if</span> l.Seen[ev.ID] { <span class="text-purple-400">return</span> <span class="text-emerald-300">"duplicate"</span> }',
+          ].join("\n"),
+          bugLine: "l.Credit(ev.Acct, ev.Cents)",
+          fixLine: "l.Seen[ev.ID] = true",
+          bottom:
+            '    <span class="text-purple-400">return</span> <span class="text-emerald-300">"credited"</span>\n}',
+        },
+      };
 
-    function initScrollReveals() {
-      const items = document.querySelectorAll(".reveal-item");
-      if (!items.length) return;
-      const prefersReduced =
-        typeof window.matchMedia === "function" &&
-        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      if (prefersReduced || typeof IntersectionObserver !== "function") {
-        items.forEach((el) => el.classList.add("is-visible"));
-        return;
+      let activePreviewLang = "python";
+      let isPatchedState = false;
+      let isHeroHovered = false;
+      let cycleTimerId = null;
+
+      function positionLangIndicator(lang) {
+        const bar = document.getElementById("lang-pill-bar");
+        const indicator = document.getElementById("lang-pill-indicator");
+        const activeBtn = bar?.querySelector(`[data-prev-lang="${lang}"]`);
+        if (!bar || !indicator || !activeBtn) return;
+        indicator.style.width = `${activeBtn.offsetWidth}px`;
+        indicator.style.transform = `translate3d(${activeBtn.offsetLeft}px, 0, 0)`;
       }
-      const io = new IntersectionObserver(
-        (entries) => {
-          entries.forEach((entry) => {
-            if (entry.isIntersecting) {
-              entry.target.classList.add("is-visible");
-              io.unobserve(entry.target);
+
+      function renderCodeStage(animateSwap) {
+        const cfg = PATCH_DEMOS[activePreviewLang] || PATCH_DEMOS.python;
+        const fnEl = document.getElementById("landing-preview-filename");
+        const codeEl = document.getElementById("landing-preview-code");
+        const statusEl = document.getElementById("landing-status-pill");
+        if (!codeEl) return;
+
+        const applyMarkup = () => {
+          if (fnEl) fnEl.textContent = cfg.file;
+          const activeLine = isPatchedState
+            ? `<span class="code-line-fix">+  ${cfg.fixLine.trimStart()}</span>`
+            : `<span class="code-line-bug">-  ${cfg.bugLine.trimStart()}</span>`;
+          codeEl.innerHTML = `${cfg.top}\n${activeLine}${cfg.bottom}`;
+
+          if (statusEl) {
+            statusEl.className = isPatchedState
+              ? "inline-flex items-center gap-2 font-mono min-w-0 truncate text-emerald-300 status-pop"
+              : "inline-flex items-center gap-2 font-mono min-w-0 truncate text-rose-300";
+            statusEl.innerHTML = isPatchedState
+              ? '<span class="relative flex h-2 w-2 shrink-0"><span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span><span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-400"></span></span><span class="truncate">PASS · 5/5 tests verified</span>'
+              : '<span class="w-2 h-2 rounded-full bg-rose-400 shrink-0"></span><span class="truncate">FAIL · Duplicate webhook credited twice</span>';
+          }
+        };
+
+        if (animateSwap) {
+          codeEl.classList.add("is-swapping");
+          setTimeout(() => {
+            applyMarkup();
+            codeEl.classList.remove("is-swapping");
+          }, 120);
+        } else {
+          applyMarkup();
+        }
+      }
+
+      function selectPreviewLang(lang) {
+        if (!PATCH_DEMOS[lang]) return;
+        activePreviewLang = lang;
+        document.querySelectorAll(".landing-lang-pill").forEach((btn) => {
+          const match = btn.getAttribute("data-prev-lang") === lang;
+          btn.classList.toggle("text-white", match);
+          btn.classList.toggle("font-medium", match);
+          btn.classList.toggle("text-zinc-400", !match);
+        });
+        positionLangIndicator(lang);
+        renderCodeStage(true);
+      }
+      window.selectPreviewLang = selectPreviewLang;
+
+      function initHeroPatchCycle() {
+        const card = document.getElementById("hero-code-card");
+        renderCodeStage(false);
+        requestAnimationFrame(() => positionLangIndicator(activePreviewLang));
+        window.addEventListener("resize", () =>
+          positionLangIndicator(activePreviewLang),
+        );
+
+        if (card) {
+          card.addEventListener("mouseenter", () => {
+            isHeroHovered = true;
+          });
+          card.addEventListener("mouseleave", () => {
+            isHeroHovered = false;
+          });
+        }
+
+        const prefersReduced =
+          typeof window.matchMedia === "function" &&
+          window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        if (prefersReduced) return;
+
+        setTimeout(() => {
+          if (!isHeroHovered && !document.hidden) {
+            isPatchedState = true;
+            renderCodeStage(false);
+          }
+          cycleTimerId = setInterval(() => {
+            if (isHeroHovered || document.hidden) return;
+            isPatchedState = !isPatchedState;
+            renderCodeStage(false);
+          }, 4200);
+        }, 2400);
+      }
+
+      function initSpotlightAndTiltCards() {
+        const prefersReduced =
+          typeof window.matchMedia === "function" &&
+          window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+        document.querySelectorAll(".spotlight-card").forEach((card) => {
+          const isTilt =
+            card.classList.contains("tilt-card") && !prefersReduced;
+          card.addEventListener("mousemove", (e) => {
+            const rect = card.getBoundingClientRect();
+            const relX = e.clientX - rect.left;
+            const relY = e.clientY - rect.top;
+            card.style.setProperty("--mouse-x", `${relX}px`);
+            card.style.setProperty("--mouse-y", `${relY}px`);
+
+            if (isTilt && rect.width > 0 && rect.height > 0) {
+              const normX = (relX / rect.width - 0.5) * 2;
+              const normY = (relY / rect.height - 0.5) * 2;
+              const rotY = (normX * 4).toFixed(2);
+              const rotX = (-normY * 4).toFixed(2);
+              card.style.transform = `perspective(900px) rotateX(${rotX}deg) rotateY(${rotY}deg) translate3d(0, -4px, 0)`;
             }
           });
-        },
-        { threshold: 0.05, rootMargin: "0px 0px -10px 0px" },
-      );
-      items.forEach((el) => io.observe(el));
-    }
-
-    window.addEventListener("DOMContentLoaded", async () => {
-      initHeroPatchCycle();
-      initSpotlightAndTiltCards();
-      initCountUpMetrics();
-      initScrollReveals();
-      if (typeof initAuth === "function") {
-        await initAuth();
+          card.addEventListener("mouseleave", () => {
+            if (isTilt) {
+              card.style.transform =
+                "perspective(900px) rotateX(0deg) rotateY(0deg) translate3d(0, 0, 0)";
+            }
+          });
+        });
       }
-    });
-  </script>
-</body>
+
+      function initCountUpMetrics() {
+        const strip = document.getElementById("metrics-strip");
+        if (!strip) return;
+        const counters = Array.from(
+          strip.querySelectorAll("[data-count-target]"),
+        );
+        const prefersReduced =
+          typeof window.matchMedia === "function" &&
+          window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+        const formatVal = (el, n) => {
+          const prefix = el.getAttribute("data-count-prefix") || "";
+          const suffix = el.getAttribute("data-count-suffix") || "";
+          const formatted =
+            n >= 1000 ? Math.round(n).toLocaleString() : String(Math.round(n));
+          return `${prefix}${formatted}${suffix}`;
+        };
+
+        const runAll = () => {
+          counters.forEach((el) => {
+            const target = Number(el.getAttribute("data-count-target") || 0);
+            if (prefersReduced || target <= 0) {
+              el.textContent = formatVal(el, target);
+              return;
+            }
+            const duration = target > 100 ? 1050 : 650;
+            const start = performance.now();
+            const tick = (now) => {
+              const progress = Math.min(1, (now - start) / duration);
+              const eased = 1 - Math.pow(1 - progress, 3);
+              el.textContent = formatVal(el, target * eased);
+              if (progress < 1) {
+                requestAnimationFrame(tick);
+              } else {
+                el.textContent = formatVal(el, target);
+              }
+            };
+            requestAnimationFrame(tick);
+          });
+        };
+
+        if (prefersReduced || typeof IntersectionObserver !== "function") {
+          runAll();
+          return;
+        }
+        let triggered = false;
+        const io = new IntersectionObserver(
+          (entries) => {
+            if (entries.some((en) => en.isIntersecting) && !triggered) {
+              triggered = true;
+              runAll();
+              io.disconnect();
+            }
+          },
+          { threshold: 0.25 },
+        );
+        io.observe(strip);
+      }
+
+      function initScrollReveals() {
+        const items = document.querySelectorAll(".reveal-item");
+        if (!items.length) return;
+        const prefersReduced =
+          typeof window.matchMedia === "function" &&
+          window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        if (prefersReduced || typeof IntersectionObserver !== "function") {
+          items.forEach((el) => el.classList.add("is-visible"));
+          return;
+        }
+        const io = new IntersectionObserver(
+          (entries) => {
+            entries.forEach((entry) => {
+              if (entry.isIntersecting) {
+                entry.target.classList.add("is-visible");
+                io.unobserve(entry.target);
+              }
+            });
+          },
+          { threshold: 0.05, rootMargin: "0px 0px -10px 0px" },
+        );
+        items.forEach((el) => io.observe(el));
+      }
+
+      window.addEventListener("DOMContentLoaded", async () => {
+        initHeroPatchCycle();
+        initSpotlightAndTiltCards();
+        initCountUpMetrics();
+        initScrollReveals();
+        if (typeof initAuth === "function") {
+          await initAuth();
+        }
+      });
+    </script>
+  </body>
 </html>

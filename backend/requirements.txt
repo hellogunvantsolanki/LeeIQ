@@ -4,3 +4,4 @@ pydantic
 google-genai
 python-dotenv
 httpx
+sentry-sdk[fastapi]
