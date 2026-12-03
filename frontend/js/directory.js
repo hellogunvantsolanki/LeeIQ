@@ -480,6 +480,9 @@ function updateProficiencyCard(trackProblems) {
 }
 
 function renderActiveSessionCard() {
+  const diffEl = document.getElementById("active-diff");
+  if (!diffEl) return;
+
   const saved = getLastActiveProblem();
   const fallback =
     allProblems.find((p) => !p.solved && !solvedIdSet.has(Number(p.id))) ||
@@ -488,7 +491,6 @@ function renderActiveSessionCard() {
   if (!target) return;
 
   const diffMeta = getDirDifficultyMeta(target.difficulty || "Easy");
-  const diffEl = document.getElementById("active-diff");
   diffEl.textContent = diffMeta.label;
   diffEl.className = `px-2 py-0.5 text-[11px] font-medium border rounded ${diffMeta.pillClass}`;
 
