@@ -22,7 +22,7 @@
       : "w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium text-zinc-300 hover:bg-white/[0.05] hover:text-white transition text-left";
   }
 
-  // Subtle Linear/Vercel pill & borderless link styles (reserve bright green strictly for primary CTAs)
+  // Subtle pill & borderless link styles (reserve bright green strictly for primary CTAs)
   function pill(isActive) {
     return isActive
       ? "px-2.5 py-1 rounded-md text-[13px] font-medium bg-white/[0.08] text-white border border-white/[0.1] whitespace-nowrap shrink-0"

@@ -2736,6 +2736,72 @@ function setSandboxStatusTag(text, className) {
   if (className) statusTag.className = className;
 }
 
+function scheduleSandboxSlowNotice(consoleEl) {
+  return setTimeout(() => {
+    if (isExecutionBusy) {
+      setSandboxStatusTag(
+        "Retrying...",
+        "text-[10px] font-mono bg-amber-500/15 text-amber-400 px-1.5 py-0.2 rounded",
+      );
+      if (consoleEl) {
+        consoleEl.textContent = "⏳ Sandbox busy — retrying...";
+      }
+    }
+  }, 3000);
+}
+
+async function readSandboxBusyError(res) {
+  if (!res || (res.status !== 503 && res.status !== 502 && res.status !== 504)) {
+    return null;
+  }
+  let payload = null;
+  try {
+    payload = await res.clone().json();
+  } catch (_) {
+    payload = null;
+  }
+  return {
+    error: payload?.error || "sandbox_busy",
+    message:
+      payload?.message ||
+      payload?.detail ||
+      "Sandbox is temporarily busy — click Run again in a few seconds.",
+  };
+}
+
+function showSandboxBusyMessage(
+  consoleEl,
+  actionLabel = "Run",
+  customMessage = "",
+) {
+  setSandboxStatusTag(
+    "Sandbox Busy",
+    "text-[10px] font-mono bg-amber-500/15 text-amber-400 px-1.5 py-0.2 rounded",
+  );
+  if (consoleEl) {
+    consoleEl.textContent =
+      customMessage ||
+      `⏳ Sandbox is temporarily busy — click ${actionLabel} again in a few seconds.`;
+  }
+}
+
+function isTransientNetworkError(err) {
+  if (!err) return false;
+  if (err.name === "TypeError" || err.name === "AbortError") return true;
+  const msg = String(err.message || "").toLowerCase();
+  return (
+    msg.includes("failed to fetch") ||
+    msg.includes("networkerror") ||
+    msg.includes("network error") ||
+    msg.includes("load failed") ||
+    msg.includes("temporarily unavailable") ||
+    msg.includes("temporarily busy") ||
+    msg.includes("http 502") ||
+    msg.includes("http 503") ||
+    msg.includes("http 504")
+  );
+}
+
 async function runTestCode() {
   if (!currentProblem || !monacoEditor || isExecutionBusy) return;
 
@@ -2793,14 +2859,15 @@ async function runTestCode() {
     "text-[10px] font-mono bg-sky-500/15 text-sky-400 px-1.5 py-0.2 rounded",
   );
 
-  const slowRunTimer = setTimeout(() => {
-    if (isExecutionBusy) {
-      setSandboxStatusTag("Waking sandbox...");
-      if (consoleEl)
-        consoleEl.textContent =
-          "Waking up backend sandbox & running assertions...";
-    }
-  }, 3000);
+  const slowRunTimer = scheduleSandboxSlowNotice(consoleEl);
+
+  if (typeof window.trackEvent === "function") {
+    window.trackEvent("test_run_clicked", {
+      language: currentLanguage || currentProblem.language || "python",
+      problem_id: currentProblem.id,
+      mode: getWorkspaceMode(),
+    });
+  }
 
   try {
     const res = await fetch(`${API}/run-code`, {
@@ -2815,7 +2882,17 @@ async function runTestCode() {
       }),
     });
 
+    const busyPayload = await readSandboxBusyError(res);
+    if (busyPayload) {
+      showSandboxBusyMessage(consoleEl, "Run", busyPayload.message);
+      return;
+    }
+
     const data = await parseJsonResponse(res);
+    if (data?.error === "sandbox_busy") {
+      showSandboxBusyMessage(consoleEl, "Run", data.message);
+      return;
+    }
 
     const msText = data.runtime_ms ? `${data.runtime_ms}ms` : "<1ms";
     const stdoutRaw = String(data.stdout || "")
@@ -2907,11 +2984,15 @@ async function runTestCode() {
       if (consoleEl) consoleEl.textContent = lines.join("\n");
     }
   } catch (err) {
-    setSandboxStatusTag(
-      "Test Error",
-      "text-[10px] font-mono bg-rose-500/15 text-rose-400 px-1.5 py-0.2 rounded",
-    );
-    if (consoleEl) consoleEl.textContent = `Test Run failed: ${err.message}`;
+    if (isTransientNetworkError(err)) {
+      showSandboxBusyMessage(consoleEl, "Run");
+    } else {
+      setSandboxStatusTag(
+        "Test Error",
+        "text-[10px] font-mono bg-rose-500/15 text-rose-400 px-1.5 py-0.2 rounded",
+      );
+      if (consoleEl) consoleEl.textContent = `✖ Test Run failed: ${err.message}`;
+    }
     console.error(err);
   } finally {
     clearTimeout(slowRunTimer);
@@ -2948,14 +3029,7 @@ async function submitPatch() {
     "text-[10px] font-mono bg-amber-500/15 text-amber-400 px-1.5 py-0.2 rounded",
   );
 
-  const slowSubmitTimer = setTimeout(() => {
-    if (isExecutionBusy) {
-      setSandboxStatusTag("Waking sandbox...");
-      if (consoleEl)
-        consoleEl.textContent =
-          "Waking up backend sandbox & grading hidden assertions...";
-    }
-  }, 3000);
+  const slowSubmitTimer = scheduleSandboxSlowNotice(consoleEl);
 
   const userId = currentUser?.id || null;
   const username = currentUser ? getDisplayUsername(currentUser) : null;
@@ -2997,7 +3071,26 @@ async function submitPatch() {
       return;
     }
 
+    const busyPayload = await readSandboxBusyError(res);
+    if (busyPayload) {
+      showSandboxBusyMessage(consoleEl, "Submit Patch", busyPayload.message);
+      return;
+    }
+
     const result = await parseJsonResponse(res);
+    if (result?.error === "sandbox_busy") {
+      showSandboxBusyMessage(consoleEl, "Submit Patch", result.message);
+      return;
+    }
+
+    if (typeof window.trackEvent === "function") {
+      window.trackEvent("patch_submitted", {
+        language: currentLanguage || currentProblem.language || "python",
+        problem_id: currentProblem.id,
+        mode: getWorkspaceMode(),
+        passed: Boolean(result?.passed),
+      });
+    }
 
     if (result.passed) {
       const serverElapsed =
@@ -3188,12 +3281,16 @@ async function submitPatch() {
       recordLintIQSolve(timerSeconds, false);
     }
   } catch (err) {
-    setSandboxStatusTag(
-      "Error",
-      "text-[10px] font-mono bg-rose-500/15 text-rose-400 px-1.5 py-0.2 rounded",
-    );
-    if (consoleEl)
-      consoleEl.textContent = `Failed to communicate with test runner: ${err.message}`;
+    if (isTransientNetworkError(err)) {
+      showSandboxBusyMessage(consoleEl, "Submit Patch");
+    } else {
+      setSandboxStatusTag(
+        "Error",
+        "text-[10px] font-mono bg-rose-500/15 text-rose-400 px-1.5 py-0.2 rounded",
+      );
+      if (consoleEl)
+        consoleEl.textContent = `Failed to communicate with test runner: ${err.message}`;
+    }
     console.error(err);
   } finally {
     clearTimeout(slowSubmitTimer);
@@ -3207,10 +3304,13 @@ async function submitPatch() {
 // --- 10. MONACO INITIALIZATION & DEEP-LINK ROUTING ---
 if (typeof require !== "function") {
   if (typeof captureFrontendError === "function") {
-    captureFrontendError(new Error("Monaco AMD loader (require) is unavailable"), {
-      component: "monaco",
-      stage: "amd_missing",
-    });
+    captureFrontendError(
+      new Error("Monaco AMD loader (require) is unavailable"),
+      {
+        component: "monaco",
+        stage: "amd_missing",
+      },
+    );
   }
 } else {
   require.config({
@@ -3218,169 +3318,188 @@ if (typeof require !== "function") {
       vs: "https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.44.0/min/vs",
     },
   });
-  require(
-    ["vs/editor/editor.main"],
-    function () {
-      if (window.__lintiqRedirectingToMode) return;
-      const savedPrefs =
-        JSON.parse(localStorage.getItem("lintiq_editor_prefs_v1") || "null") || {};
+  require(["vs/editor/editor.main"], function () {
+    if (window.__lintiqRedirectingToMode) return;
+    const savedPrefs =
+      JSON.parse(localStorage.getItem("lintiq_editor_prefs_v1") || "null") ||
+      {};
 
-      try {
-        monacoEditor = monaco.editor.create(
-          document.getElementById("editor-container"),
-          {
-            value: "# Loading challenge code...",
-            language: "python",
-            theme: document.documentElement.classList.contains("lintiq-day")
-              ? "vs"
-              : "vs-dark",
-            fontSize: savedPrefs.fontSize || 14,
-            tabSize: savedPrefs.tabSize || 4,
-            insertSpaces: true,
-            minimap: { enabled: Boolean(savedPrefs.minimap) },
-            wordWrap: savedPrefs.wordWrap || "off",
-            automaticLayout: true,
-            scrollBeyondLastLine: false,
-            overviewRulerLanes: 0,
-            hideCursorInOverviewRuler: true,
-            scrollbar: {
-              vertical: "hidden",
-              horizontal: "auto",
-              verticalScrollbarSize: 0,
-              useShadows: false,
-            },
-            padding: { top: 12, bottom: 12 },
+    try {
+      monacoEditor = monaco.editor.create(
+        document.getElementById("editor-container"),
+        {
+          value: "# Loading challenge code...",
+          language: "python",
+          theme: document.documentElement.classList.contains("lintiq-day")
+            ? "vs"
+            : "vs-dark",
+          fontSize: savedPrefs.fontSize || 14,
+          tabSize: savedPrefs.tabSize || 4,
+          insertSpaces: true,
+          minimap: { enabled: Boolean(savedPrefs.minimap) },
+          wordWrap: savedPrefs.wordWrap || "off",
+          automaticLayout: true,
+          scrollBeyondLastLine: false,
+          overviewRulerLanes: 0,
+          hideCursorInOverviewRuler: true,
+          scrollbar: {
+            vertical: "hidden",
+            horizontal: "auto",
+            verticalScrollbarSize: 0,
+            useShadows: false,
           },
-        );
-      } catch (err) {
-        if (typeof captureFrontendError === "function") {
-          captureFrontendError(err, { component: "monaco", stage: "create" });
-        }
-        return;
+          padding: { top: 12, bottom: 12 },
+        },
+      );
+    } catch (err) {
+      if (typeof captureFrontendError === "function") {
+        captureFrontendError(err, { component: "monaco", stage: "create" });
       }
-
-      window.editor = monacoEditor;
-      window.monacoEditor = monacoEditor;
-
-  monacoEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => {
-    if (isExecutionBusy) return;
-    if (typeof switchTrayTab === "function") switchTrayTab("output");
-    submitPatch();
-  });
-  monacoEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Quote, () => {
-    if (isExecutionBusy) return;
-    if (typeof switchTrayTab === "function") switchTrayTab("output");
-    runTestCode();
-  });
-
-  monacoEditor.onDidFocusEditorText(() => {
-    const prefs =
-      JSON.parse(localStorage.getItem("lintiq_editor_prefs_v1") || "null") ||
-      {};
-    if (prefs.autoTimer !== false && !timerRunning && currentProblem) {
-      startTimer();
+      return;
     }
-  });
 
-  monacoEditor.onDidChangeModelContent(() => {
-    updatePatchBudgetBadge();
-    if (!isInjectingCode && currentProblem) {
-      saveEditorDraftDebounced();
-    }
-    const prefs =
-      JSON.parse(localStorage.getItem("lintiq_editor_prefs_v1") || "null") ||
-      {};
-    if (
-      prefs.autoTimer !== false &&
-      !isInjectingCode &&
-      !timerRunning &&
-      currentProblem
-    ) {
-      startTimer();
-    }
-  });
+    window.editor = monacoEditor;
+    window.monacoEditor = monacoEditor;
 
-  const stdinEl = document.getElementById("custom-stdin");
-  if (stdinEl) {
-    stdinEl.addEventListener("input", updateStdinBadge);
-  }
+    monacoEditor.addCommand(
+      monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter,
+      () => {
+        if (isExecutionBusy) return;
+        if (typeof switchTrayTab === "function") switchTrayTab("output");
+        submitPatch();
+      },
+    );
+    monacoEditor.addCommand(
+      monaco.KeyMod.CtrlCmd | monaco.KeyCode.Quote,
+      () => {
+        if (isExecutionBusy) return;
+        if (typeof switchTrayTab === "function") switchTrayTab("output");
+        runTestCode();
+      },
+    );
 
-  // Parse and allowlist URL params (?mode=practice|interview, ?id=42, ?category=Algorithms, ?difficulty=Hard, ?ai=1)
-  const urlParams = new URLSearchParams(window.location.search);
-  getWorkspaceMode();
-
-  const rawId = urlParams.get("id") || "";
-  const requestedId = /^\d+$/.test(rawId.trim())
-    ? parseInt(rawId.trim(), 10)
-    : NaN;
-  const requestedAi = urlParams.get("ai") === "1";
-  const allowedCats = new Set(
-    Array.from(document.querySelectorAll(".cat-pill"))
-      .map((b) => b.getAttribute("data-cat"))
-      .filter(Boolean),
-  );
-  const rawCat = (urlParams.get("category") || "").trim();
-  const requestedCat = allowedCats.has(rawCat) ? rawCat : "";
-  const allowedDiffs = new Set(["Very Easy", "Easy", "Medium", "Hard"]);
-  const rawDiff = (urlParams.get("difficulty") || "").trim();
-  const requestedDiff = allowedDiffs.has(rawDiff) ? rawDiff : "";
-
-  if (requestedCat) {
-    selectedCategory = requestedCat;
-    document.querySelectorAll(".cat-pill").forEach((btn) => {
-      if (btn.getAttribute("data-cat") === requestedCat) {
-        btn.className =
-          "cat-pill px-2.5 py-1 rounded-full text-[11px] font-semibold transition bg-emerald-500 text-black shadow-sm whitespace-nowrap shrink-0 cursor-pointer";
-      } else {
-        btn.className =
-          "cat-pill px-2.5 py-1 rounded-full text-[11px] font-medium transition bg-surface-container border border-surface-border text-gray-300 hover:text-white whitespace-nowrap shrink-0 cursor-pointer";
+    monacoEditor.onDidFocusEditorText(() => {
+      const prefs =
+        JSON.parse(localStorage.getItem("lintiq_editor_prefs_v1") || "null") ||
+        {};
+      if (prefs.autoTimer !== false && !timerRunning && currentProblem) {
+        startTimer();
       }
     });
-  }
-  if (requestedDiff) {
-    selectedDifficulty = requestedDiff;
-    const diffEl = document.getElementById("difficulty-select");
-    if (diffEl) diffEl.value = requestedDiff;
-  }
 
-  initAuth().then(({ user }) => {
-    if (user) {
-      syncUserProfileWithCloud(user);
-    }
-    supabaseClient.auth.onAuthStateChange((_event, session) => {
-      if (session?.user) {
-        syncUserProfileWithCloud(session.user);
-        if (
-          getWorkspaceMode() === "interview" &&
-          currentProblem &&
-          !activeInterviewSession
-        ) {
-          startOrResumeInterviewSession(currentProblem);
-        }
+    monacoEditor.onDidChangeModelContent(() => {
+      updatePatchBudgetBadge();
+      if (!isInjectingCode && currentProblem) {
+        saveEditorDraftDebounced();
+      }
+      const prefs =
+        JSON.parse(localStorage.getItem("lintiq_editor_prefs_v1") || "null") ||
+        {};
+      if (
+        prefs.autoTimer !== false &&
+        !isInjectingCode &&
+        !timerRunning &&
+        currentProblem
+      ) {
+        startTimer();
       }
     });
-    const autoLoadFirst = !Number.isFinite(requestedId) && !requestedAi;
-    fetchProblemSequence(selectedCategory, selectedDifficulty, autoLoadFirst)
-      .then(() => {
-        if (requestedAi) {
-          generateAIChallenge({ fallbackOnError: true });
-          return;
-        }
 
-        if (Number.isFinite(requestedId)) {
-          const matchIdx = problemSequence.findIndex(
-            (p) => Number(p.id) === requestedId,
-          );
-          if (matchIdx !== -1) {
-            loadSequentialProblem(matchIdx);
-          } else {
-            loadProblemByIdDirect(requestedId);
-          }
-          return;
-        }
+    const stdinEl = document.getElementById("custom-stdin");
+    if (stdinEl) {
+      stdinEl.addEventListener("input", updateStdinBadge);
+    }
 
-        if (problemSequence.length === 0) {
+    // Parse and allowlist URL params (?mode=practice|interview, ?id=42, ?category=Algorithms, ?difficulty=Hard, ?ai=1)
+    const urlParams = new URLSearchParams(window.location.search);
+    getWorkspaceMode();
+
+    const rawId = urlParams.get("id") || "";
+    const requestedId = /^\d+$/.test(rawId.trim())
+      ? parseInt(rawId.trim(), 10)
+      : NaN;
+    const requestedAi = urlParams.get("ai") === "1";
+    const allowedCats = new Set(
+      Array.from(document.querySelectorAll(".cat-pill"))
+        .map((b) => b.getAttribute("data-cat"))
+        .filter(Boolean),
+    );
+    const rawCat = (urlParams.get("category") || "").trim();
+    const requestedCat = allowedCats.has(rawCat) ? rawCat : "";
+    const allowedDiffs = new Set(["Very Easy", "Easy", "Medium", "Hard"]);
+    const rawDiff = (urlParams.get("difficulty") || "").trim();
+    const requestedDiff = allowedDiffs.has(rawDiff) ? rawDiff : "";
+
+    if (requestedCat) {
+      selectedCategory = requestedCat;
+      document.querySelectorAll(".cat-pill").forEach((btn) => {
+        if (btn.getAttribute("data-cat") === requestedCat) {
+          btn.className =
+            "cat-pill px-2.5 py-1 rounded-full text-[11px] font-semibold transition bg-emerald-500 text-black shadow-sm whitespace-nowrap shrink-0 cursor-pointer";
+        } else {
+          btn.className =
+            "cat-pill px-2.5 py-1 rounded-full text-[11px] font-medium transition bg-surface-container border border-surface-border text-gray-300 hover:text-white whitespace-nowrap shrink-0 cursor-pointer";
+        }
+      });
+    }
+    if (requestedDiff) {
+      selectedDifficulty = requestedDiff;
+      const diffEl = document.getElementById("difficulty-select");
+      if (diffEl) diffEl.value = requestedDiff;
+    }
+
+    initAuth().then(({ user }) => {
+      if (user) {
+        syncUserProfileWithCloud(user);
+      }
+      supabaseClient.auth.onAuthStateChange((_event, session) => {
+        if (session?.user) {
+          syncUserProfileWithCloud(session.user);
           if (
+            getWorkspaceMode() === "interview" &&
+            currentProblem &&
+            !activeInterviewSession
+          ) {
+            startOrResumeInterviewSession(currentProblem);
+          }
+        }
+      });
+      const autoLoadFirst = !Number.isFinite(requestedId) && !requestedAi;
+      fetchProblemSequence(selectedCategory, selectedDifficulty, autoLoadFirst)
+        .then(() => {
+          if (requestedAi) {
+            generateAIChallenge({ fallbackOnError: true });
+            return;
+          }
+
+          if (Number.isFinite(requestedId)) {
+            const matchIdx = problemSequence.findIndex(
+              (p) => Number(p.id) === requestedId,
+            );
+            if (matchIdx !== -1) {
+              loadSequentialProblem(matchIdx);
+            } else {
+              loadProblemByIdDirect(requestedId);
+            }
+            return;
+          }
+
+          if (problemSequence.length === 0) {
+            if (
+              typeof selectProblem === "function" &&
+              Array.isArray(window.PROBLEMS) &&
+              window.PROBLEMS.length > 0
+            ) {
+              selectProblem(0);
+            } else {
+              loadNewProblem();
+            }
+          }
+        })
+        .catch(() => {
+          if (Number.isFinite(requestedId)) {
+            loadProblemByIdDirect(requestedId);
+          } else if (
             typeof selectProblem === "function" &&
             Array.isArray(window.PROBLEMS) &&
             window.PROBLEMS.length > 0
@@ -3389,36 +3508,20 @@ if (typeof require !== "function") {
           } else {
             loadNewProblem();
           }
-        }
-      })
-      .catch(() => {
-        if (Number.isFinite(requestedId)) {
-          loadProblemByIdDirect(requestedId);
-        } else if (
-          typeof selectProblem === "function" &&
-          Array.isArray(window.PROBLEMS) &&
-          window.PROBLEMS.length > 0
-        ) {
-          selectProblem(0);
-        } else {
-          loadNewProblem();
-        }
-      });
-  });
-
-  updateMetrics();
-  initCategoryCounts();
-  loadDailyChallengeInfo();
-    },
-    function (err) {
-      if (typeof captureFrontendError === "function") {
-        captureFrontendError(err || new Error("Failed to load Monaco editor"), {
-          component: "monaco",
-          stage: "load",
         });
-      }
-    },
-  );
+    });
+
+    updateMetrics();
+    initCategoryCounts();
+    loadDailyChallengeInfo();
+  }, function (err) {
+    if (typeof captureFrontendError === "function") {
+      captureFrontendError(err || new Error("Failed to load Monaco editor"), {
+        component: "monaco",
+        stage: "load",
+      });
+    }
+  });
 }
 
 // --- 11. INSTANT SHARED AI POOL GENERATOR & CATEGORY REFRESH ---
@@ -3467,6 +3570,14 @@ async function generateAIChallenge(options = {}) {
       headers,
     });
     const data = await parseJsonResponse(res);
+
+    if (typeof window.trackEvent === "function") {
+      window.trackEvent("ai_bug_generated", {
+        category: data.category || selectedCategory || "All",
+        difficulty: data.difficulty || selectedDifficulty || "Medium",
+        language: data.language || currentLanguage || "python",
+      });
+    }
 
     recordLocalSeenAiId(data.id);
 

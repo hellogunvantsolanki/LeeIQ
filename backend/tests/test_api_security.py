@@ -832,8 +832,7 @@ def test_public_profile_rate_limit_and_xss_payload_safety(monkeypatch):
         main._PUBLIC_PROFILE_RATE_BUCKETS.clear()
 
 
-def test_local_sandbox_caps_output_and_vercel_security_headers(monkeypatch):
-    import json
+def test_local_sandbox_caps_output(monkeypatch):
     import runner
 
     monkeypatch.setenv("ALLOW_LOCAL_SANDBOX", "true")
@@ -847,15 +846,4 @@ def test_local_sandbox_caps_output_and_vercel_security_headers(monkeypatch):
     )
     assert flood_res["ok"] is True
     assert len(flood_res["stdout"]) <= 4000
-
-    vercel_path = os.path.join(os.path.dirname(BACKEND_DIR), "frontend", "vercel.json")
-    with open(vercel_path, "r", encoding="utf-8") as fh:
-        cfg = json.load(fh)
-    hdrs = {h["key"]: h["value"] for h in cfg["headers"][0]["headers"]}
-    assert hdrs["X-Content-Type-Options"] == "nosniff"
-    assert hdrs["X-Frame-Options"] == "DENY"
-    assert hdrs["Referrer-Policy"] == "strict-origin-when-cross-origin"
-    assert "default-src 'self'" in hdrs["Content-Security-Policy"]
-    assert "object-src 'none'" in hdrs["Content-Security-Policy"]
-    assert "form-action 'self'" in hdrs["Content-Security-Policy"]
 

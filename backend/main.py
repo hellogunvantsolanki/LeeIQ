@@ -19,6 +19,7 @@ except ImportError:
     pass
 
 from fastapi import FastAPI, HTTPException, Query, Header, BackgroundTasks, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
@@ -117,6 +118,7 @@ from database import (
     DIFFICULTY_ORDER,
 )
 from runner import (
+    SandboxUnavailableError,
     _resolve_language_config,
     capture_service_exception,
     evaluate_patch,
@@ -758,6 +760,20 @@ app.add_middleware(
 )
 
 
+@app.exception_handler(SandboxUnavailableError)
+async def sandbox_unavailable_handler(request: Request, exc: SandboxUnavailableError):
+    """Returns a clean structured 503 JSON payload when the remote sandbox exhausts retries."""
+    return UTF8JSONResponse(
+        status_code=503,
+        content={
+            "error": exc.error,
+            "message": exc.message,
+            "retry_after": exc.retry_after,
+        },
+        headers={"Retry-After": str(exc.retry_after)},
+    )
+
+
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
     """Never expose raw Python tracebacks, file paths, or secrets on unhandled exceptions."""
@@ -1236,7 +1252,8 @@ async def run_code(payload: RunCodeRequest, request: Request):
     try:
         run_lang = payload.language or "python"
         canonical_lang = normalize_language_key(run_lang)
-        run_res = run_custom_code(
+        run_res = await run_in_threadpool(
+            run_custom_code,
             user_code=payload.user_code,
             stdin_data=payload.stdin or "",
             language=run_lang,
@@ -1488,7 +1505,8 @@ async def submit_patch(
         session_start_dt = start_dt
 
     try:
-        result = evaluate_patch(
+        result = await run_in_threadpool(
+            evaluate_patch,
             user_code=payload.user_code,
             test_cases=test_cases,
             language=canonical_lang,

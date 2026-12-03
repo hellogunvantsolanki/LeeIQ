@@ -7,7 +7,6 @@ import json
 import math
 import time
 import atexit
-import random
 import shutil
 import difflib
 import logging
@@ -88,13 +87,68 @@ def _env_float(name: str, default: float, minimum: float = 0.5) -> float:
 
 # Stage 1 Concurrency Gate: matches OnlineCompiler's 4-concurrent limit.
 _MAX_REMOTE_CONCURRENCY = _env_int("MAX_REMOTE_CONCURRENCY", default=4, minimum=1)
-_SEMAPHORE_WAIT_TIMEOUT = _env_float("SANDBOX_QUEUE_TIMEOUT", default=12.0, minimum=1.0)
+_SEMAPHORE_WAIT_TIMEOUT = _env_float("SANDBOX_QUEUE_TIMEOUT", default=8.0, minimum=1.0)
+_SANDBOX_TOTAL_BUDGET_SEC = 8.0
 _MAX_429_RETRIES = 2
+_TRANSIENT_HTTP_STATUSES = frozenset({429, 500, 502, 503, 504})
+_NON_RETRYABLE_HTTP_STATUSES = frozenset({400, 401, 403, 413, 422})
+_TRANSIENT_BACKOFF_SECONDS = (1.0, 2.0)
+_TRANSIENT_EXCEPTIONS = (
+    httpx.TimeoutException,
+    httpx.NetworkError,
+    httpx.RemoteProtocolError,
+    TimeoutError,
+    ConnectionError,
+)
 _REMOTE_SEMAPHORE = threading.BoundedSemaphore(_MAX_REMOTE_CONCURRENCY)
+_SANDBOX_BUSY_MESSAGE = "Sandbox is temporarily busy — click Run again in a few seconds."
+
+
+class SandboxUnavailableError(RuntimeError):
+    """Raised when the remote code runner fails after transient retries or queue saturation."""
+
+    def __init__(
+        self,
+        message: str = _SANDBOX_BUSY_MESSAGE,
+        retry_after: int = 3,
+        error: str = "sandbox_busy",
+        upstream_status: int = 503,
+    ) -> None:
+        super().__init__(message)
+        self.error = error
+        self.message = message
+        self.retry_after = retry_after
+        self.upstream_status = upstream_status
+
+
+def _sandbox_busy_result(
+    status_code: int = 503,
+    retry_after: int = 3,
+    message: str = _SANDBOX_BUSY_MESSAGE,
+) -> Dict[str, Any]:
+    return {
+        "error": True,
+        "transient": True,
+        "status_code": status_code,
+        "retry_after": retry_after,
+        "message": message,
+    }
+
+
+def _compute_retry_delay(attempt: int, resp: Optional[httpx.Response] = None) -> float:
+    """Computes retry delay: 429 Retry-After clamped to [1s, 5s], else 1s then 2s."""
+    if resp is not None and resp.status_code == 429:
+        retry_after_hdr = resp.headers.get("Retry-After")
+        if retry_after_hdr:
+            try:
+                return min(5.0, max(1.0, float(str(retry_after_hdr).strip())))
+            except ValueError:
+                pass
+    return _TRANSIENT_BACKOFF_SECONDS[min(attempt, len(_TRANSIENT_BACKOFF_SECONDS) - 1)]
 
 # Persistent HTTP keep-alive connection pool
 _SANDBOX_HTTP = httpx.Client(
-    timeout=httpx.Timeout(connect=4.0, read=9.0, write=4.0, pool=6.0),
+    timeout=httpx.Timeout(connect=3.0, read=6.0, write=3.0, pool=5.0),
     limits=httpx.Limits(
         max_connections=max(16, _MAX_REMOTE_CONCURRENCY * 4),
         max_keepalive_connections=max(8, _MAX_REMOTE_CONCURRENCY * 2),
@@ -601,6 +655,8 @@ def _execute_remote_piston(
     using pooled keep-alive connections + _REMOTE_SEMAPHORE burst queueing.
     Logs upstream details server-side only (Bug #5).
     """
+    start = time.monotonic()
+
     api_key = (
         os.getenv("ONLINECOMPILER_API_KEY", "").strip()
         or os.getenv("PISTON_API_KEY", "").strip()
@@ -639,32 +695,56 @@ def _execute_remote_piston(
     if api_key:
         headers["Authorization"] = api_key
 
-    for attempt in range(_MAX_429_RETRIES + 1):
-        acquired = _REMOTE_SEMAPHORE.acquire(timeout=_SEMAPHORE_WAIT_TIMEOUT)
-        if not acquired:
-            return {
-                "error": True,
-                "status_code": 503,
-                "message": "Sandbox queue is busy. Please wait a couple of seconds and try again.",
-            }
+    remaining = _SANDBOX_TOTAL_BUDGET_SEC - (time.monotonic() - start)
+    if remaining <= 0:
+        return _sandbox_busy_result()
 
-        retry_delay: Optional[float] = None
-        try:
-            resp = _SANDBOX_HTTP.post(target_url, json=payload, headers=headers)
-            if 200 <= resp.status_code < 300:
+    acquire_timeout = min(_SEMAPHORE_WAIT_TIMEOUT, remaining)
+    acquired = _REMOTE_SEMAPHORE.acquire(timeout=acquire_timeout)
+    if not acquired:
+        return _sandbox_busy_result()
+
+    try:
+        for attempt in range(_MAX_429_RETRIES + 1):
+            if attempt > 0 and (time.monotonic() - start) > _SANDBOX_TOTAL_BUDGET_SEC:
+                logger.warning(
+                    "Remote sandbox exceeded %.1fs total budget before retry %d",
+                    _SANDBOX_TOTAL_BUDGET_SEC,
+                    attempt,
+                )
+                return _sandbox_busy_result()
+
+            resp: Optional[httpx.Response] = None
+            transient_exc: Optional[BaseException] = None
+            try:
+                resp = _SANDBOX_HTTP.post(target_url, json=payload, headers=headers)
+            except _TRANSIENT_EXCEPTIONS as exc:
+                transient_exc = exc
+            except Exception as exc:
+                logger.warning("Remote sandbox request failed: %s", exc)
+                capture_service_exception(
+                    exc,
+                    service="online_compiler",
+                    language=lang_config.get("canonical"),
+                )
+                return {
+                    "error": True,
+                    "transient": False,
+                    "status_code": 0,
+                    "message": "Remote sandbox is temporarily unreachable. Please try again shortly.",
+                }
+
+            if resp is not None and 200 <= resp.status_code < 300:
                 return resp.json()
 
-            if resp.status_code in (429, 502, 503, 504) and attempt < _MAX_429_RETRIES:
-                retry_after_hdr = resp.headers.get("Retry-After")
-                if retry_after_hdr:
-                    try:
-                        retry_delay = min(3.0, max(0.3, float(retry_after_hdr)))
-                    except ValueError:
-                        retry_delay = None
-                if retry_delay is None:
-                    retry_delay = (0.65 * (attempt + 1)) + random.uniform(0.05, 0.25)
-            else:
-                logger.warning("Remote sandbox HTTP %s: %s", resp.status_code, (resp.text or "")[:200])
+            is_transient_http = (
+                resp is not None
+                and resp.status_code in _TRANSIENT_HTTP_STATUSES
+                and resp.status_code not in _NON_RETRYABLE_HTTP_STATUSES
+            )
+            if transient_exc is None and not is_transient_http:
+                assert resp is not None
+                logger.warning("Remote sandbox non-retryable HTTP %s: %s", resp.status_code, (resp.text or "")[:200])
                 capture_service_exception(
                     RuntimeError(f"OnlineCompiler HTTP {resp.status_code}"),
                     service="online_compiler",
@@ -673,38 +753,51 @@ def _execute_remote_piston(
                 )
                 return {
                     "error": True,
+                    "transient": False,
                     "status_code": resp.status_code,
                     "message": "Remote sandbox is temporarily unavailable. Please try again shortly.",
                 }
-        except Exception as exc:
-            logger.warning("Remote sandbox request failed: %s", exc)
+
+            delay_sec = _compute_retry_delay(attempt, resp)
+            retry_after_val = int(round(delay_sec)) if (resp is not None and resp.status_code == 429) else 3
+            status_code_val = resp.status_code if resp is not None else 503
+            err_label = type(transient_exc).__name__ if transient_exc is not None else f"HTTP {status_code_val}"
+
+            if attempt < _MAX_429_RETRIES:
+                elapsed = time.monotonic() - start
+                if elapsed > _SANDBOX_TOTAL_BUDGET_SEC or (elapsed + delay_sec) > _SANDBOX_TOTAL_BUDGET_SEC:
+                    logger.warning(
+                        "Remote sandbox %s exceeded %.1fs budget; aborting retries",
+                        err_label,
+                        _SANDBOX_TOTAL_BUDGET_SEC,
+                    )
+                    return _sandbox_busy_result(status_code=status_code_val, retry_after=retry_after_val)
+
+                logger.warning(
+                    "Remote sandbox transient %s (attempt %d/%d); retrying in %.1fs",
+                    err_label,
+                    attempt + 1,
+                    _MAX_429_RETRIES + 1,
+                    delay_sec,
+                )
+                time.sleep(delay_sec)
+                continue
+
+            exc_to_report: BaseException = (
+                transient_exc if transient_exc is not None else RuntimeError(f"OnlineCompiler HTTP {status_code_val}")
+            )
+            logger.warning("Remote sandbox %s exhausted retries", err_label)
             capture_service_exception(
-                exc,
+                exc_to_report,
                 service="online_compiler",
+                status_code=status_code_val if resp is not None else None,
                 language=lang_config.get("canonical"),
             )
-            return {
-                "error": True,
-                "status_code": 0,
-                "message": "Remote sandbox is temporarily unreachable. Please try again shortly.",
-            }
-        finally:
-            _REMOTE_SEMAPHORE.release()
+            return _sandbox_busy_result(status_code=status_code_val, retry_after=retry_after_val)
+    finally:
+        _REMOTE_SEMAPHORE.release()
 
-        if retry_delay is not None:
-            time.sleep(retry_delay)
-
-    capture_service_exception(
-        RuntimeError("OnlineCompiler exhausted retries"),
-        service="online_compiler",
-        status_code=429,
-        language=lang_config.get("canonical"),
-    )
-    return {
-        "error": True,
-        "status_code": 429,
-        "message": "Sandbox is busy right now. Please wait a few seconds and try again.",
-    }
+    return _sandbox_busy_result()
 
 
 def _resolve_node_ts_cmd(node_bin: str, sol_file: str) -> List[str]:
@@ -929,15 +1022,21 @@ def _dispatch_execution(
         if raw_res.get("error"):
             if _allow_local_sandbox():
                 return _execute_local_fallback(code_to_run, stdin_data, norm_lang), "local"
-            status_code = raw_res.get("status_code", 0)
-            if status_code in (429, 503):
-                return {
-                    "error": True,
-                    "message": "Sandbox is busy right now. Please wait a couple of seconds and try again.",
-                }, "remote"
+            if raw_res.get("transient"):
+                raise SandboxUnavailableError(
+                    message=str(
+                        raw_res.get("message")
+                        or _SANDBOX_BUSY_MESSAGE
+                    ),
+                    retry_after=int(raw_res.get("retry_after") or 3),
+                    upstream_status=int(raw_res.get("status_code") or 503),
+                )
             return {
                 "error": True,
-                "message": "Remote sandbox is temporarily unavailable. Please try again shortly.",
+                "message": str(
+                    raw_res.get("message")
+                    or "Remote sandbox is temporarily unavailable. Please try again shortly."
+                ),
             }, "remote"
         return raw_res, "remote"
 
@@ -1035,13 +1134,16 @@ def verify_ai_problem_in_sandbox(
         "inputs": [str(x) for x in inputs[:4]],
     })
 
-    raw_res, _ = _dispatch_execution(
-        code_to_run=_PYTHON_AI_VERIFY_HARNESS,
-        stdin_data=payload_stdin,
-        lang_config=LANGUAGE_MAP["python"],
-        norm_lang="python",
-        has_remote_config=_has_remote_sandbox_config(),
-    )
+    try:
+        raw_res, _ = _dispatch_execution(
+            code_to_run=_PYTHON_AI_VERIFY_HARNESS,
+            stdin_data=payload_stdin,
+            lang_config=LANGUAGE_MAP["python"],
+            norm_lang="python",
+            has_remote_config=_has_remote_sandbox_config(),
+        )
+    except SandboxUnavailableError as exc:
+        return {"valid": False, "reason": exc.message}
 
     err = _check_container_errors(raw_res, "AI Verify")
     if err:

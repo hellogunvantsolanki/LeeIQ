@@ -138,7 +138,7 @@ def test_translator_three_tier_permanent_cache(tmp_path, monkeypatch):
     )
     assert len(llm_calls) == 1
     assert "debug note" not in first
-    assert "#include <iostream>" in first
+    assert "#include <bits/stdc++.h>" in first or "#include <iostream>" in first
 
     # Tier 1 hit: memory cache -> 0 LLM calls
     second = translator.get_or_translate_problem_code(

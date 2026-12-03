@@ -13,7 +13,8 @@ const API =
     : "https://lintiq.onrender.com";
 
 // ─── 1B. SENTRY ERROR TRACKING (AD-BLOCKER & LOCALHOST RESILIENT) ────────────
-const SENTRY_FRONTEND_DSN = "https://08ef44e1bf0b49ad4d0cdf7d533b1968@o4512528956915712.ingest.us.sentry.io/4512530663276544";
+const SENTRY_FRONTEND_DSN =
+  "https://08ef44e1bf0b49ad4d0cdf7d533b1968@o4512528956915712.ingest.us.sentry.io/4512530663276544";
 
 function initSentry() {
   try {
@@ -133,7 +134,8 @@ async function parseApiJsonResponse(res, endpoint = "") {
   }
   if (jsonParseErr || !data || typeof data !== "object") {
     const parseFailure =
-      jsonParseErr || new Error("Unexpected non-JSON response from server. Please retry.");
+      jsonParseErr ||
+      new Error("Unexpected non-JSON response from server. Please retry.");
     captureFrontendError(parseFailure, {
       component: "api_json",
       status: res.status,
@@ -145,6 +147,124 @@ async function parseApiJsonResponse(res, endpoint = "") {
 }
 
 initSentry();
+
+// ─── 1C. POSTHOG PRODUCT ANALYTICS (ZERO PII, AD-BLOCKER & LOCALHOST SAFE) ──
+const POSTHOG_KEY = "phc_qRhpng33G9VKW9ddKDMygwqKKyVN3YH4vZMRWgBVwiqU";
+const POSTHOG_HOST = "https://us.i.posthog.com";
+let _posthogIdentifiedUserId = null;
+
+function initPostHog() {
+  try {
+    const host = String(window.location?.hostname || "").toLowerCase();
+    const proto = String(window.location?.protocol || "").toLowerCase();
+    if (
+      !POSTHOG_KEY ||
+      !host ||
+      host === "localhost" ||
+      host === "127.0.0.1" ||
+      proto === "file:"
+    ) {
+      return false;
+    }
+
+    if (!window.posthog || (!window.posthog.__SV && !window.posthog.__loaded)) {
+      !(function (t, e) {
+        var o, n, p, r;
+        if (!e.__SV) {
+          window.posthog = e;
+          e._i = [];
+          e.init = function (i, s, a) {
+            function g(t, e) {
+              var o = e.split(".");
+              2 == o.length && ((t = t[o[0]]), (e = o[1]));
+              t[e] = function () {
+                t.push([e].concat(Array.prototype.slice.call(arguments, 0)));
+              };
+            }
+            if (!p) {
+              p = t.createElement("script");
+              p.type = "text/javascript";
+              p.crossOrigin = "anonymous";
+              p.async = !0;
+              p.src =
+                s.api_host.replace(".i.posthog.com", "-assets.i.posthog.com") +
+                "/static/array.js";
+              p.onerror = function () {
+                p = null;
+              };
+              r = t.getElementsByTagName("script")[0];
+              if (r && r.parentNode) {
+                r.parentNode.insertBefore(p, r);
+              } else if (t.head) {
+                t.head.appendChild(p);
+              }
+            }
+            var u = e;
+            for (
+              void 0 !== a ? (u = e[a] = []) : (a = "posthog"),
+                u.people = u.people || [],
+                u.__t = "posthog",
+                o =
+                  "capture identify alias people.set people.set_once set_config register register_once unregister opt_out_capturing has_opted_out_capturing opt_in_capturing reset isFeatureEnabled onFeatureFlags getFeatureFlag getFeatureFlagPayload reloadFeatureFlags group updateEarlyAccessFeatureEnrollment getEarlyAccessFeatures getActiveMatchingSurveys getSurveys getNextSurveyStep onSessionId".split(
+                    " ",
+                  ),
+                n = 0;
+              n < o.length;
+              n++
+            ) {
+              g(u, o[n]);
+            }
+            e._i.push([i, s, a]);
+          };
+          e.__SV = 1;
+        }
+      })(document, window.posthog || []);
+    }
+
+    if (window.posthog && typeof window.posthog.init === "function") {
+      window.posthog.init(POSTHOG_KEY, {
+        api_host: POSTHOG_HOST,
+        person_profiles: "identified_only",
+        autocapture: false,
+        capture_pageview: false,
+        disable_session_recording: true,
+      });
+      return true;
+    }
+    return false;
+  } catch (_) {
+    return false;
+  }
+}
+
+function trackEvent(eventName, props = {}) {
+  try {
+    if (
+      eventName &&
+      window.posthog &&
+      typeof window.posthog.capture === "function"
+    ) {
+      window.posthog.capture(eventName, props || {});
+    }
+  } catch (_) {}
+}
+
+function identifyPostHogUser(userId) {
+  try {
+    if (
+      userId &&
+      _posthogIdentifiedUserId !== userId &&
+      window.posthog &&
+      typeof window.posthog.identify === "function"
+    ) {
+      window.posthog.identify(String(userId));
+      _posthogIdentifiedUserId = userId;
+    }
+  } catch (_) {}
+}
+
+initPostHog();
+trackEvent("page_view", { path: window.location?.pathname || "/" });
 
 // ─── 2. SUPABASE CLIENT ─────────────────────────────────────────────────────
 const SUPABASE_URL = "https://rqkymtiatlkrndsqmoys.supabase.co";
@@ -1602,6 +1722,9 @@ async function handleEmailAuth(event) {
     }
 
     if (data?.session) {
+      const createdUid = data.user?.id || data.session?.user?.id || null;
+      if (createdUid) identifyPostHogUser(createdUid);
+      trackEvent("signup_completed", { method: "email" });
       if (msgEl) {
         msgEl.className = "text-[11px] text-center text-emerald-400";
         msgEl.textContent = "Account created! Signing you in...";
@@ -1808,6 +1931,10 @@ async function handleOtpVerifySubmit(event) {
   } else if (data?.user) {
     currentUser = data.user;
   }
+
+  const verifiedUid = data?.user?.id || data?.session?.user?.id || currentUser?.id || null;
+  if (verifiedUid) identifyPostHogUser(verifiedUid);
+  trackEvent("signup_completed", { method: "email_otp" });
 
   _otpSuccessRedirectTimer = setTimeout(() => {
     _otpSuccessRedirectTimer = null;
@@ -2152,6 +2279,10 @@ async function handleResetPasswordSubmit(event) {
 // ─── 8. AUTH: LOGOUT ─────────────────────────────────────────────────────────
 async function logout() {
   clearUserScopedStorage();
+  _posthogIdentifiedUserId = null;
+  try {
+    window.posthog?.reset();
+  } catch (_) {}
   try {
     if (window.supabaseClient?.auth) {
       await window.supabaseClient.auth.signOut();
@@ -2271,6 +2402,7 @@ function updateAuthUI(user) {
   );
 
   if (user) {
+    if (user.id) identifyPostHogUser(user.id);
     if (!_holdAuthModalClose) {
       closeAuthModal();
     }
@@ -2315,6 +2447,7 @@ function _syncPendingTermsAcceptance(user) {
       parsed.terms_accepted === true &&
       supabaseClient?.auth?.updateUser
     ) {
+      trackEvent("signup_completed", { method: "oauth" });
       supabaseClient.auth
         .updateUser({
           data: {
@@ -2362,6 +2495,10 @@ async function initAuth() {
         (previousStored && previousStored !== incomingUid)
       ) {
         clearUserScopedStorage();
+        _posthogIdentifiedUserId = null;
+        try {
+          window.posthog?.reset();
+        } catch (_) {}
       }
       if (incomingUid) {
         localStorage.setItem("lintiq_active_user_id", incomingUid);
@@ -2460,6 +2597,8 @@ window.API = API;
 window.initSentry = initSentry;
 window.captureFrontendError = captureFrontendError;
 window.parseApiJsonResponse = parseApiJsonResponse;
+window.initPostHog = initPostHog;
+window.trackEvent = trackEvent;
 window.supabaseClient = supabaseClient;
 window.currentUser = null; // Will be kept in sync via initAuth
 window.currentSession = null;

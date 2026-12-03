@@ -1,0 +1,13 @@
+{
+  "name": "leeiq-frontend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Lee IQ static frontend Tailwind CSS v3 build",
+  "scripts": {
+    "build": "tailwindcss -i ./src/tailwind.input.css -o ./css/tailwind.min.css --minify",
+    "dev": "tailwindcss -i ./src/tailwind.input.css -o ./css/tailwind.min.css --watch"
+  },
+  "devDependencies": {
+    "tailwindcss": "^3.4.19"
+  }
+}

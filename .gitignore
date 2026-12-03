@@ -1,3 +1,7 @@
+# Node / Tailwind CLI build dependencies
+node_modules/
+frontend/node_modules/
+
 # Python & virtual env
 venv/
 __pycache__/
