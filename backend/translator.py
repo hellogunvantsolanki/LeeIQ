@@ -16,7 +16,12 @@ from database import (
     save_sqlite_problem_translation,
     save_supabase_problem_translation,
 )
-from runner import _resolve_language_config, normalize_language_key, strip_language_comments
+from runner import (
+    _resolve_language_config,
+    capture_service_exception,
+    normalize_language_key,
+    strip_language_comments,
+)
 
 # Keep module-level _call_gemini_api hook so tests can monkeypatch translator._call_gemini_api
 _call_gemini_api = _DEFAULT_CALL_GEMINI_API
@@ -420,6 +425,12 @@ def _call_translation_gemini_api(
             if resp.status_code != 200:
                 detail = _extract_gemini_http_error(resp)
                 logger.warning("Gemini translation %s HTTP %s", model_name, detail[:220])
+                capture_service_exception(
+                    RuntimeError(f"Gemini translation {model_name} HTTP {resp.status_code}"),
+                    service="gemini_translation",
+                    model=model_name,
+                    status_code=resp.status_code,
+                )
                 errors.append(f"{model_name} -> {detail}")
                 continue
 
@@ -428,6 +439,11 @@ def _call_translation_gemini_api(
             if not candidates:
                 detail = f"empty candidates ({str(raw_data)[:160]})"
                 logger.warning("Gemini translation %s: %s", model_name, detail)
+                capture_service_exception(
+                    ValueError(f"Gemini translation {model_name} returned empty candidates"),
+                    service="gemini_json",
+                    model=model_name,
+                )
                 errors.append(f"{model_name} -> {detail}")
                 continue
 
@@ -441,6 +457,11 @@ def _call_translation_gemini_api(
             if not match:
                 detail = f"non-JSON response ({cleaned_text[:160]})"
                 logger.warning("Gemini translation %s: %s", model_name, detail)
+                capture_service_exception(
+                    ValueError(f"Gemini translation {model_name} returned non-JSON response"),
+                    service="gemini_json",
+                    model=model_name,
+                )
                 errors.append(f"{model_name} -> {detail}")
                 continue
 
@@ -448,6 +469,11 @@ def _call_translation_gemini_api(
         except Exception as exc:
             detail = f"{type(exc).__name__}: {exc}"
             logger.warning("Gemini translation %s failed (%s)", model_name, detail[:200])
+            capture_service_exception(
+                exc,
+                service="gemini_json" if isinstance(exc, json.JSONDecodeError) else "gemini_translation",
+                model=model_name,
+            )
             errors.append(f"{model_name} -> {detail}")
 
     if not errors:

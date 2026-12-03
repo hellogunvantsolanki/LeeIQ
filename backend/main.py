@@ -1,6 +1,6 @@
 from collections import OrderedDict, deque
 from datetime import datetime, timedelta, timezone
-from typing import Optional, Dict, Any, Deque, Set, Tuple
+from typing import Optional, Dict, Any, Deque, Set, Tuple, List
 import hashlib
 import html
 import io
@@ -12,10 +12,68 @@ import threading
 import time
 import tokenize
 
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
+
 from fastapi import FastAPI, HTTPException, Query, Header, BackgroundTasks, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+try:
+    import sentry_sdk
+except ImportError:
+    sentry_sdk = None  # type: ignore[assignment]
+
+_IGNORED_SENTRY_HTTP_STATUSES = frozenset((400, 401, 403, 404, 422))
+_SENSITIVE_HEADER_KEYS = frozenset(("authorization", "cookie", "x-api-key", "x-goog-api-key"))
+
+
+def _sentry_before_send(event: Dict[str, Any], hint: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Drops routine client HTTP errors and strips sensitive auth/API-key headers."""
+    exc_info = hint.get("exc_info") if isinstance(hint, dict) else None
+    if exc_info and len(exc_info) >= 2 and exc_info[1] is not None:
+        exc_val = exc_info[1]
+        if isinstance(exc_val, (HTTPException, StarletteHTTPException)):
+            if getattr(exc_val, "status_code", None) in _IGNORED_SENTRY_HTTP_STATUSES:
+                return None
+
+    status_code = (
+        event.get("contexts", {}).get("response", {}).get("status_code")
+        if isinstance(event, dict)
+        else None
+    )
+    if status_code in _IGNORED_SENTRY_HTTP_STATUSES:
+        return None
+
+    req_data = event.get("request") if isinstance(event, dict) else None
+    if isinstance(req_data, dict):
+        req_data.pop("data", None)
+        headers = req_data.get("headers")
+        if isinstance(headers, dict):
+            for hk in list(headers.keys()):
+                if str(hk).lower() in _SENSITIVE_HEADER_KEYS:
+                    headers[hk] = "[Filtered]"
+    return event
+
+
+_SENTRY_DSN = (os.getenv("SENTRY_DSN") or "").strip()
+if sentry_sdk is not None and _SENTRY_DSN:
+    sentry_sdk.init(
+        dsn=_SENTRY_DSN,
+        environment=(os.getenv("APP_ENV") or os.getenv("ENVIRONMENT") or "production").strip().lower(),
+        traces_sample_rate=0.0,
+        data_collection={
+            "user_info": False,
+            "http_bodies": [],
+            "stack_frame_variables": {"mode": "denylist"},
+        },
+        before_send=_sentry_before_send,
+    )
 
 from schemas import SubmitPatchRequest, RunCodeRequest, HintRequest, ReviewPatchRequest, StartSessionRequest
 from database import (
@@ -60,6 +118,7 @@ from database import (
 )
 from runner import (
     _resolve_language_config,
+    capture_service_exception,
     evaluate_patch,
     normalize_language_key,
     run_custom_code,
@@ -584,6 +643,7 @@ def _bg_refill_ai_pool(category: Optional[str], difficulty: Optional[str]) -> No
         _categories_cache_ts.clear()
     except Exception as exc:
         logger.warning("Background AI pool refill failed: %s", exc)
+        capture_service_exception(exc, service="gemini_pool_refill")
     finally:
         _AI_REFILL_LOCK.release()
 
@@ -639,33 +699,62 @@ class UTF8JSONResponse(JSONResponse):
 
 
 app = FastAPI(
-    title="LeeIQ API",
+    title="Lee IQ API",
     version="1.6.2",
     default_response_class=UTF8JSONResponse,
 )
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
-IS_PRODUCTION = os.getenv("ENVIRONMENT", "development").strip().lower() == "production"
-ALLOWED_ORIGINS = (
-    ["https://leeiq.com", "https://www.leeiq.com", "https://lint-iq.vercel.app"]
-    if IS_PRODUCTION
-    else [
-        "http://localhost:5500",
-        "http://127.0.0.1:5500",
-        "https://lint-iq.vercel.app",
-        "https://leeiq.com",
-        "https://www.leeiq.com",
-    ]
+# Local dev / Render CORS configuration:
+# - Production (default when APP_ENV / ENVIRONMENT is unset or "production"):
+#   allows only https://leeiq.com and https://www.leeiq.com (plus explicit CORS_ORIGINS).
+# - Local development (e.g. VS Code Live Server at http://127.0.0.1:5500):
+#   set APP_ENV=development (or ENVIRONMENT=development) and optionally
+#   CORS_ORIGINS=http://127.0.0.1:5500,http://localhost:5500
+_PRODUCTION_CORS_ORIGINS = (
+    "https://leeiq.com",
+    "https://www.leeiq.com",
 )
+_DEV_CORS_ORIGINS = (
+    "http://127.0.0.1:5500",
+    "http://localhost:5500",
+)
+
+
+def _get_app_env() -> str:
+    return (os.getenv("APP_ENV") or os.getenv("ENVIRONMENT") or "").strip().lower()
+
+
+def _build_allowed_origins() -> List[str]:
+    """Builds the explicit CORS origin allowlist without wildcards."""
+    is_dev = _get_app_env() in ("development", "local")
+    origins: List[str] = list(_PRODUCTION_CORS_ORIGINS)
+    if is_dev:
+        origins.extend(_DEV_CORS_ORIGINS)
+
+    raw_extra = os.getenv("CORS_ORIGINS", "")
+    for item in raw_extra.split(","):
+        cleaned = item.strip().rstrip("/")
+        if not cleaned:
+            continue
+        if cleaned == "*" or "*" in cleaned:
+            logger.warning("Ignoring unsafe wildcard entry in CORS_ORIGINS: %r", item)
+            continue
+        if cleaned not in origins:
+            origins.append(cleaned)
+    return origins
+
+
+IS_PRODUCTION = _get_app_env() not in ("development", "local")
+ALLOWED_ORIGINS = _build_allowed_origins()
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
-    allow_origin_regex=None if IS_PRODUCTION else r"https://lint-.*-hellogunvantsolankis-projects\.vercel\.app",
     allow_credentials=True,
-    allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept", "Origin", "X-Requested-With"],
 )
 
 
@@ -702,14 +791,19 @@ ensure_db_indexes()
 
 
 @app.get("/")
-@app.get("/health")
 def root():
     return {
         "status": "OK",
-        "service": "LeeIQ Engine",
+        "service": "Lee IQ Engine",
         "version": "1.6.2",
         "timestamp": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
     }
+
+
+@app.api_route("/health", methods=["GET", "HEAD"])
+def health_check():
+    """Lightweight unauthenticated health probe for Render and uptime monitors."""
+    return {"status": "OK"}
 
 
 @app.get("/categories")
@@ -1009,6 +1103,12 @@ async def get_problem_by_id(
                 canonical_lang,
                 exc,
             )
+            capture_service_exception(
+                exc,
+                service="gemini_translation",
+                problem_id=row["id"],
+                language=canonical_lang,
+            )
             raise HTTPException(
                 status_code=503,
                 detail=f"Could not translate problem into {canonical_lang} right now. Please try again shortly.",
@@ -1107,8 +1207,9 @@ def create_ai_problem(
             background_tasks.add_task(_bg_mark_seen, verified_uid, int(problem["id"]), access_token)
         background_tasks.add_task(_bg_refill_ai_pool, safe_cat, target_diff)
         return {**_sanitize_problem_for_client(problem), "source": "live_ai"}
-    except Exception:
+    except Exception as exc:
         logger.exception("Live AI challenge generation failed")
+        capture_service_exception(exc, service="gemini_problem_gen")
         raise HTTPException(
             status_code=500,
             detail="Could not generate AI challenge right now. Please try again shortly.",
@@ -1272,6 +1373,12 @@ async def submit_patch(
                     payload.problem_id,
                     canonical_lang,
                     exc,
+                )
+                capture_service_exception(
+                    exc,
+                    service="gemini_translation",
+                    problem_id=payload.problem_id,
+                    language=canonical_lang,
                 )
                 raise HTTPException(
                     status_code=503,
@@ -1830,7 +1937,7 @@ def get_readme_badge_svg(
     safe_user = html.escape(str(username or "Engineer"), quote=True)
 
     if (style or "").strip().lower() == "pill":
-        left_text = "LeeIQ"
+        left_text = "Lee IQ"
         if not profile:
             right_text = "Profile Not Found"
             right_bg = "#1e293b"
@@ -1850,8 +1957,8 @@ def get_readme_badge_svg(
         total_width = left_width + right_width
         right_center_x = left_width + (right_width / 2.0)
 
-        svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="{total_width}" height="28" role="img" aria-label="LeeIQ badge for {safe_user}">
-  <title>LeeIQ: {safe_user}</title>
+        svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="{total_width}" height="28" role="img" aria-label="Lee IQ badge for {safe_user}">
+  <title>Lee IQ: {safe_user}</title>
   <defs>
     <clipPath id="r">
       <rect width="{total_width}" height="28" rx="6" fill="#fff"/>
@@ -1878,7 +1985,7 @@ def get_readme_badge_svg(
     if not profile:
         pal = _badge_tier_palette(0, found=False)
         tier_line = "PROFILE NOT FOUND"
-        stats_line = "LEEIQ  •  UNRANKED"
+        stats_line = "LEE IQ  •  UNRANKED"
     else:
         solves_cnt = int(profile.get("solves") or 0)
         streak_cnt = int(profile.get("streak") or 0)
@@ -1889,8 +1996,8 @@ def get_readme_badge_svg(
 
     tier_font_size = "10.5" if len(html.unescape(tier_line)) <= 16 else "9.2"
 
-    svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="180" height="210" viewBox="0 0 180 210" role="img" aria-label="LeeIQ {pal['metal_name']} Achievement Medal for {safe_user}">
-  <title>LeeIQ Medal — {safe_user} ({tier_line})</title>
+    svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="180" height="210" viewBox="0 0 180 210" role="img" aria-label="Lee IQ {pal['metal_name']} Achievement Medal for {safe_user}">
+  <title>Lee IQ Medal — {safe_user} ({tier_line})</title>
   <defs>
     <linearGradient id="rim-grad" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="{pal['c1']}"/>
@@ -1927,7 +2034,7 @@ def get_readme_badge_svg(
   <path d="M 40 70 A 53 53 0 0 1 130 50 A 66 66 0 0 0 43 86 Z" fill="#ffffff" opacity="0.18"/>
 
   <!-- Top Micro-Label -->
-  <text x="90" y="48" fill="{pal['accent']}" font-family="'JetBrains Mono',Consolas,monospace" font-size="8.5" font-weight="700" letter-spacing="2.8" text-anchor="middle" opacity="0.9">LEEIQ</text>
+  <text x="90" y="48" fill="{pal['accent']}" font-family="'JetBrains Mono',Consolas,monospace" font-size="8.5" font-weight="700" letter-spacing="2.8" text-anchor="middle" opacity="0.9">LEE IQ</text>
 
   <!-- Center Vector Bug-Shield / Terminal Crest -->
   <g transform="translate(90, 88)">

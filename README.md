@@ -1,4 +1,4 @@
-# LeeIQ — AI Bug-Hunting & Code Review Arcade
+# Lee IQ — AI Bug-Hunting & Code Review Arcade
 
 An interactive, gamified developer arcade engineered to test and sharpen practical debugging skills under timed conditions.
 

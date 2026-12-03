@@ -1,14 +1,150 @@
 /**
- * LeeIQ — shared.js
+ * Lee IQ — shared.js
  * Single source of truth for: API base URL, Supabase client, Auth state,
  * login/logout handlers, display-name helpers, escapeHtml, and theme toggle.
  * Loaded on EVERY page right after tailwind-config.js + Supabase CDN.
  */
 
 // ─── 1. API BASE URL ────────────────────────────────────────────────────────
-const API = (window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost")
-  ? "http://127.0.0.1:8000"
-  : "https://lintiq.onrender.com";
+const API =
+  window.location.hostname === "127.0.0.1" ||
+  window.location.hostname === "localhost"
+    ? "http://127.0.0.1:8000"
+    : "https://lintiq.onrender.com";
+
+// ─── 1B. SENTRY ERROR TRACKING (AD-BLOCKER & LOCALHOST RESILIENT) ────────────
+const SENTRY_FRONTEND_DSN = "https://08ef44e1bf0b49ad4d0cdf7d533b1968@o4512528956915712.ingest.us.sentry.io/4512530663276544";
+
+function initSentry() {
+  try {
+    const host = String(window.location?.hostname || "").toLowerCase();
+    if (
+      !SENTRY_FRONTEND_DSN ||
+      SENTRY_FRONTEND_DSN === "YOUR_FRONTEND_SENTRY_DSN" ||
+      host === "localhost" ||
+      host === "127.0.0.1"
+    ) {
+      return false;
+    }
+    if (!window.Sentry || typeof window.Sentry.init !== "function") {
+      return false;
+    }
+    window.Sentry.init({
+      dsn: SENTRY_FRONTEND_DSN,
+      environment: "production",
+      tracesSampleRate: 0.0,
+      sendDefaultPii: false,
+      denyUrls: [
+        /extensions\//i,
+        /^chrome:\/\//i,
+        /^chrome-extension:\/\//i,
+        /^moz-extension:\/\//i,
+      ],
+      ignoreErrors: [
+        "ResizeObserver loop limit exceeded",
+        "ResizeObserver loop completed with undelivered notifications",
+        "Non-Error promise rejection captured",
+        "Failed to fetch",
+        "Load failed",
+      ],
+    });
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+function captureFrontendError(err, context = {}) {
+  try {
+    if (window.Sentry && typeof window.Sentry.captureException === "function") {
+      const errorObj =
+        err instanceof Error
+          ? err
+          : new Error(String(err || "Unknown frontend error"));
+      const tags = {};
+      const extras = {};
+      if (context && typeof context === "object") {
+        Object.entries(context).forEach(([key, val]) => {
+          if (val === undefined || val === null) return;
+          const lowerKey = String(key).toLowerCase();
+          if (
+            lowerKey.includes("password") ||
+            lowerKey.includes("token") ||
+            lowerKey.includes("secret") ||
+            lowerKey.includes("key")
+          ) {
+            return;
+          }
+          if (
+            typeof val === "string" ||
+            typeof val === "number" ||
+            typeof val === "boolean"
+          ) {
+            tags[key] = String(val);
+          } else {
+            extras[key] = val;
+          }
+        });
+      }
+      if (typeof window.Sentry.withScope === "function") {
+        window.Sentry.withScope((scope) => {
+          Object.entries(tags).forEach(([k, v]) => scope.setTag(k, v));
+          if (Object.keys(extras).length > 0) scope.setExtras(extras);
+          window.Sentry.captureException(errorObj);
+        });
+      } else {
+        window.Sentry.captureException(errorObj);
+      }
+    }
+  } catch (_) {}
+}
+
+async function parseApiJsonResponse(res, endpoint = "") {
+  const targetEndpoint = endpoint || res?.url || "";
+  const rawText = await res.text();
+  let data = null;
+  let jsonParseErr = null;
+  if (rawText) {
+    try {
+      data = JSON.parse(rawText);
+    } catch (err) {
+      data = null;
+      jsonParseErr = err;
+    }
+  }
+  if (!res.ok) {
+    const serverMsg =
+      data && typeof data === "object" ? data.detail || data.message : "";
+    const err = new Error(
+      res.status === 502 || res.status === 503 || res.status === 504
+        ? serverMsg ||
+            `Backend sandbox is waking up or temporarily unavailable (HTTP ${res.status}). Please retry in a moment.`
+        : serverMsg || `Server error (HTTP ${res.status})`,
+    );
+    // Report unexpected 5xx backend failures only (never 400/401/403/404/422/429)
+    if (res.status >= 500) {
+      captureFrontendError(err, {
+        component: "api",
+        status: res.status,
+        endpoint: targetEndpoint,
+      });
+    }
+    throw err;
+  }
+  if (jsonParseErr || !data || typeof data !== "object") {
+    const parseFailure =
+      jsonParseErr || new Error("Unexpected non-JSON response from server. Please retry.");
+    captureFrontendError(parseFailure, {
+      component: "api_json",
+      status: res.status,
+      endpoint: targetEndpoint,
+    });
+    throw new Error("Unexpected non-JSON response from server. Please retry.");
+  }
+  return data;
+}
+
+initSentry();
 
 // ─── 2. SUPABASE CLIENT ─────────────────────────────────────────────────────
 const SUPABASE_URL = "https://rqkymtiatlkrndsqmoys.supabase.co";
@@ -30,7 +166,9 @@ function escapeHtml(str) {
 }
 
 function normalizeAppMode(rawMode) {
-  const norm = String(rawMode || "").trim().toLowerCase();
+  const norm = String(rawMode || "")
+    .trim()
+    .toLowerCase();
   if (norm === "interview") return "interview";
   if (
     norm === "real_world" ||
@@ -46,7 +184,9 @@ function normalizeAppMode(rawMode) {
 function getActiveMode() {
   try {
     const params = new URLSearchParams(window.location.search);
-    const rawUrlMode = String(params.get("mode") || "").trim().toLowerCase();
+    const rawUrlMode = String(params.get("mode") || "")
+      .trim()
+      .toLowerCase();
     if (
       rawUrlMode === "practice" ||
       rawUrlMode === "interview" ||
@@ -62,7 +202,9 @@ function getActiveMode() {
     }
   } catch (_) {}
   try {
-    const rawSaved = String(sessionStorage.getItem("lintiq_mode") || "").trim().toLowerCase();
+    const rawSaved = String(sessionStorage.getItem("lintiq_mode") || "")
+      .trim()
+      .toLowerCase();
     if (
       rawSaved === "practice" ||
       rawSaved === "interview" ||
@@ -93,14 +235,16 @@ function getDisplayUsername(user) {
 }
 
 function getInitials(name) {
-  return String(name || "LQ")
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean)
-    .map(p => p[0])
-    .join("")
-    .toUpperCase()
-    .slice(0, 2) || "LQ";
+  return (
+    String(name || "LQ")
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((p) => p[0])
+      .join("")
+      .toUpperCase()
+      .slice(0, 2) || "LQ"
+  );
 }
 
 function showToast(message, type = "info") {
@@ -108,7 +252,8 @@ function showToast(message, type = "info") {
   if (!container) {
     container = document.createElement("div");
     container.id = "lintiq-toast-container";
-    container.className = "fixed bottom-4 right-4 z-[9999] flex flex-col gap-2 max-w-sm pointer-events-none";
+    container.className =
+      "fixed bottom-4 right-4 z-[9999] flex flex-col gap-2 max-w-sm pointer-events-none";
     document.body.appendChild(container);
   }
   const palette = {
@@ -137,15 +282,19 @@ function clearUserScopedStorage() {
     "lintiq_last_active_problem",
     "lintiq_active_user_id",
   ];
-  staticKeys.forEach(k => localStorage.removeItem(k));
+  staticKeys.forEach((k) => localStorage.removeItem(k));
   const toDelete = [];
   for (let i = 0; i < localStorage.length; i++) {
     const k = localStorage.key(i);
-    if (k && (k.startsWith("lintiq_solved_map_") || k.startsWith("lintiq_last_active_problem_"))) {
+    if (
+      k &&
+      (k.startsWith("lintiq_solved_map_") ||
+        k.startsWith("lintiq_last_active_problem_"))
+    ) {
       toDelete.push(k);
     }
   }
-  toDelete.forEach(k => localStorage.removeItem(k));
+  toDelete.forEach((k) => localStorage.removeItem(k));
 }
 
 function getIstDateKeys(nowMs = Date.now()) {
@@ -168,7 +317,7 @@ function toIstDateKeyFromTs(rawTs) {
 function computeIstStreakFromSolveDates(timestamps) {
   const { todayStr, yesterdayStr } = getIstDateKeys();
   const daySet = new Set();
-  (timestamps || []).forEach(ts => {
+  (timestamps || []).forEach((ts) => {
     const k = toIstDateKeyFromTs(ts);
     if (k) daySet.add(k);
   });
@@ -182,7 +331,7 @@ function computeIstStreakFromSolveDates(timestamps) {
   let maxStreak = 0;
   let run = 0;
   let prevMs = null;
-  sorted.forEach(k => {
+  sorted.forEach((k) => {
     const ms = Date.parse(`${k}T00:00:00Z`);
     if (prevMs !== null && Math.round((ms - prevMs) / 86400000) === 1) {
       run += 1;
@@ -194,7 +343,11 @@ function computeIstStreakFromSolveDates(timestamps) {
   });
 
   let currentStreak = 0;
-  let cursorKey = daySet.has(todayStr) ? todayStr : (daySet.has(yesterdayStr) ? yesterdayStr : null);
+  let cursorKey = daySet.has(todayStr)
+    ? todayStr
+    : daySet.has(yesterdayStr)
+      ? yesterdayStr
+      : null;
   while (cursorKey && daySet.has(cursorKey)) {
     currentStreak += 1;
     const prevDate = new Date(Date.parse(`${cursorKey}T00:00:00Z`) - 86400000);
@@ -206,7 +359,9 @@ function computeIstStreakFromSolveDates(timestamps) {
 
 function getEffectiveLocalStreak() {
   const rawStreak = parseInt(localStorage.getItem("lintiq_streak") || "0", 10);
-  const lastDate = (localStorage.getItem("lintiq_last_streak_date") || "").trim();
+  const lastDate = (
+    localStorage.getItem("lintiq_last_streak_date") || ""
+  ).trim();
   const { todayStr, yesterdayStr } = getIstDateKeys();
   if (!lastDate || (lastDate !== todayStr && lastDate !== yesterdayStr)) {
     return 0;
@@ -233,13 +388,763 @@ function toggleTheme() {
 
 applyTheme();
 
-// ─── 6. AUTH: OPEN / CLOSE MODAL ─────────────────────────────────────────────
+// ─── 6. AUTH: OPEN / CLOSE MODAL, VALIDATION, 2-STEP OTP & PASSWORD RESET ─────
 let activeAuthTab = "login";
+let pendingOtpEmail = "";
+let pendingUnconfirmedEmail = "";
+let pendingResetEmail = "";
+let _recoveryOtpVerifiedEmail = "";
+let _recoveryOtpVerifiedToken = "";
+let _authEmailTouched = false;
+let _forgotEmailTouched = false;
+let _isAuthSubmitting = false;
+let _isForgotSubmitting = false;
+let _isResetSubmitting = false;
+let _otpResendSeconds = 0;
+let _otpResendTimerId = null;
+let _resetResendSeconds = 0;
+let _resetResendTimerId = null;
+let _holdAuthModalClose = false;
+let _otpSuccessRedirectTimer = null;
+let _resetSuccessRedirectTimer = null;
+
+const _EMAIL_STRICT_RE =
+  /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.[a-z]{2,}$/;
+
+function normalizeAuthEmail(rawEmail) {
+  return String(rawEmail || "")
+    .trim()
+    .toLowerCase();
+}
+
+function validateAuthEmail(rawEmail) {
+  const email = normalizeAuthEmail(rawEmail);
+  if (!email) {
+    return { valid: false, email, error: "Please enter your email address." };
+  }
+  const atIdx = email.indexOf("@");
+  const local = atIdx > -1 ? email.slice(0, atIdx) : "";
+  if (
+    email.length > 254 ||
+    local.length === 0 ||
+    local.length > 64 ||
+    local.startsWith(".") ||
+    local.endsWith(".") ||
+    local.includes("..") ||
+    !_EMAIL_STRICT_RE.test(email)
+  ) {
+    return {
+      valid: false,
+      email,
+      error: "Enter a valid email address (e.g. you@domain.com).",
+    };
+  }
+  return { valid: true, email, error: "" };
+}
+
+function evaluatePasswordStrength(password) {
+  const pw = String(password || "");
+  const rules = {
+    length: pw.length >= 8,
+    upper: /[A-Z]/.test(pw),
+    lower: /[a-z]/.test(pw),
+    number: /[0-9]/.test(pw),
+    special: /[^A-Za-z0-9\s]/.test(pw),
+  };
+  const score = Object.values(rules).filter(Boolean).length;
+  return { rules, score, valid: score === 5 };
+}
+
+function formatSupabaseAuthError(error, context = "auth") {
+  const rawMsg = String(error?.message || "").trim();
+  const code = String(error?.code || "")
+    .trim()
+    .toLowerCase();
+  const lower = rawMsg.toLowerCase();
+
+  if (
+    lower.includes("failed to fetch") ||
+    lower.includes("networkerror") ||
+    lower.includes("network error") ||
+    lower.includes("load failed")
+  ) {
+    return {
+      isUnconfirmed: false,
+      message:
+        "Network error. Please check your internet connection and try again.",
+    };
+  }
+  if (code === "email_not_confirmed" || lower.includes("email not confirmed")) {
+    return {
+      isUnconfirmed: true,
+      message:
+        "Email not confirmed yet. Please verify your email with the 6-digit code.",
+    };
+  }
+  if (
+    code === "invalid_credentials" ||
+    lower.includes("invalid login credentials") ||
+    lower.includes("invalid_credentials")
+  ) {
+    return {
+      isUnconfirmed: false,
+      message:
+        "Invalid email or password. Please check your credentials and try again.",
+    };
+  }
+  if (
+    code === "same_password" ||
+    lower.includes("different from the old password") ||
+    lower.includes("same as the old password")
+  ) {
+    return {
+      isUnconfirmed: false,
+      message: "New password must be different from your current password.",
+    };
+  }
+  if (
+    code === "weak_password" ||
+    lower.includes("password should be at least") ||
+    lower.includes("weak password")
+  ) {
+    return {
+      isUnconfirmed: false,
+      message:
+        "Password is too weak. Please meet all strong password requirements.",
+    };
+  }
+  if (
+    code === "user_already_exists" ||
+    code === "email_exists" ||
+    lower.includes("already registered") ||
+    lower.includes("already exists")
+  ) {
+    return {
+      isUnconfirmed: false,
+      message:
+        "An account with this email already exists. Try logging in instead.",
+    };
+  }
+  if (
+    code === "over_email_send_rate_limit" ||
+    code === "over_request_rate_limit" ||
+    error?.status === 429 ||
+    lower.includes("rate limit") ||
+    lower.includes("too many requests") ||
+    lower.includes("for security purposes, you can only request this after")
+  ) {
+    return {
+      isUnconfirmed: false,
+      isRateLimit: true,
+      message: "Too many requests. Please wait 60 seconds before trying again.",
+    };
+  }
+  if (
+    (context === "otp" || context === "recovery") &&
+    (code === "otp_expired" ||
+      lower.includes("expired") ||
+      lower.includes("invalid") ||
+      lower.includes("token"))
+  ) {
+    const resendHint = context === "recovery" ? "Resend Code" : "Resend OTP";
+    return {
+      isUnconfirmed: false,
+      message: `Invalid or expired 6-digit code. Check the digits or click ${resendHint}.`,
+    };
+  }
+  return {
+    isUnconfirmed: false,
+    message: rawMsg || "Authentication failed. Please try again.",
+  };
+}
+
+function setFieldError(inputId, errId, message = "") {
+  const input = document.getElementById(inputId);
+  const errEl = document.getElementById(errId);
+  const hasError = Boolean(message);
+  if (errEl) {
+    errEl.textContent = message || "";
+    errEl.classList.toggle("hidden", !hasError);
+  }
+  if (input) {
+    input.classList.toggle("border-rose-500/60", hasError);
+    input.classList.toggle("border-white/[0.08]", !hasError);
+  }
+}
+
+function setAuthPasswordError(message = "") {
+  setFieldError("auth-password", "auth-password-error", message);
+}
+
+function setAuthStatusMessage(elId, message = "", type = "info") {
+  const el = document.getElementById(elId);
+  if (!el) return;
+  const cls =
+    type === "error"
+      ? "text-rose-400"
+      : type === "success"
+        ? "text-emerald-400"
+        : type === "warn"
+          ? "text-amber-300"
+          : "text-zinc-400";
+  el.className = `text-[11px] text-center leading-relaxed min-h-[1rem] ${cls}`;
+  el.textContent = message || "";
+}
+
+function setAuthModalView(viewName) {
+  const viewMap = {
+    credentials: "auth-step-credentials",
+    otp: "auth-step-otp",
+    forgot: "auth-forgot-view",
+    reset: "auth-reset-view",
+  };
+  Object.entries(viewMap).forEach(([key, id]) => {
+    document.getElementById(id)?.classList.toggle("hidden", key !== viewName);
+  });
+}
+
+function updatePasswordStrengthUI(pwOverride = null, prefix = "pw") {
+  const pw =
+    pwOverride !== null
+      ? String(pwOverride)
+      : document.getElementById(
+          prefix === "reset-pw" ? "reset-new-password" : "auth-password",
+        )?.value || "";
+  const evalResult = evaluatePasswordStrength(pw);
+
+  const ruleMap = [
+    [`${prefix}-rule-length`, evalResult.rules.length],
+    [`${prefix}-rule-upper`, evalResult.rules.upper],
+    [`${prefix}-rule-lower`, evalResult.rules.lower],
+    [`${prefix}-rule-number`, evalResult.rules.number],
+    [`${prefix}-rule-special`, evalResult.rules.special],
+  ];
+
+  ruleMap.forEach(([id, passed]) => {
+    const li = document.getElementById(id);
+    if (!li) return;
+    const icon = li.querySelector(".pw-rule-icon");
+    if (icon) icon.textContent = passed ? "✓" : "○";
+    li.classList.toggle("text-emerald-400", passed);
+    li.classList.toggle("text-zinc-500", !passed);
+  });
+
+  const tiers = [
+    { label: "Too weak", text: "text-zinc-500", bar: "bg-rose-500" },
+    { label: "Too weak", text: "text-rose-400", bar: "bg-rose-500" },
+    { label: "Weak", text: "text-rose-400", bar: "bg-rose-400" },
+    { label: "Fair", text: "text-amber-400", bar: "bg-amber-400" },
+    { label: "Good", text: "text-sky-400", bar: "bg-sky-400" },
+    { label: "Strong", text: "text-emerald-400", bar: "bg-emerald-400" },
+  ];
+  const tier = tiers[evalResult.score] || tiers[0];
+  const labelEl = document.getElementById(`${prefix}-strength-label`);
+  if (labelEl) {
+    labelEl.textContent = tier.label;
+    labelEl.className = `font-semibold ${tier.text}`;
+  }
+
+  for (let i = 1; i <= 5; i += 1) {
+    const bar = document.getElementById(`${prefix}-bar-${i}`);
+    if (!bar) continue;
+    bar.className = `h-1 rounded-full transition-colors ${
+      evalResult.score >= i ? tier.bar : "bg-white/[0.08]"
+    }`;
+  }
+
+  return evalResult;
+}
+
+function updateEmailFieldUI({
+  inputId = "auth-email",
+  errId = "auth-email-error",
+  showError = _authEmailTouched,
+} = {}) {
+  const emailInput = document.getElementById(inputId);
+  const res = validateAuthEmail(emailInput?.value || "");
+  setFieldError(inputId, errId, showError && !res.valid ? res.error : "");
+  return res;
+}
+
+function updateAuthFormValidity({ showEmailError = _authEmailTouched } = {}) {
+  const emailCheck = updateEmailFieldUI({ showError: showEmailError });
+  const pwEval = updatePasswordStrengthUI(null, "pw");
+  const submitBtn = document.getElementById("btn-email-submit");
+
+  if (submitBtn && !_isAuthSubmitting) {
+    if (activeAuthTab === "signup") {
+      submitBtn.disabled = !(emailCheck.valid && pwEval.valid);
+    } else {
+      submitBtn.disabled = false;
+    }
+  }
+  return { emailCheck, pwEval };
+}
+
+function resetAuthPasswordVisibility(
+  inputId = "auth-password",
+  toggleBtnId = "toggle-auth-password",
+) {
+  const input = document.getElementById(inputId);
+  const toggleBtn = document.getElementById(toggleBtnId);
+  const eyeOpen =
+    toggleBtn?.querySelector?.(".pw-eye-open") ||
+    (inputId === "auth-password"
+      ? document.getElementById("auth-pw-eye-open")
+      : null);
+  const eyeClosed =
+    toggleBtn?.querySelector?.(".pw-eye-closed") ||
+    (inputId === "auth-password"
+      ? document.getElementById("auth-pw-eye-closed")
+      : null);
+  if (input) input.type = "password";
+  if (toggleBtn) {
+    toggleBtn.setAttribute("aria-label", "Show password");
+    toggleBtn.setAttribute("aria-pressed", "false");
+  }
+  eyeOpen?.classList.remove("hidden");
+  eyeClosed?.classList.add("hidden");
+}
+
+function toggleAuthPasswordVisibility(
+  inputId = "auth-password",
+  toggleBtnId = "toggle-auth-password",
+) {
+  const input = document.getElementById(inputId);
+  const toggleBtn = document.getElementById(toggleBtnId);
+  const eyeOpen =
+    toggleBtn?.querySelector?.(".pw-eye-open") ||
+    (inputId === "auth-password"
+      ? document.getElementById("auth-pw-eye-open")
+      : null);
+  const eyeClosed =
+    toggleBtn?.querySelector?.(".pw-eye-closed") ||
+    (inputId === "auth-password"
+      ? document.getElementById("auth-pw-eye-closed")
+      : null);
+  if (!input) return;
+  const showing = input.type === "text";
+  input.type = showing ? "password" : "text";
+  if (toggleBtn) {
+    toggleBtn.setAttribute(
+      "aria-label",
+      showing ? "Show password" : "Hide password",
+    );
+    toggleBtn.setAttribute("aria-pressed", String(!showing));
+  }
+  eyeOpen?.classList.toggle("hidden", !showing);
+  eyeClosed?.classList.toggle("hidden", showing);
+}
+
+function hideUnconfirmedLoginBox() {
+  pendingUnconfirmedEmail = "";
+  document.getElementById("auth-unconfirmed-box")?.classList.add("hidden");
+}
+
+function stopOtpResendCooldown() {
+  if (_otpResendTimerId) {
+    clearInterval(_otpResendTimerId);
+    _otpResendTimerId = null;
+  }
+  _otpResendSeconds = 0;
+  const resendBtn = document.getElementById("btn-resend-otp");
+  if (resendBtn) {
+    resendBtn.disabled = false;
+    resendBtn.textContent = "Resend OTP";
+  }
+}
+
+function startOtpResendCooldown(seconds = 60) {
+  stopOtpResendCooldown();
+  _otpResendSeconds = Math.max(1, Number(seconds) || 60);
+  const resendBtn = document.getElementById("btn-resend-otp");
+  const render = () => {
+    if (!resendBtn) return;
+    if (_otpResendSeconds > 0) {
+      resendBtn.disabled = true;
+      resendBtn.textContent = `Resend OTP in ${_otpResendSeconds}s`;
+    } else {
+      stopOtpResendCooldown();
+    }
+  };
+  render();
+  _otpResendTimerId = setInterval(() => {
+    _otpResendSeconds -= 1;
+    render();
+  }, 1000);
+}
+
+function stopResetResendCooldown() {
+  if (_resetResendTimerId) {
+    clearInterval(_resetResendTimerId);
+    _resetResendTimerId = null;
+  }
+  _resetResendSeconds = 0;
+  const resendBtn = document.getElementById("btn-reset-resend-otp");
+  if (resendBtn) {
+    resendBtn.disabled = false;
+    resendBtn.textContent = "Resend Code";
+  }
+}
+
+function startResetResendCooldown(seconds = 60) {
+  stopResetResendCooldown();
+  _resetResendSeconds = Math.max(1, Number(seconds) || 60);
+  const resendBtn = document.getElementById("btn-reset-resend-otp");
+  const render = () => {
+    if (!resendBtn) return;
+    if (_resetResendSeconds > 0) {
+      resendBtn.disabled = true;
+      resendBtn.textContent = `Resend Code in ${_resetResendSeconds}s`;
+    } else {
+      stopResetResendCooldown();
+    }
+  };
+  render();
+  _resetResendTimerId = setInterval(() => {
+    _resetResendSeconds -= 1;
+    render();
+  }, 1000);
+}
+
+function getOtpInputs(selector = "#otp-inputs .otp-digit-input") {
+  return Array.from(document.querySelectorAll(selector));
+}
+
+function getOtpCodeValue(selector = "#otp-inputs .otp-digit-input") {
+  return getOtpInputs(selector)
+    .map((el) => el.value.trim())
+    .join("");
+}
+
+function syncOtpVerifyButtonState() {
+  const verifyBtn = document.getElementById("btn-verify-otp");
+  if (!verifyBtn) return;
+  const code = getOtpCodeValue("#otp-inputs .otp-digit-input");
+  verifyBtn.disabled = !/^\d{6}$/.test(code);
+}
+
+function clearOtpInputs(selector = "#otp-inputs .otp-digit-input") {
+  getOtpInputs(selector).forEach((input) => {
+    input.value = "";
+    input.disabled = false;
+  });
+  if (selector === "#otp-inputs .otp-digit-input") {
+    syncOtpVerifyButtonState();
+  }
+}
+
+function bindOtpInputGroup(inputs, { onSync, onEnter } = {}) {
+  inputs.forEach((input, idx) => {
+    if (input.dataset.boundOtp) return;
+    input.dataset.boundOtp = "1";
+
+    input.addEventListener("focus", () => {
+      input.select();
+    });
+
+    input.addEventListener("input", (e) => {
+      const digits = String(e.target.value || "").replace(/\D/g, "");
+      if (!digits) {
+        e.target.value = "";
+        if (onSync) onSync();
+        return;
+      }
+      if (digits.length > 1) {
+        for (let i = 0; i < digits.length && idx + i < inputs.length; i += 1) {
+          inputs[idx + i].value = digits[i];
+        }
+        const nextIdx = Math.min(inputs.length - 1, idx + digits.length);
+        inputs[nextIdx]?.focus();
+      } else {
+        e.target.value = digits;
+        if (idx < inputs.length - 1) {
+          inputs[idx + 1]?.focus();
+        }
+      }
+      if (onSync) onSync();
+    });
+
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Backspace") {
+        if (input.value) {
+          input.value = "";
+          if (onSync) onSync();
+          e.preventDefault();
+          return;
+        }
+        if (idx > 0) {
+          e.preventDefault();
+          inputs[idx - 1].value = "";
+          inputs[idx - 1].focus();
+          if (onSync) onSync();
+        }
+      } else if (e.key === "ArrowLeft" && idx > 0) {
+        e.preventDefault();
+        inputs[idx - 1].focus();
+      } else if (e.key === "ArrowRight" && idx < inputs.length - 1) {
+        e.preventDefault();
+        inputs[idx + 1].focus();
+      } else if (e.key === "Enter" && typeof onEnter === "function") {
+        onEnter(e);
+      }
+    });
+
+    input.addEventListener("paste", (e) => {
+      const text = e.clipboardData?.getData("text") || "";
+      const digits = text.replace(/\D/g, "").slice(0, 6);
+      if (!digits) return;
+      e.preventDefault();
+      const startIdx = digits.length >= 6 || idx === 0 ? 0 : idx;
+      for (
+        let i = 0;
+        i < digits.length && startIdx + i < inputs.length;
+        i += 1
+      ) {
+        inputs[startIdx + i].value = digits[i];
+      }
+      const focusIdx = Math.min(
+        inputs.length - 1,
+        startIdx + digits.length - 1,
+      );
+      inputs[focusIdx]?.focus();
+      if (onSync) onSync();
+    });
+  });
+}
+
+function showOtpVerificationStep(
+  email,
+  { startCooldown = true, message = "", messageType = "info" } = {},
+) {
+  pendingOtpEmail = normalizeAuthEmail(email);
+  const targetEmailEl = document.getElementById("otp-target-email");
+  const verifyBtn = document.getElementById("btn-verify-otp");
+  const backBtn = document.getElementById("btn-otp-back");
+
+  setAuthModalView("otp");
+  if (targetEmailEl) targetEmailEl.textContent = pendingOtpEmail;
+  if (verifyBtn) verifyBtn.textContent = "Verify Code";
+  if (backBtn) backBtn.disabled = false;
+
+  clearOtpInputs("#otp-inputs .otp-digit-input");
+  setAuthStatusMessage("auth-otp-msg", message, messageType);
+
+  if (startCooldown) {
+    startOtpResendCooldown(60);
+  } else {
+    stopOtpResendCooldown();
+  }
+
+  setTimeout(() => {
+    getOtpInputs("#otp-inputs .otp-digit-input")[0]?.focus();
+  }, 40);
+}
+
+function returnFromOtpStep() {
+  const savedEmail = pendingOtpEmail;
+  stopOtpResendCooldown();
+  clearOtpInputs("#otp-inputs .otp-digit-input");
+  setAuthStatusMessage("auth-otp-msg", "");
+
+  switchAuthTab("signup");
+  const emailInput = document.getElementById("auth-email");
+  if (emailInput && savedEmail) {
+    emailInput.value = savedEmail;
+  }
+  _authEmailTouched = false;
+  updateAuthFormValidity({ showEmailError: false });
+  emailInput?.focus();
+}
+
+function resetForgotAndResetViews() {
+  stopResetResendCooldown();
+  pendingResetEmail = "";
+  _recoveryOtpVerifiedEmail = "";
+  _recoveryOtpVerifiedToken = "";
+  _forgotEmailTouched = false;
+  _isForgotSubmitting = false;
+  _isResetSubmitting = false;
+
+  const forgotEmail = document.getElementById("auth-forgot-email");
+  const forgotBtn = document.getElementById("btn-forgot-submit");
+  const resetNewPw = document.getElementById("reset-new-password");
+  const resetConfirmPw = document.getElementById("reset-confirm-password");
+  const resetBtn = document.getElementById("btn-reset-submit");
+  const resetBackBtn = document.getElementById("btn-reset-change-email");
+
+  if (forgotEmail) forgotEmail.value = "";
+  if (forgotBtn) {
+    forgotBtn.disabled = false;
+    forgotBtn.textContent = "Send Reset Code";
+  }
+  if (resetNewPw) {
+    resetNewPw.value = "";
+    resetNewPw.disabled = false;
+  }
+  if (resetConfirmPw) {
+    resetConfirmPw.value = "";
+    resetConfirmPw.disabled = false;
+  }
+  if (resetBtn) {
+    resetBtn.disabled = false;
+    resetBtn.textContent = "Update Password";
+  }
+  if (resetBackBtn) resetBackBtn.disabled = false;
+
+  setFieldError("auth-forgot-email", "auth-forgot-email-error", "");
+  setFieldError("reset-new-password", "reset-new-password-error", "");
+  setFieldError("reset-confirm-password", "reset-confirm-error", "");
+  setAuthStatusMessage("auth-forgot-msg", "");
+  setAuthStatusMessage("auth-reset-msg", "");
+  clearOtpInputs("#reset-otp-inputs .reset-otp-digit-input");
+  resetAuthPasswordVisibility(
+    "reset-new-password",
+    "toggle-reset-new-password",
+  );
+  resetAuthPasswordVisibility(
+    "reset-confirm-password",
+    "toggle-reset-confirm-password",
+  );
+  updatePasswordStrengthUI("", "reset-pw");
+}
+
+function openForgotPasswordView() {
+  const currentTypedEmail = normalizeAuthEmail(
+    document.getElementById("auth-email")?.value || pendingResetEmail || "",
+  );
+  stopResetResendCooldown();
+  _forgotEmailTouched = false;
+  _isForgotSubmitting = false;
+
+  const forgotEmail = document.getElementById("auth-forgot-email");
+  const forgotBtn = document.getElementById("btn-forgot-submit");
+  if (forgotEmail) forgotEmail.value = currentTypedEmail;
+  if (forgotBtn) {
+    forgotBtn.disabled = false;
+    forgotBtn.textContent = "Send Reset Code";
+  }
+  setFieldError("auth-forgot-email", "auth-forgot-email-error", "");
+  setAuthStatusMessage("auth-forgot-msg", "");
+  setAuthModalView("forgot");
+  setTimeout(() => {
+    document.getElementById("auth-forgot-email")?.focus();
+  }, 30);
+}
+
+function returnToLoginFromForgot() {
+  const forgotVal = normalizeAuthEmail(
+    document.getElementById("auth-forgot-email")?.value || "",
+  );
+  resetForgotAndResetViews();
+  switchAuthTab("login");
+  const emailInput = document.getElementById("auth-email");
+  if (emailInput && forgotVal) {
+    emailInput.value = forgotVal;
+  }
+  _authEmailTouched = false;
+  updateAuthFormValidity({ showEmailError: false });
+  emailInput?.focus();
+}
+
+function showResetPasswordView(
+  email,
+  { startCooldown = true, message = "", messageType = "info" } = {},
+) {
+  pendingResetEmail = normalizeAuthEmail(email);
+  _recoveryOtpVerifiedEmail = "";
+  _recoveryOtpVerifiedToken = "";
+  _isResetSubmitting = false;
+
+  const targetEmailEl = document.getElementById("reset-target-email");
+  const resetNewPw = document.getElementById("reset-new-password");
+  const resetConfirmPw = document.getElementById("reset-confirm-password");
+  const resetBtn = document.getElementById("btn-reset-submit");
+  const resetBackBtn = document.getElementById("btn-reset-change-email");
+
+  if (targetEmailEl) targetEmailEl.textContent = pendingResetEmail;
+  if (resetNewPw) {
+    resetNewPw.value = "";
+    resetNewPw.disabled = false;
+  }
+  if (resetConfirmPw) {
+    resetConfirmPw.value = "";
+    resetConfirmPw.disabled = false;
+  }
+  if (resetBtn) {
+    resetBtn.disabled = false;
+    resetBtn.textContent = "Update Password";
+  }
+  if (resetBackBtn) resetBackBtn.disabled = false;
+
+  setFieldError("reset-new-password", "reset-new-password-error", "");
+  setFieldError("reset-confirm-password", "reset-confirm-error", "");
+  clearOtpInputs("#reset-otp-inputs .reset-otp-digit-input");
+  resetAuthPasswordVisibility(
+    "reset-new-password",
+    "toggle-reset-new-password",
+  );
+  resetAuthPasswordVisibility(
+    "reset-confirm-password",
+    "toggle-reset-confirm-password",
+  );
+  updatePasswordStrengthUI("", "reset-pw");
+  setAuthStatusMessage("auth-reset-msg", message, messageType);
+  setAuthModalView("reset");
+
+  if (startCooldown) {
+    startResetResendCooldown(60);
+  } else {
+    stopResetResendCooldown();
+  }
+
+  setTimeout(() => {
+    getOtpInputs("#reset-otp-inputs .reset-otp-digit-input")[0]?.focus();
+  }, 40);
+}
+
+function returnToForgotFromReset() {
+  const savedEmail = pendingResetEmail;
+  stopResetResendCooldown();
+  clearOtpInputs("#reset-otp-inputs .reset-otp-digit-input");
+  const resetNewPw = document.getElementById("reset-new-password");
+  const resetConfirmPw = document.getElementById("reset-confirm-password");
+  if (resetNewPw) resetNewPw.value = "";
+  if (resetConfirmPw) resetConfirmPw.value = "";
+  setFieldError("reset-new-password", "reset-new-password-error", "");
+  setFieldError("reset-confirm-password", "reset-confirm-error", "");
+  setAuthStatusMessage("auth-reset-msg", "");
+  resetAuthPasswordVisibility(
+    "reset-new-password",
+    "toggle-reset-new-password",
+  );
+  resetAuthPasswordVisibility(
+    "reset-confirm-password",
+    "toggle-reset-confirm-password",
+  );
+  updatePasswordStrengthUI("", "reset-pw");
+
+  const forgotEmail = document.getElementById("auth-forgot-email");
+  if (forgotEmail && savedEmail) forgotEmail.value = savedEmail;
+  const forgotBtn = document.getElementById("btn-forgot-submit");
+  if (forgotBtn) {
+    forgotBtn.disabled = false;
+    forgotBtn.textContent = "Send Reset Code";
+  }
+  setFieldError("auth-forgot-email", "auth-forgot-email-error", "");
+  setAuthStatusMessage("auth-forgot-msg", "");
+  setAuthModalView("forgot");
+  forgotEmail?.focus();
+}
 
 function clearSignupConsentHighlight() {
   const labelEl = document.getElementById("signup-consent-label");
   if (labelEl) {
-    labelEl.classList.remove("border-rose-500/60", "bg-rose-500/10", "text-rose-200");
+    labelEl.classList.remove(
+      "border-rose-500/60",
+      "bg-rose-500/10",
+      "text-rose-200",
+    );
     labelEl.classList.add("border-transparent", "text-zinc-400");
   }
 }
@@ -257,12 +1162,16 @@ function switchAuthTab(tab) {
   activeAuthTab = tab === "signup" ? "signup" : "login";
   const isSignup = activeAuthTab === "signup";
 
+  setAuthModalView("credentials");
+
   const loginTabBtn = document.getElementById("auth-tab-login");
   const signupTabBtn = document.getElementById("auth-tab-signup");
   const titleEl = document.getElementById("auth-modal-title");
   const subtitleEl = document.getElementById("auth-modal-subtitle");
   const passwordLabel = document.getElementById("auth-password-label");
+  const forgotLink = document.getElementById("btn-forgot-password-link");
   const passwordInput = document.getElementById("auth-password");
+  const passwordRulesBox = document.getElementById("signup-password-rules");
   const consentRow = document.getElementById("signup-consent-row");
   const submitBtn = document.getElementById("btn-email-submit");
   const msgEl = document.getElementById("auth-msg");
@@ -281,7 +1190,9 @@ function switchAuthTab(tab) {
   }
 
   if (titleEl) {
-    titleEl.textContent = isSignup ? "Create your LeeIQ account" : "Sign in to LeeIQ";
+    titleEl.textContent = isSignup
+      ? "Create your Lee IQ account"
+      : "Sign in to Lee IQ";
   }
   if (subtitleEl) {
     subtitleEl.textContent = isSignup
@@ -290,34 +1201,248 @@ function switchAuthTab(tab) {
   }
   if (passwordLabel) {
     passwordLabel.innerHTML = isSignup
-      ? 'Password <span class="text-zinc-500 font-normal">(min 6 characters)</span>'
-      : 'Password <span class="text-zinc-500 font-normal">(optional for magic link)</span>';
+      ? 'Password <span class="text-zinc-500 font-normal">(strong password required)</span>'
+      : "Password";
+  }
+  if (forgotLink) {
+    forgotLink.classList.toggle("hidden", isSignup);
   }
   if (passwordInput) {
     passwordInput.autocomplete = isSignup ? "new-password" : "current-password";
-    passwordInput.placeholder = isSignup ? "Create a password (min 6 chars)" : "Leave blank for magic link";
-    passwordInput.required = isSignup;
+    passwordInput.placeholder = isSignup
+      ? "Create a strong password"
+      : "Enter your password";
+    passwordInput.required = true;
+    if (isSignup) {
+      passwordInput.setAttribute("minlength", "8");
+    } else {
+      passwordInput.removeAttribute("minlength");
+    }
+  }
+  if (passwordRulesBox) {
+    passwordRulesBox.classList.toggle("hidden", !isSignup);
   }
   if (consentRow) {
     consentRow.classList.toggle("hidden", !isSignup);
   }
   if (submitBtn) {
-    submitBtn.textContent = isSignup ? "Create Free Account" : "Sign In / Send Magic Link";
+    submitBtn.textContent = isSignup ? "Create Free Account" : "Log In";
   }
   if (msgEl) {
     msgEl.textContent = "";
   }
+  hideUnconfirmedLoginBox();
+  setAuthPasswordError("");
+  resetAuthPasswordVisibility("auth-password", "toggle-auth-password");
   resetSignupConsentCheckbox();
+  updateAuthFormValidity({ showEmailError: _authEmailTouched });
 }
 
 function openAuthModal(tab = "login") {
+  _authEmailTouched = false;
+  _isAuthSubmitting = false;
+  _holdAuthModalClose = false;
+  if (_otpSuccessRedirectTimer) {
+    clearTimeout(_otpSuccessRedirectTimer);
+    _otpSuccessRedirectTimer = null;
+  }
+  if (_resetSuccessRedirectTimer) {
+    clearTimeout(_resetSuccessRedirectTimer);
+    _resetSuccessRedirectTimer = null;
+  }
+  resetForgotAndResetViews();
+  const emailInput = document.getElementById("auth-email");
+  const passwordInput = document.getElementById("auth-password");
+  if (emailInput) emailInput.value = "";
+  if (passwordInput) passwordInput.value = "";
   document.getElementById("auth-modal")?.classList.remove("hidden");
   switchAuthTab(tab === "signup" ? "signup" : "login");
+  setTimeout(() => {
+    document.getElementById("auth-email")?.focus();
+  }, 30);
 }
 
 function closeAuthModal() {
+  _holdAuthModalClose = false;
+  _isAuthSubmitting = false;
+  _authEmailTouched = false;
+  if (_otpSuccessRedirectTimer) {
+    clearTimeout(_otpSuccessRedirectTimer);
+    _otpSuccessRedirectTimer = null;
+  }
+  if (_resetSuccessRedirectTimer) {
+    clearTimeout(_resetSuccessRedirectTimer);
+    _resetSuccessRedirectTimer = null;
+  }
+  stopOtpResendCooldown();
+  clearOtpInputs("#otp-inputs .otp-digit-input");
+  setAuthStatusMessage("auth-otp-msg", "");
+  resetForgotAndResetViews();
+  hideUnconfirmedLoginBox();
+  setAuthPasswordError("");
+  resetAuthPasswordVisibility("auth-password", "toggle-auth-password");
+  const passwordInput = document.getElementById("auth-password");
+  if (passwordInput) passwordInput.value = "";
+  setAuthModalView("credentials");
   document.getElementById("auth-modal")?.classList.add("hidden");
   resetSignupConsentCheckbox();
+}
+
+function initAuthModalListeners() {
+  const emailInput = document.getElementById("auth-email");
+  const passwordInput = document.getElementById("auth-password");
+  const consentBox = document.getElementById("signup-terms-consent");
+  const forgotEmailInput = document.getElementById("auth-forgot-email");
+  const resetNewPwInput = document.getElementById("reset-new-password");
+  const resetConfirmPwInput = document.getElementById("reset-confirm-password");
+
+  if (emailInput && !emailInput.dataset.boundAuth) {
+    emailInput.dataset.boundAuth = "1";
+    emailInput.addEventListener("input", () => {
+      hideUnconfirmedLoginBox();
+      const msgEl = document.getElementById("auth-msg");
+      if (msgEl && !msgEl.textContent.includes("Terms of Service")) {
+        msgEl.textContent = "";
+      }
+      updateAuthFormValidity({ showEmailError: _authEmailTouched });
+    });
+    emailInput.addEventListener("blur", () => {
+      const normalized = normalizeAuthEmail(emailInput.value);
+      if (emailInput.value !== normalized) {
+        emailInput.value = normalized;
+      }
+      if (normalized.length > 0) {
+        _authEmailTouched = true;
+      }
+      updateAuthFormValidity({ showEmailError: _authEmailTouched });
+    });
+  }
+
+  if (passwordInput && !passwordInput.dataset.boundAuth) {
+    passwordInput.dataset.boundAuth = "1";
+    passwordInput.addEventListener("input", () => {
+      setAuthPasswordError("");
+      hideUnconfirmedLoginBox();
+      const msgEl = document.getElementById("auth-msg");
+      if (msgEl && !msgEl.textContent.includes("Terms of Service")) {
+        msgEl.textContent = "";
+      }
+      updateAuthFormValidity({ showEmailError: _authEmailTouched });
+    });
+  }
+
+  if (consentBox && !consentBox.dataset.boundAuth) {
+    consentBox.dataset.boundAuth = "1";
+    consentBox.checked = false;
+    consentBox.addEventListener("change", () => {
+      const labelEl = document.getElementById("signup-consent-label");
+      const msgEl = document.getElementById("auth-msg");
+      if (consentBox.checked) {
+        if (labelEl) {
+          labelEl.classList.remove(
+            "border-rose-500/60",
+            "bg-rose-500/10",
+            "text-rose-200",
+          );
+          labelEl.classList.add("border-transparent", "text-zinc-400");
+        }
+        if (msgEl && msgEl.textContent.includes("Terms of Service")) {
+          msgEl.textContent = "";
+        }
+      }
+    });
+  }
+
+  if (forgotEmailInput && !forgotEmailInput.dataset.boundForgot) {
+    forgotEmailInput.dataset.boundForgot = "1";
+    forgotEmailInput.addEventListener("input", () => {
+      setAuthStatusMessage("auth-forgot-msg", "");
+      if (_forgotEmailTouched) {
+        updateEmailFieldUI({
+          inputId: "auth-forgot-email",
+          errId: "auth-forgot-email-error",
+          showError: true,
+        });
+      } else {
+        setFieldError("auth-forgot-email", "auth-forgot-email-error", "");
+      }
+    });
+    forgotEmailInput.addEventListener("blur", () => {
+      const normalized = normalizeAuthEmail(forgotEmailInput.value);
+      if (forgotEmailInput.value !== normalized) {
+        forgotEmailInput.value = normalized;
+      }
+      if (normalized.length > 0) {
+        _forgotEmailTouched = true;
+      }
+      updateEmailFieldUI({
+        inputId: "auth-forgot-email",
+        errId: "auth-forgot-email-error",
+        showError: _forgotEmailTouched,
+      });
+    });
+  }
+
+  if (resetNewPwInput && !resetNewPwInput.dataset.boundReset) {
+    resetNewPwInput.dataset.boundReset = "1";
+    resetNewPwInput.addEventListener("input", () => {
+      setFieldError("reset-new-password", "reset-new-password-error", "");
+      setAuthStatusMessage("auth-reset-msg", "");
+      updatePasswordStrengthUI(resetNewPwInput.value, "reset-pw");
+      const confirmVal = resetConfirmPwInput?.value || "";
+      if (confirmVal) {
+        setFieldError(
+          "reset-confirm-password",
+          "reset-confirm-error",
+          resetNewPwInput.value === confirmVal ? "" : "Passwords do not match.",
+        );
+      }
+    });
+  }
+
+  if (resetConfirmPwInput && !resetConfirmPwInput.dataset.boundReset) {
+    resetConfirmPwInput.dataset.boundReset = "1";
+    resetConfirmPwInput.addEventListener("input", () => {
+      setAuthStatusMessage("auth-reset-msg", "");
+      const newVal = resetNewPwInput?.value || "";
+      const confirmVal = resetConfirmPwInput.value;
+      if (!confirmVal || newVal === confirmVal) {
+        setFieldError("reset-confirm-password", "reset-confirm-error", "");
+      } else {
+        setFieldError(
+          "reset-confirm-password",
+          "reset-confirm-error",
+          "Passwords do not match.",
+        );
+      }
+    });
+  }
+
+  bindOtpInputGroup(getOtpInputs("#otp-inputs .otp-digit-input"), {
+    onSync: syncOtpVerifyButtonState,
+    onEnter: (e) => {
+      if (/^\d{6}$/.test(getOtpCodeValue("#otp-inputs .otp-digit-input"))) {
+        e.preventDefault();
+        document.getElementById("btn-verify-otp")?.click();
+      }
+    },
+  });
+
+  bindOtpInputGroup(getOtpInputs("#reset-otp-inputs .reset-otp-digit-input"), {
+    onSync: () => {
+      setAuthStatusMessage("auth-reset-msg", "");
+    },
+    onEnter: (e) => {
+      if (
+        /^\d{6}$/.test(
+          getOtpCodeValue("#reset-otp-inputs .reset-otp-digit-input"),
+        )
+      ) {
+        e.preventDefault();
+        document.getElementById("reset-new-password")?.focus();
+      }
+    },
+  });
 }
 
 function validateSignupLegalConsent() {
@@ -331,17 +1456,22 @@ function validateSignupLegalConsent() {
   }
   if (labelEl) {
     labelEl.classList.remove("border-transparent", "text-zinc-400");
-    labelEl.classList.add("border-rose-500/60", "bg-rose-500/10", "text-rose-200");
+    labelEl.classList.add(
+      "border-rose-500/60",
+      "bg-rose-500/10",
+      "text-rose-200",
+    );
   }
   if (msgEl) {
     msgEl.className = "text-[11px] text-center text-rose-400 leading-relaxed";
-    msgEl.textContent = "Please agree to the Terms of Service and Privacy Policy to create an account.";
+    msgEl.textContent =
+      "Please agree to the Terms of Service and Privacy Policy to create an account.";
   }
   checkbox?.focus();
   return false;
 }
 
-// ─── 7. AUTH: OAUTH + EMAIL / PASSWORD / MAGIC LINK ──────────────────────────
+// ─── 7. AUTH: OAUTH + EMAIL / PASSWORD / OTP ─────────────────────────────────
 function isLandingPage() {
   const p = window.location.pathname || "/";
   return p === "/" || p.endsWith("/index.html") || p === "index.html";
@@ -351,7 +1481,9 @@ function getCurrentAuthRedirectUrl() {
   if (isLandingPage()) {
     return new URL("mode-selector.html", window.location.href).href;
   }
-  return window.location.origin + window.location.pathname + window.location.search;
+  return (
+    window.location.origin + window.location.pathname + window.location.search
+  );
 }
 
 async function loginWithOAuth(provider) {
@@ -376,30 +1508,45 @@ async function loginWithOAuth(provider) {
 
 async function handleEmailAuth(event) {
   event.preventDefault();
-  const email = (document.getElementById("auth-email")?.value || "").trim();
+  const emailInput = document.getElementById("auth-email");
   const password = document.getElementById("auth-password")?.value || "";
   const msgEl = document.getElementById("auth-msg");
   const btn = document.getElementById("btn-email-submit");
 
-  if (!email) {
+  _authEmailTouched = true;
+  hideUnconfirmedLoginBox();
+
+  const { emailCheck, pwEval } = updateAuthFormValidity({
+    showEmailError: true,
+  });
+  if (emailInput && emailInput.value !== emailCheck.email) {
+    emailInput.value = emailCheck.email;
+  }
+
+  if (!emailCheck.valid) {
     if (msgEl) {
       msgEl.className = "text-[11px] text-center text-rose-400";
-      msgEl.textContent = "Please enter a valid email address.";
+      msgEl.textContent = emailCheck.error;
     }
+    emailInput?.focus();
     return;
   }
 
+  const email = emailCheck.email;
+
   if (activeAuthTab === "signup") {
-    if (!validateSignupLegalConsent()) return;
-    if (password.length < 6) {
+    if (!pwEval.valid) {
       if (msgEl) {
         msgEl.className = "text-[11px] text-center text-rose-400";
-        msgEl.textContent = "Password must be at least 6 characters.";
+        msgEl.textContent =
+          "Please meet all strong password requirements above.";
       }
       document.getElementById("auth-password")?.focus();
       return;
     }
+    if (!validateSignupLegalConsent()) return;
 
+    _isAuthSubmitting = true;
     btn.disabled = true;
     btn.textContent = "Creating account...";
     if (msgEl) {
@@ -408,69 +1555,598 @@ async function handleEmailAuth(event) {
     }
 
     const acceptedAt = new Date().toISOString();
-    const { data, error } = await supabaseClient.auth.signUp({
-      email,
-      password,
-      options: {
-        data: {
-          terms_accepted: true,
-          terms_accepted_at: acceptedAt,
+    let data = null;
+    let error = null;
+    try {
+      const res = await supabaseClient.auth.signUp({
+        email,
+        password,
+        options: {
+          data: {
+            terms_accepted: true,
+            terms_accepted_at: acceptedAt,
+          },
+          emailRedirectTo: getCurrentAuthRedirectUrl(),
         },
-        emailRedirectTo: getCurrentAuthRedirectUrl(),
-      },
-    });
+      });
+      data = res.data;
+      error = res.error;
+    } catch (err) {
+      error = { message: err?.message || "Network error creating account." };
+    }
 
-    btn.disabled = false;
+    _isAuthSubmitting = false;
     btn.textContent = "Create Free Account";
+    updateAuthFormValidity({ showEmailError: true });
 
     if (error) {
+      const formatted = formatSupabaseAuthError(error, "signup");
       if (msgEl) {
         msgEl.className = "text-[11px] text-center text-rose-400";
-        msgEl.textContent = error.message;
+        msgEl.textContent = formatted.message;
       }
-    } else if (data?.session) {
+      return;
+    }
+
+    if (
+      data?.user &&
+      Array.isArray(data.user.identities) &&
+      data.user.identities.length === 0
+    ) {
+      if (msgEl) {
+        msgEl.className = "text-[11px] text-center text-rose-400";
+        msgEl.textContent =
+          "An account with this email already exists. Try logging in instead.";
+      }
+      return;
+    }
+
+    if (data?.session) {
       if (msgEl) {
         msgEl.className = "text-[11px] text-center text-emerald-400";
         msgEl.textContent = "Account created! Signing you in...";
       }
-    } else if (msgEl) {
-      msgEl.className = "text-[11px] text-center text-emerald-400";
-      msgEl.textContent = "Check your email inbox to confirm your new account!";
+      return;
     }
+
+    showOtpVerificationStep(email, {
+      startCooldown: true,
+      message: "Enter the 6-digit code sent to your inbox.",
+      messageType: "info",
+    });
     return;
   }
 
+  if (!password) {
+    setAuthPasswordError("Please enter your password.");
+    if (msgEl) {
+      msgEl.className = "text-[11px] text-center text-rose-400";
+      msgEl.textContent = "Please enter your password.";
+    }
+    document.getElementById("auth-password")?.focus();
+    return;
+  }
+  setAuthPasswordError("");
+
+  _isAuthSubmitting = true;
   btn.disabled = true;
-  btn.textContent = password ? "Signing in..." : "Sending link...";
+  btn.textContent = "Logging in...";
   if (msgEl) {
     msgEl.className = "text-[11px] text-center text-zinc-400";
     msgEl.textContent = "";
   }
 
   let authError = null;
-  if (password) {
-    const res = await supabaseClient.auth.signInWithPassword({ email, password });
-    authError = res.error;
-  } else {
-    const res = await supabaseClient.auth.signInWithOtp({
+  try {
+    const res = await supabaseClient.auth.signInWithPassword({
       email,
-      options: { emailRedirectTo: getCurrentAuthRedirectUrl() },
+      password,
     });
     authError = res.error;
+  } catch (err) {
+    authError = { message: err?.message || "Network error during sign-in." };
   }
 
+  _isAuthSubmitting = false;
   btn.disabled = false;
-  btn.textContent = "Sign In / Send Magic Link";
+  btn.textContent = "Log In";
 
   if (authError) {
+    const formatted = formatSupabaseAuthError(authError, "login");
+    if (formatted.isUnconfirmed) {
+      pendingUnconfirmedEmail = email;
+      if (msgEl) {
+        msgEl.className = "text-[11px] text-center text-amber-300";
+        msgEl.textContent = formatted.message;
+      }
+      document
+        .getElementById("auth-unconfirmed-box")
+        ?.classList.remove("hidden");
+    } else if (msgEl) {
+      msgEl.className = "text-[11px] text-center text-rose-400";
+      msgEl.textContent = formatted.message;
+    }
+  }
+}
+
+async function resendAndOpenOtpFromLogin() {
+  const email = normalizeAuthEmail(
+    pendingUnconfirmedEmail ||
+      document.getElementById("auth-email")?.value ||
+      "",
+  );
+  const resendBtn = document.getElementById("btn-unconfirmed-resend");
+  const msgEl = document.getElementById("auth-msg");
+  if (!email) return;
+
+  if (resendBtn) {
+    resendBtn.disabled = true;
+    resendBtn.textContent = "Sending OTP...";
+  }
+
+  let resendError = null;
+  try {
+    const res = await supabaseClient.auth.resend({
+      type: "signup",
+      email,
+    });
+    resendError = res.error;
+  } catch (err) {
+    resendError = {
+      message: err?.message || "Could not resend verification code.",
+    };
+  }
+
+  if (resendBtn) {
+    resendBtn.disabled = false;
+    resendBtn.textContent = "Resend OTP & Verify Email";
+  }
+
+  if (resendError) {
+    const formatted = formatSupabaseAuthError(resendError, "resend");
+    if (formatted.isRateLimit) {
+      hideUnconfirmedLoginBox();
+      showOtpVerificationStep(email, {
+        startCooldown: true,
+        message:
+          "A code was recently sent. Enter your 6-digit code or wait to resend.",
+        messageType: "info",
+      });
+      return;
+    }
     if (msgEl) {
       msgEl.className = "text-[11px] text-center text-rose-400";
-      msgEl.textContent = authError.message;
+      msgEl.textContent = formatted.message;
     }
-  } else if (!password && msgEl) {
-    msgEl.className = "text-[11px] text-center text-emerald-400";
-    msgEl.textContent = "Check your email inbox for your magic link!";
+    return;
   }
+
+  hideUnconfirmedLoginBox();
+  showOtpVerificationStep(email, {
+    startCooldown: true,
+    message: "Verification code sent! Check your inbox.",
+    messageType: "success",
+  });
+}
+
+async function handleOtpVerifySubmit(event) {
+  event.preventDefault();
+  const token = getOtpCodeValue();
+  const otpMsgEl = document.getElementById("auth-otp-msg");
+  const verifyBtn = document.getElementById("btn-verify-otp");
+  const backBtn = document.getElementById("btn-otp-back");
+
+  if (!pendingOtpEmail || !/^\d{6}$/.test(token)) {
+    if (otpMsgEl) {
+      otpMsgEl.className =
+        "text-[11px] text-center text-rose-400 leading-relaxed min-h-[1rem]";
+      otpMsgEl.textContent = "Please enter the full 6-digit verification code.";
+    }
+    return;
+  }
+
+  _holdAuthModalClose = true;
+  if (verifyBtn) {
+    verifyBtn.disabled = true;
+    verifyBtn.textContent = "Verifying...";
+  }
+  if (backBtn) backBtn.disabled = true;
+  if (otpMsgEl) {
+    otpMsgEl.className =
+      "text-[11px] text-center text-zinc-400 leading-relaxed min-h-[1rem]";
+    otpMsgEl.textContent = "";
+  }
+
+  let data = null;
+  let error = null;
+  try {
+    const res = await supabaseClient.auth.verifyOtp({
+      email: pendingOtpEmail,
+      token,
+      type: "signup",
+    });
+    data = res.data;
+    error = res.error;
+  } catch (err) {
+    error = { message: err?.message || "Network error verifying code." };
+  }
+
+  if (error) {
+    _holdAuthModalClose = false;
+    if (backBtn) backBtn.disabled = false;
+    if (verifyBtn) {
+      verifyBtn.textContent = "Verify Code";
+      syncOtpVerifyButtonState();
+    }
+    const formatted = formatSupabaseAuthError(error, "otp");
+    if (otpMsgEl) {
+      otpMsgEl.className =
+        "text-[11px] text-center text-rose-400 leading-relaxed min-h-[1rem]";
+      otpMsgEl.textContent = formatted.message;
+    }
+    getOtpInputs()[0]?.focus();
+    return;
+  }
+
+  stopOtpResendCooldown();
+  getOtpInputs().forEach((inp) => {
+    inp.disabled = true;
+  });
+  if (verifyBtn) {
+    verifyBtn.disabled = true;
+    verifyBtn.textContent = "Verified ✓";
+  }
+  if (otpMsgEl) {
+    otpMsgEl.className =
+      "text-[11px] text-center text-emerald-400 font-medium leading-relaxed min-h-[1rem]";
+    otpMsgEl.textContent = "Email verified! Signing you into Lee IQ...";
+  }
+
+  if (data?.session) {
+    currentSession = data.session;
+    currentUser = data.session.user || data.user || currentUser;
+  } else if (data?.user) {
+    currentUser = data.user;
+  }
+
+  _otpSuccessRedirectTimer = setTimeout(() => {
+    _otpSuccessRedirectTimer = null;
+    _holdAuthModalClose = false;
+    const verifiedUser = data?.user || data?.session?.user || currentUser;
+    if (verifiedUser) {
+      updateAuthUI(verifiedUser);
+      showToast("Email verified! Welcome to Lee IQ.", "success");
+    } else {
+      closeAuthModal();
+    }
+  }, 850);
+}
+
+async function handleResendOtp() {
+  if (_otpResendSeconds > 0 || !pendingOtpEmail) return;
+  const resendBtn = document.getElementById("btn-resend-otp");
+  const otpMsgEl = document.getElementById("auth-otp-msg");
+
+  if (resendBtn) {
+    resendBtn.disabled = true;
+    resendBtn.textContent = "Sending...";
+  }
+
+  let error = null;
+  try {
+    const res = await supabaseClient.auth.resend({
+      type: "signup",
+      email: pendingOtpEmail,
+    });
+    error = res.error;
+  } catch (err) {
+    error = { message: err?.message || "Failed to resend code." };
+  }
+
+  if (error) {
+    const formatted = formatSupabaseAuthError(error, "resend");
+    if (otpMsgEl) {
+      otpMsgEl.className =
+        "text-[11px] text-center text-rose-400 leading-relaxed min-h-[1rem]";
+      otpMsgEl.textContent = formatted.message;
+    }
+    if (formatted.isRateLimit) {
+      startOtpResendCooldown(60);
+    } else if (resendBtn) {
+      resendBtn.disabled = false;
+      resendBtn.textContent = "Resend OTP";
+    }
+    return;
+  }
+
+  if (otpMsgEl) {
+    otpMsgEl.className =
+      "text-[11px] text-center text-emerald-400 leading-relaxed min-h-[1rem]";
+    otpMsgEl.textContent = "A new 6-digit verification code was sent.";
+  }
+  clearOtpInputs();
+  startOtpResendCooldown(60);
+  getOtpInputs()[0]?.focus();
+}
+
+async function handleForgotPasswordSubmit(event) {
+  event.preventDefault();
+  if (_isForgotSubmitting) return;
+
+  const emailInput = document.getElementById("auth-forgot-email");
+  const submitBtn = document.getElementById("btn-forgot-submit");
+  const backBtn = document.getElementById("btn-forgot-back-login");
+
+  _forgotEmailTouched = true;
+  const emailCheck = updateEmailFieldUI({
+    inputId: "auth-forgot-email",
+    errId: "auth-forgot-email-error",
+    showError: true,
+  });
+  if (emailInput && emailInput.value !== emailCheck.email) {
+    emailInput.value = emailCheck.email;
+  }
+
+  if (!emailCheck.valid) {
+    setAuthStatusMessage("auth-forgot-msg", emailCheck.error, "error");
+    emailInput?.focus();
+    return;
+  }
+
+  _isForgotSubmitting = true;
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.textContent = "Sending code...";
+  }
+  if (backBtn) backBtn.disabled = true;
+  setAuthStatusMessage("auth-forgot-msg", "");
+
+  let error = null;
+  try {
+    const res = await supabaseClient.auth.resetPasswordForEmail(
+      emailCheck.email,
+    );
+    error = res.error;
+  } catch (err) {
+    error = { message: err?.message || "Network error sending reset code." };
+  }
+
+  _isForgotSubmitting = false;
+  if (submitBtn) {
+    submitBtn.disabled = false;
+    submitBtn.textContent = "Send Reset Code";
+  }
+  if (backBtn) backBtn.disabled = false;
+
+  if (error) {
+    const formatted = formatSupabaseAuthError(error, "recovery");
+    setAuthStatusMessage("auth-forgot-msg", formatted.message, "error");
+    return;
+  }
+
+  showResetPasswordView(emailCheck.email, {
+    startCooldown: true,
+    message: "Reset code sent! Check your inbox.",
+    messageType: "success",
+  });
+}
+
+async function handleResendResetOtp() {
+  if (_resetResendSeconds > 0 || !pendingResetEmail) return;
+  const resendBtn = document.getElementById("btn-reset-resend-otp");
+
+  if (resendBtn) {
+    resendBtn.disabled = true;
+    resendBtn.textContent = "Sending...";
+  }
+
+  let error = null;
+  try {
+    const res =
+      await supabaseClient.auth.resetPasswordForEmail(pendingResetEmail);
+    error = res.error;
+  } catch (err) {
+    error = { message: err?.message || "Network error resending reset code." };
+  }
+
+  if (error) {
+    const formatted = formatSupabaseAuthError(error, "recovery");
+    setAuthStatusMessage("auth-reset-msg", formatted.message, "error");
+    if (formatted.isRateLimit) {
+      startResetResendCooldown(60);
+    } else if (resendBtn) {
+      resendBtn.disabled = false;
+      resendBtn.textContent = "Resend Code";
+    }
+    return;
+  }
+
+  _recoveryOtpVerifiedEmail = "";
+  _recoveryOtpVerifiedToken = "";
+  clearOtpInputs("#reset-otp-inputs .reset-otp-digit-input");
+  setAuthStatusMessage(
+    "auth-reset-msg",
+    "A new 6-digit reset code was sent.",
+    "success",
+  );
+  startResetResendCooldown(60);
+  getOtpInputs("#reset-otp-inputs .reset-otp-digit-input")[0]?.focus();
+}
+
+async function handleResetPasswordSubmit(event) {
+  event.preventDefault();
+  if (_isResetSubmitting) return;
+
+  const otpSelector = "#reset-otp-inputs .reset-otp-digit-input";
+  const token = getOtpCodeValue(otpSelector);
+  const newPassword =
+    document.getElementById("reset-new-password")?.value || "";
+  const confirmPassword =
+    document.getElementById("reset-confirm-password")?.value || "";
+  const submitBtn = document.getElementById("btn-reset-submit");
+  const changeEmailBtn = document.getElementById("btn-reset-change-email");
+
+  if (!pendingResetEmail || !/^\d{6}$/.test(token)) {
+    setAuthStatusMessage(
+      "auth-reset-msg",
+      "Please enter the full 6-digit reset code.",
+      "error",
+    );
+    const firstEmpty = getOtpInputs(otpSelector).find((el) => !el.value.trim());
+    (firstEmpty || getOtpInputs(otpSelector)[0])?.focus();
+    return;
+  }
+
+  const pwEval = updatePasswordStrengthUI(newPassword, "reset-pw");
+  if (!pwEval.valid) {
+    setFieldError(
+      "reset-new-password",
+      "reset-new-password-error",
+      "Please meet all strong password requirements.",
+    );
+    setAuthStatusMessage(
+      "auth-reset-msg",
+      "Please meet all strong password requirements.",
+      "error",
+    );
+    document.getElementById("reset-new-password")?.focus();
+    return;
+  }
+  setFieldError("reset-new-password", "reset-new-password-error", "");
+
+  if (newPassword !== confirmPassword) {
+    setFieldError(
+      "reset-confirm-password",
+      "reset-confirm-error",
+      "Passwords do not match.",
+    );
+    setAuthStatusMessage("auth-reset-msg", "Passwords do not match.", "error");
+    document.getElementById("reset-confirm-password")?.focus();
+    return;
+  }
+  setFieldError("reset-confirm-password", "reset-confirm-error", "");
+
+  _isResetSubmitting = true;
+  _holdAuthModalClose = true;
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.textContent = "Updating password...";
+  }
+  if (changeEmailBtn) changeEmailBtn.disabled = true;
+  setAuthStatusMessage("auth-reset-msg", "");
+
+  let verifyData = null;
+  let verifyError = null;
+  const alreadyVerified =
+    _recoveryOtpVerifiedEmail === pendingResetEmail &&
+    _recoveryOtpVerifiedToken === token;
+
+  if (!alreadyVerified) {
+    try {
+      const res = await supabaseClient.auth.verifyOtp({
+        email: pendingResetEmail,
+        token,
+        type: "recovery",
+      });
+      verifyData = res.data;
+      verifyError = res.error;
+    } catch (err) {
+      verifyError = {
+        message: err?.message || "Network error verifying reset code.",
+      };
+    }
+
+    if (verifyError) {
+      _isResetSubmitting = false;
+      _holdAuthModalClose = false;
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Update Password";
+      }
+      if (changeEmailBtn) changeEmailBtn.disabled = false;
+      const formatted = formatSupabaseAuthError(verifyError, "recovery");
+      setAuthStatusMessage("auth-reset-msg", formatted.message, "error");
+      getOtpInputs(otpSelector)[0]?.focus();
+      return;
+    }
+
+    _recoveryOtpVerifiedEmail = pendingResetEmail;
+    _recoveryOtpVerifiedToken = token;
+  }
+
+  let updateData = null;
+  let updateError = null;
+  try {
+    const res = await supabaseClient.auth.updateUser({
+      password: newPassword,
+    });
+    updateData = res.data;
+    updateError = res.error;
+  } catch (err) {
+    updateError = {
+      message: err?.message || "Network error updating password.",
+    };
+  }
+
+  if (updateError) {
+    _isResetSubmitting = false;
+    _holdAuthModalClose = false;
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.textContent = "Update Password";
+    }
+    if (changeEmailBtn) changeEmailBtn.disabled = false;
+    const formatted = formatSupabaseAuthError(updateError, "recovery");
+    setAuthStatusMessage("auth-reset-msg", formatted.message, "error");
+    document.getElementById("reset-new-password")?.focus();
+    return;
+  }
+
+  _isResetSubmitting = false;
+  stopResetResendCooldown();
+  getOtpInputs(otpSelector).forEach((inp) => {
+    inp.disabled = true;
+  });
+  const resetNewPw = document.getElementById("reset-new-password");
+  const resetConfirmPw = document.getElementById("reset-confirm-password");
+  if (resetNewPw) resetNewPw.disabled = true;
+  if (resetConfirmPw) resetConfirmPw.disabled = true;
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.textContent = "Updated ✓";
+  }
+  setAuthStatusMessage(
+    "auth-reset-msg",
+    "Password updated! Signing you in...",
+    "success",
+  );
+
+  if (verifyData?.session) {
+    currentSession = verifyData.session;
+    currentUser =
+      updateData?.user ||
+      verifyData.session.user ||
+      verifyData.user ||
+      currentUser;
+  } else if (updateData?.user || verifyData?.user) {
+    currentUser = updateData?.user || verifyData?.user || currentUser;
+  }
+
+  _resetSuccessRedirectTimer = setTimeout(() => {
+    _resetSuccessRedirectTimer = null;
+    _holdAuthModalClose = false;
+    const activeUser =
+      updateData?.user ||
+      verifyData?.user ||
+      verifyData?.session?.user ||
+      currentUser;
+    if (activeUser) {
+      updateAuthUI(activeUser);
+      showToast("Password updated! You are now signed in.", "success");
+    } else {
+      closeAuthModal();
+    }
+  }, 850);
 }
 
 // ─── 8. AUTH: LOGOUT ─────────────────────────────────────────────────────────
@@ -587,11 +2263,17 @@ function updateAuthUI(user) {
   const userDisplayName = document.getElementById("user-display-name");
   const headerAvatar = document.getElementById("header-user-avatar");
   const settingsLogoutBtn = document.getElementById("settings-logout-btn");
-  const settingsLogoutDivider = document.getElementById("settings-logout-divider");
-  const settingsPageLogoutBtn = document.getElementById("settings-page-logout-btn");
+  const settingsLogoutDivider = document.getElementById(
+    "settings-logout-divider",
+  );
+  const settingsPageLogoutBtn = document.getElementById(
+    "settings-page-logout-btn",
+  );
 
   if (user) {
-    closeAuthModal();
+    if (!_holdAuthModalClose) {
+      closeAuthModal();
+    }
     loginBtn?.classList.add("hidden");
     userProfile?.classList.remove("hidden");
     settingsLogoutBtn?.classList.remove("hidden");
@@ -628,13 +2310,20 @@ function _syncPendingTermsAcceptance(user) {
     sessionStorage.removeItem("lintiq_pending_terms_acceptance");
     if (user.user_metadata?.terms_accepted) return;
     const parsed = JSON.parse(raw);
-    if (parsed && parsed.terms_accepted === true && supabaseClient?.auth?.updateUser) {
-      supabaseClient.auth.updateUser({
-        data: {
-          terms_accepted: true,
-          terms_accepted_at: parsed.terms_accepted_at || new Date().toISOString(),
-        },
-      }).catch(() => {});
+    if (
+      parsed &&
+      parsed.terms_accepted === true &&
+      supabaseClient?.auth?.updateUser
+    ) {
+      supabaseClient.auth
+        .updateUser({
+          data: {
+            terms_accepted: true,
+            terms_accepted_at:
+              parsed.terms_accepted_at || new Date().toISOString(),
+          },
+        })
+        .catch(() => {});
     }
   } catch (_) {}
 }
@@ -642,7 +2331,9 @@ function _syncPendingTermsAcceptance(user) {
 let _authListenerRegistered = false;
 
 async function initAuth() {
-  const { data: { session } } = await supabaseClient.auth.getSession();
+  const {
+    data: { session },
+  } = await supabaseClient.auth.getSession();
   currentSession = session || null;
   currentUser = session?.user || null;
 
@@ -666,7 +2357,10 @@ async function initAuth() {
       currentUser = newSession?.user || null;
       const incomingUid = currentUser?.id || null;
 
-      if (event === "SIGNED_OUT" || (previousStored && previousStored !== incomingUid)) {
+      if (
+        event === "SIGNED_OUT" ||
+        (previousStored && previousStored !== incomingUid)
+      ) {
         clearUserScopedStorage();
       }
       if (incomingUid) {
@@ -697,7 +2391,9 @@ function toggleSettingsDropdown(event) {
 
 function closeSettingsDropdown() {
   document.getElementById("settings-popover-menu")?.classList.add("hidden");
-  document.getElementById("open-settings-btn")?.setAttribute("aria-expanded", "false");
+  document
+    .getElementById("open-settings-btn")
+    ?.setAttribute("aria-expanded", "false");
 }
 
 document.addEventListener("click", (e) => {
@@ -717,7 +2413,9 @@ function exportLintIQData() {
   const uid = currentUser?.id || "guest";
   const profileKey = `lintiq_user_profile_${uid}`;
   const prefsKey = "lintiq_editor_prefs_v1";
-  const metricsKey = currentUser?.id ? `lintiq_user_metrics_${currentUser.id}` : null;
+  const metricsKey = currentUser?.id
+    ? `lintiq_user_metrics_${currentUser.id}`
+    : null;
 
   const safeJson = (k, fallback) => {
     try {
@@ -733,7 +2431,7 @@ function exportLintIQData() {
     github: currentUser?.user_metadata?.user_name || "",
     email: currentUser?.email || "",
     location: "",
-    bio: "LeeIQ Bug Hunter",
+    bio: "Lee IQ Bug Hunter",
     website: "",
     language: "python",
   };
@@ -746,7 +2444,9 @@ function exportLintIQData() {
     metrics: metricsKey ? safeJson(metricsKey, null) : null,
   };
 
-  const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" });
+  const blob = new Blob([JSON.stringify(bundle, null, 2)], {
+    type: "application/json",
+  });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -757,8 +2457,11 @@ function exportLintIQData() {
 
 // ─── EXPOSE GLOBALS ──────────────────────────────────────────────────────────
 window.API = API;
+window.initSentry = initSentry;
+window.captureFrontendError = captureFrontendError;
+window.parseApiJsonResponse = parseApiJsonResponse;
 window.supabaseClient = supabaseClient;
-window.currentUser = null;        // Will be kept in sync via initAuth
+window.currentUser = null; // Will be kept in sync via initAuth
 window.currentSession = null;
 window.escapeHtml = escapeHtml;
 window.normalizeAppMode = normalizeAppMode;
@@ -775,6 +2478,18 @@ window.openAuthModal = openAuthModal;
 window.closeAuthModal = closeAuthModal;
 window.switchAuthTab = switchAuthTab;
 window.validateSignupLegalConsent = validateSignupLegalConsent;
+window.toggleAuthPasswordVisibility = toggleAuthPasswordVisibility;
+window.initAuthModalListeners = initAuthModalListeners;
+window.returnFromOtpStep = returnFromOtpStep;
+window.handleOtpVerifySubmit = handleOtpVerifySubmit;
+window.handleResendOtp = handleResendOtp;
+window.resendAndOpenOtpFromLogin = resendAndOpenOtpFromLogin;
+window.openForgotPasswordView = openForgotPasswordView;
+window.returnToLoginFromForgot = returnToLoginFromForgot;
+window.returnToForgotFromReset = returnToForgotFromReset;
+window.handleForgotPasswordSubmit = handleForgotPasswordSubmit;
+window.handleResendResetOtp = handleResendResetOtp;
+window.handleResetPasswordSubmit = handleResetPasswordSubmit;
 window.loginWithOAuth = loginWithOAuth;
 window.handleEmailAuth = handleEmailAuth;
 window.logout = logout;
@@ -786,13 +2501,21 @@ window.closeSettingsDropdown = closeSettingsDropdown;
 window.exportLintIQData = exportLintIQData;
 
 // Keep window refs in sync when auth changes
-Object.defineProperty(window, 'currentUser', {
-  get() { return currentUser; },
-  set(v) { currentUser = v; },
-  configurable: true
+Object.defineProperty(window, "currentUser", {
+  get() {
+    return currentUser;
+  },
+  set(v) {
+    currentUser = v;
+  },
+  configurable: true,
 });
-Object.defineProperty(window, 'currentSession', {
-  get() { return currentSession; },
-  set(v) { currentSession = v; },
-  configurable: true
+Object.defineProperty(window, "currentSession", {
+  get() {
+    return currentSession;
+  },
+  set(v) {
+    currentSession = v;
+  },
+  configurable: true,
 });

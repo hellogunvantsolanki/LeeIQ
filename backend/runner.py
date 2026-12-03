@@ -23,7 +23,27 @@ from typing import List, Dict, Any, Tuple, Optional
 
 import httpx
 
+try:
+    import sentry_sdk
+except ImportError:
+    sentry_sdk = None  # type: ignore[assignment]
+
 logger = logging.getLogger(__name__)
+
+
+def capture_service_exception(exc: BaseException, service: str, **tags: Any) -> None:
+    """Reports external dependency exceptions to Sentry with safe non-PII tags."""
+    if sentry_sdk is None:
+        return
+    try:
+        with sentry_sdk.new_scope() as scope:
+            scope.set_tag("service", service)
+            for k, v in tags.items():
+                if v is not None:
+                    scope.set_tag(str(k), str(v))
+            sentry_sdk.capture_exception(exc)
+    except Exception:
+        pass
 
 # Ensure .env is loaded even if runner.py is imported before main.py calls load_dotenv()
 try:
@@ -614,7 +634,7 @@ def _execute_remote_piston(
 
     headers = {
         "Content-Type": "application/json; charset=utf-8",
-        "User-Agent": "LeeIQ-Arcade-Judge/2.6",
+        "User-Agent": "Lee_IQ-Arcade-Judge/2.6",
     }
     if api_key:
         headers["Authorization"] = api_key
@@ -645,6 +665,12 @@ def _execute_remote_piston(
                     retry_delay = (0.65 * (attempt + 1)) + random.uniform(0.05, 0.25)
             else:
                 logger.warning("Remote sandbox HTTP %s: %s", resp.status_code, (resp.text or "")[:200])
+                capture_service_exception(
+                    RuntimeError(f"OnlineCompiler HTTP {resp.status_code}"),
+                    service="online_compiler",
+                    status_code=resp.status_code,
+                    language=lang_config.get("canonical"),
+                )
                 return {
                     "error": True,
                     "status_code": resp.status_code,
@@ -652,6 +678,11 @@ def _execute_remote_piston(
                 }
         except Exception as exc:
             logger.warning("Remote sandbox request failed: %s", exc)
+            capture_service_exception(
+                exc,
+                service="online_compiler",
+                language=lang_config.get("canonical"),
+            )
             return {
                 "error": True,
                 "status_code": 0,
@@ -663,6 +694,12 @@ def _execute_remote_piston(
         if retry_delay is not None:
             time.sleep(retry_delay)
 
+    capture_service_exception(
+        RuntimeError("OnlineCompiler exhausted retries"),
+        service="online_compiler",
+        status_code=429,
+        language=lang_config.get("canonical"),
+    )
     return {
         "error": True,
         "status_code": 429,
@@ -1439,7 +1476,7 @@ def validate_minimal_patch(
     language: str = "python",
 ) -> Dict[str, Any]:
     """
-    Enforce LeeIQ's 'Debug & Patch, Don't Rewrite' rule across all supported languages.
+    Enforce Lee IQ's 'Debug & Patch, Don't Rewrite' rule across all supported languages.
     Rejects full rewrites based on comment-stripped line diff budget, character similarity,
     and (for Python) preservation of top-level starter function definitions.
     """
@@ -1481,7 +1518,7 @@ def validate_minimal_patch(
             "reason": "rewrite_detected",
             "message": (
                 f"Rewrite detected ({changed_lines} lines changed, max {max_allowed_changes} allowed). "
-                "LeeIQ requires patching the existing buggy code rather than rewriting from scratch."
+                "Lee IQ requires patching the existing buggy code rather than rewriting from scratch."
             ),
         }
 
@@ -1515,7 +1552,7 @@ def validate_minimal_patch(
                         "message": (
                             f"Rewrite detected (missing starter function {', '.join(missing)}; "
                             f"{changed_lines} lines changed, max {max_allowed_changes} allowed). "
-                            "LeeIQ requires patching the existing buggy code rather than rewriting from scratch."
+                            "Lee IQ requires patching the existing buggy code rather than rewriting from scratch."
                         ),
                     }
             except SyntaxError:

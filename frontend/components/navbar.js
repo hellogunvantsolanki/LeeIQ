@@ -1,5 +1,5 @@
 /**
- * LeeIQ — navbar.js
+ * Lee IQ — navbar.js
  * Injects the shared top navigation bar + auth section into every page.
  *
  * Usage: Add <nav id="lintiq-navbar" data-page="workspace|directory|leaderboard|profile"></nav>
@@ -40,7 +40,7 @@
       ? "p-1.5 sm:px-2.5 sm:py-1 rounded-md text-[13px] font-medium bg-white/[0.08] text-white border border-white/[0.1] flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
       : "p-1.5 sm:px-2.5 sm:py-1 rounded-md text-[13px] font-medium text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.05] flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0";
 
-  // Clicking the LeeIQ logo always returns to index.html (landing page); Modes switches catalogs
+  // Clicking the Lee IQ logo always returns to index.html (landing page); Modes switches catalogs
   const brandHref = "index.html";
   const activeMode =
     typeof getActiveMode === "function"
@@ -102,6 +102,12 @@
       }
       #lintiq-top-header {
         max-width: 100%;
+      }
+      #lintiq-top-header .brand-iq,
+      .brand-iq {
+        font-family: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        letter-spacing: 0.04em;
+        font-weight: 700;
       }
       #lintiq-primary-nav {
         display: flex;
@@ -273,9 +279,9 @@
   <header id="lintiq-top-header" class="h-12 bg-surface border-b border-white/[0.07] px-3 sm:px-5 flex items-center justify-between gap-2 shrink-0 ${page === "workspace" ? "relative z-40" : "sticky top-0 z-40"} select-none">
     <!-- Left: Brand + Page Tabs -->
     <div class="lintiq-nav-left flex items-center gap-2 sm:gap-3 shrink-0">
-      <a href="${brandHref}" class="flex items-center gap-2 text-white font-semibold tracking-[-0.02em] shrink-0" title="LeeIQ Home">
+      <a href="${brandHref}" class="flex items-center gap-2 text-white font-semibold tracking-[-0.02em] shrink-0" title="Lee IQ Home">
         <span class="lintiq-brand-dot w-2 h-2 rounded-full bg-accent inline-block"></span>
-        <span class="lintiq-brand-name text-[15px] sm:text-base">Lee<span class="text-accent">IQ</span></span>
+        <span class="lintiq-brand-name text-[15px] sm:text-base">Lee <span class="brand-iq text-accent">IQ</span></span>
       </a>
 
       <div class="flex items-center gap-1 ml-0.5 sm:ml-1 shrink-0">

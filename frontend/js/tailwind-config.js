@@ -1,5 +1,5 @@
 /**
- * LeeIQ — Shared Tailwind CSS CDN Configuration
+ * Lee IQ — Shared Tailwind CSS CDN Configuration
  * Loaded on EVERY page BEFORE any Tailwind classes are used.
  * Keeps the dark-surface palette, accent colors, and fonts in ONE place.
  */

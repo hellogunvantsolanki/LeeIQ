@@ -1,5 +1,5 @@
 """
-LeeIQ — Vertex AI Bulk Seeder (backend/seed_ai_pool.py)
+Lee IQ — Vertex AI Bulk Seeder (backend/seed_ai_pool.py)
 
 Populates Supabase `ai_problems` using Google Cloud Vertex AI (`gemini-2.5-flash`)
 authenticated via Application Default Credentials (ADC).

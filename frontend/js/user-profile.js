@@ -1,5 +1,5 @@
 /**
- * LeeIQ — user-profile.js
+ * Lee IQ — user-profile.js
  * Read-only Codeforces-style Public Engineer Profile controller.
  * Fetches GET /api/users/{user_id}/public-profile and renders stats, difficulty/category
  * breakdown, 12-week rolling matrix, and searchable/paginated solved challenges.
@@ -156,7 +156,7 @@ function renderHeroSection(profile) {
   const totalProblems = Math.max(1, Number(profile.total_problems || 0));
   const pct = ((solvedCount / totalProblems) * 100).toFixed(1);
 
-  document.title = `LeeIQ – ${displayName} Public Profile`;
+  document.title = `Lee IQ – ${displayName} Public Profile`;
 
   const avatarEl = document.getElementById("up-avatar-box");
   const rankBadgeEl = document.getElementById("up-rank-badge");
@@ -520,7 +520,7 @@ async function loadPublicUserDossier() {
       showProfileError(
         "404",
         "Engineer profile not found",
-        "We could not find a public LeeIQ profile matching that user ID or handle."
+        "We could not find a public Lee IQ profile matching that user ID or handle."
       );
       return;
     }
@@ -556,7 +556,7 @@ async function loadPublicUserDossier() {
     showProfileError(
       "503",
       "Telemetry connection error",
-      "Could not reach the LeeIQ backend right now. Please try again in a moment."
+      "Could not reach the Lee IQ backend right now. Please try again in a moment."
     );
   }
 }
