@@ -298,12 +298,12 @@ def test_real_world_runner_submit_reveals_root_cause_and_tracks_stats(tmp_path, 
     assert lb["leaderboard"][0]["real_world_solved"] == 1
     assert lb["leaderboard"][0]["practice_solved"] == 0
 
-    rw_list = client.get("/api/problems?mode=real_world", headers=headers).json()["problems"]
+    rw_list = client.get("/api/problems?mode=real_world&sort=id", headers=headers).json()["problems"]
     assert rw_list[0]["solved"] is True
     assert rw_list[1]["solved"] is False
 
     # Same ID in Practice remains unsolved
-    practice_list = client.get("/api/problems?mode=practice&limit=5", headers=headers).json()["problems"]
+    practice_list = client.get("/api/problems?mode=practice&limit=5&sort=id", headers=headers).json()["problems"]
     p1 = next(item for item in practice_list if item["id"] == 1)
     assert p1["solved"] is False
 

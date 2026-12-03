@@ -408,7 +408,7 @@ def test_problems_syncs_solved_ids_from_supabase(monkeypatch):
         "fetch_user_solve_history",
         lambda user_id, access_token=None, limit=2000: [{"problem_id": 1, "best_points": 100}],
     )
-    resp = client.get("/problems?limit=5", headers={"Authorization": "Bearer valid-token"})
+    resp = client.get("/problems?limit=5&sort=id", headers={"Authorization": "Bearer valid-token"})
     assert resp.status_code == 200
     by_id = {p["id"]: p for p in resp.json()["problems"]}
     assert by_id[1]["solved"] is True

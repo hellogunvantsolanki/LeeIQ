@@ -1047,6 +1047,12 @@ def fetch_user_solve_history(
                         "solved_at": _normalize_iso_utc(r.get("solved_at")),
                     })
                 return rows_out
+        else:
+            logger.warning(
+                "Supabase user_solves SELECT HTTP %s: %s",
+                resp.status_code,
+                (resp.text or "")[:200],
+            )
     except Exception as exc:
         logger.warning("Supabase fetch_user_solve_history failed: %s", exc)
 
@@ -1892,6 +1898,12 @@ def _get_previous_solve(
                 if isinstance(rows, list) and use_srv:
                     # Also check local runtime SQLite mirror below before declaring unsolved
                     pass
+            else:
+                logger.warning(
+                    "Supabase _get_previous_solve HTTP %s: %s",
+                    resp.status_code,
+                    (resp.text or "")[:200],
+                )
         except Exception as exc:
             logger.warning("Supabase _get_previous_solve failed: %s", exc)
 
@@ -1947,7 +1959,7 @@ def _save_problem_solve(
             )
             if resp.status_code == 400 and norm_mode == "practice":
                 # Fallback if Supabase table still uses (user_id, problem_id) constraint
-                _SUPABASE_HTTP.post(
+                resp = _SUPABASE_HTTP.post(
                     "/rest/v1/user_solves",
                     params={"on_conflict": "user_id,problem_id"},
                     json={
@@ -1961,6 +1973,12 @@ def _save_problem_solve(
                         prefer="resolution=merge-duplicates,return=minimal",
                         use_service_role=True,
                     ),
+                )
+            if resp.status_code not in (200, 201, 204):
+                logger.warning(
+                    "Supabase _save_problem_solve HTTP %s: %s",
+                    resp.status_code,
+                    (resp.text or "")[:200],
                 )
         except Exception as exc:
             logger.warning("Supabase _save_problem_solve failed: %s", exc)
