@@ -12,10 +12,10 @@
 
   slot.outerHTML = `
   <!-- SETTINGS, EDITOR PREFERENCES & ANALYTICS MODAL -->
-  <div id="settings-modal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="settings-title">
-    <div class="bg-surface border border-white/[0.08] w-full max-w-4xl max-h-[90dvh] overflow-y-auto rounded-xl shadow-2xl relative flex flex-col">
+  <div id="settings-modal" class="hidden fixed inset-0 bg-black/55 backdrop-blur-md z-50 flex items-center justify-center p-3 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="bg-[#0d121b]/75 backdrop-blur-2xl border border-white/[0.12] w-full max-w-4xl max-h-[90dvh] overflow-y-auto rounded-2xl shadow-[0_24px_64px_-12px_rgba(0,0,0,0.85)] relative flex flex-col">
 
-      <div class="px-6 pt-4 bg-surface-dim border-b border-white/[0.07] shrink-0">
+      <div class="px-6 pt-4 bg-white/[0.03] border-b border-white/[0.08] shrink-0">
         <div class="flex items-center justify-between pb-3">
           <div class="flex items-center gap-2">
             <h2 id="settings-title" class="text-base font-semibold tracking-[-0.02em] text-white">Settings</h2>

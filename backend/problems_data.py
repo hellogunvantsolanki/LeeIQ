@@ -11,12 +11,12 @@ OFF_BY_ONE_PROBLEMS = [
         "buggy_code": (
             "import sys\n\n"
             "def solve():\n"
-            "    n_str = sys.stdin.read().strip()\n"
-            "    if not n_str:\n"
+            "    s = sys.stdin.read().strip()\n"
+            "    if not s:\n"
             "        return\n"
-            "    n = int(n_str)\n"
-            "    current_sum = sum(range(1, n))\n"
-            "    print(current_sum)\n\n"
+            "    n = int(s)\n"
+            "    currentSum = sum(range(1, n))\n"
+            "    print(currentSum)\n\n"
             "solve()\n"
         ),
         "test_cases": [
@@ -36,7 +36,7 @@ OFF_BY_ONE_PROBLEMS = [
         "language": "python",
         "buggy_code": (
             "import sys\n\n"
-            "def binary_search():\n"
+            "def binarySearch():\n"
             "    lines = sys.stdin.read().strip().splitlines()\n"
             "    if len(lines) < 2:\n"
             "        return\n"
@@ -54,7 +54,7 @@ OFF_BY_ONE_PROBLEMS = [
             "        else:\n"
             "            high = mid - 1\n"
             "    print(-1)\n\n"
-            "binary_search()\n"
+            "binarySearch()\n"
         ),
         "test_cases": [
             {"input": "1 3 5 7 9\n9", "expected_output": "4"},
@@ -76,17 +76,17 @@ EDGE_CASES_PROBLEMS = [
         "language": "python",
         "buggy_code": (
             "import sys\n\n"
-            "def sum_absolute_digits(n_str):\n"
-            "    n = int(n_str)\n"
-            "    total_sum = 0\n"
+            "def sumAbsoluteDigits(s):\n"
+            "    n = int(s)\n"
+            "    totalSum = 0\n"
             "    while n > 0:\n"
             "        digit = n % 10\n"
-            "        total_sum += digit\n"
+            "        totalSum += digit\n"
             "        n //= 10\n"
-            "    return total_sum\n\n"
+            "    return totalSum\n\n"
             "line = sys.stdin.readline().strip()\n"
             "if line:\n"
-            "    print(sum_absolute_digits(line))\n"
+            "    print(sumAbsoluteDigits(line))\n"
         ),
         "test_cases": [
             {"input": "123", "expected_output": "6"},
@@ -111,8 +111,8 @@ EDGE_CASES_PROBLEMS = [
             "        return\n"
             "    nums = list(map(int, line.split()))\n"
             "    nums.sort()\n"
-            "    max_product = nums[-1] * nums[-2]\n"
-            "    print(max_product)\n\n"
+            "    maxProduct = nums[-1] * nums[-2]\n"
+            "    print(maxProduct)\n\n"
             "solve()\n"
         ),
         "test_cases": [
@@ -172,18 +172,18 @@ ALGORITHMS_PROBLEMS = [
         "language": "python",
         "buggy_code": (
             "import sys\n\n"
-            "def max_subarray():\n"
+            "def maxSubarray():\n"
             "    line = sys.stdin.read().strip()\n"
             "    if not line:\n"
             "        return\n"
             "    nums = list(map(int, line.split()))\n\n"
-            "    max_so_far = 0\n"
-            "    curr_max = 0\n"
+            "    maxSoFar = 0\n"
+            "    currMax = 0\n"
             "    for x in nums:\n"
-            "        curr_max = max(x, curr_max + x)\n"
-            "        max_so_far = max(max_so_far, curr_max)\n"
-            "    print(max_so_far)\n\n"
-            "max_subarray()\n"
+            "        currMax = max(x, currMax + x)\n"
+            "        maxSoFar = max(maxSoFar, currMax)\n"
+            "    print(maxSoFar)\n\n"
+            "maxSubarray()\n"
         ),
         "test_cases": [
             {"input": "-2 1 -3 4 -1 2 1 -5 4", "expected_output": "6"},
@@ -205,7 +205,7 @@ DATA_STRUCTURES_PROBLEMS = [
         "language": "python",
         "buggy_code": (
             "import sys\n\n"
-            "def is_valid(s):\n"
+            "def isValid(s):\n"
             "    stack = []\n"
             "    pairs = {')': '(', '}': '{', ']': '['}\n"
             "    for ch in s:\n"
@@ -217,7 +217,7 @@ DATA_STRUCTURES_PROBLEMS = [
             "            stack.append(ch)\n"
             "    return True\n\n"
             "s = sys.stdin.readline().strip()\n"
-            "print(is_valid(s))\n"
+            "print(isValid(s))\n"
         ),
         "test_cases": [
             {"input": "()[]{}", "expected_output": "True"},
@@ -237,7 +237,7 @@ DATA_STRUCTURES_PROBLEMS = [
         "language": "python",
         "buggy_code": (
             "import sys\n\n"
-            "def first_uniq_char(s):\n"
+            "def firstUniqChar(s):\n"
             "    counts = {}\n"
             "    for ch in s:\n"
             "        counts[ch] = 1\n\n"
@@ -246,7 +246,7 @@ DATA_STRUCTURES_PROBLEMS = [
             "            return idx\n"
             "    return -1\n\n"
             "s = sys.stdin.readline().strip()\n"
-            "print(first_uniq_char(s))\n"
+            "print(firstUniqChar(s))\n"
         ),
         "test_cases": [
             {"input": "lintiq", "expected_output": "0"},
@@ -293,14 +293,14 @@ TYPE_COERCION_PROBLEMS = [
         "language": "python",
         "buggy_code": (
             "import sys\n\n"
-            "def count_enabled():\n"
+            "def countEnabled():\n"
             "    tokens = sys.stdin.read().strip().split()\n"
             "    count = 0\n"
             "    for t in tokens:\n"
             "        if bool(t):\n"
             "            count += 1\n"
             "    print(count)\n\n"
-            "count_enabled()\n"
+            "countEnabled()\n"
         ),
         "test_cases": [
             {"input": "true false true", "expected_output": "2"},
@@ -322,13 +322,13 @@ MEMORY_STATE_PROBLEMS = [
         "language": "python",
         "buggy_code": (
             "import sys\n\n"
-            "def count_line_unique(words, bucket=[]):\n"
+            "def countLineUnique(words, bucket=[]):\n"
             "    for w in words:\n"
             "        if w not in bucket:\n"
             "            bucket.append(w)\n"
             "    return len(bucket)\n\n"
             "lines = sys.stdin.read().strip().splitlines()\n"
-            "results = [str(count_line_unique(line.split())) for line in lines if line.strip()]\n"
+            "results = [str(countLineUnique(line.split())) for line in lines if line.strip()]\n"
             "print(' '.join(results))\n"
         ),
         "test_cases": [
@@ -347,7 +347,7 @@ MEMORY_STATE_PROBLEMS = [
         "language": "python",
         "buggy_code": (
             "import sys\n\n"
-            "def build_identity():\n"
+            "def buildIdentity():\n"
             "    line = sys.stdin.read().strip()\n"
             "    if not line:\n"
             "        return\n"
@@ -355,10 +355,10 @@ MEMORY_STATE_PROBLEMS = [
             "    grid = [[0] * n] * n\n"
             "    for i in range(n):\n"
             "        grid[i][i] = 1\n\n"
-            "    first_row_sum = sum(grid[0])\n"
-            "    total_sum = sum(sum(r) for r in grid)\n"
-            "    print(f'{first_row_sum} {total_sum}')\n\n"
-            "build_identity()\n"
+            "    firstRowSum = sum(grid[0])\n"
+            "    totalSum = sum(sum(r) for r in grid)\n"
+            "    print(f'{firstRowSum} {totalSum}')\n\n"
+            "buildIdentity()\n"
         ),
         "test_cases": [
             {"input": "3", "expected_output": "1 3"},
@@ -380,18 +380,18 @@ CONCURRENCY_PROBLEMS = [
         "language": "python",
         "buggy_code": (
             "import sys\n\n"
-            "def process_ledger():\n"
+            "def processLedger():\n"
             "    lines = sys.stdin.read().strip().splitlines()\n"
             "    if len(lines) < 2:\n"
             "        return\n"
             "    balance = int(lines[0].strip())\n"
             "    txs = list(map(int, lines[1].split()))\n\n"
-            "    snapshot_balance = balance\n"
-            "    approved_txs = [tx for tx in txs if snapshot_balance + tx >= 0]\n\n"
-            "    for tx in approved_txs:\n"
+            "    snapshotBalance = balance\n"
+            "    approvedTxs = [tx for tx in txs if snapshotBalance + tx >= 0]\n\n"
+            "    for tx in approvedTxs:\n"
             "        balance += tx\n"
             "    print(balance)\n\n"
-            "process_ledger()\n"
+            "processLedger()\n"
         ),
         "test_cases": [
             {"input": "100\n-60 -60 20", "expected_output": "60"},

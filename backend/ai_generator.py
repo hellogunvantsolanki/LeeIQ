@@ -222,24 +222,24 @@ def _generate_procedural_fallback(chosen_cat: str, chosen_diff: str) -> Dict[str
             "tags": ["dynamic-programming", "subarray", "greedy"],
             "description": "Read space-separated integers (which may all be negative) and print the maximum contiguous subarray sum.",
             "buggy_code": (
-                "import sys\n\ndef max_subarray():\n"
+                "import sys\n\ndef maxSubarray():\n"
                 "    nums = list(map(int, sys.stdin.read().split()))\n"
                 "    best = 0\n"
                 "    curr = 0\n"
                 "    for x in nums:\n"
                 "        curr = max(x, curr + x)\n"
                 "        best = max(best, curr)\n"
-                "    print(best)\n\nmax_subarray()\n"
+                "    print(best)\n\nmaxSubarray()\n"
             ),
             "fixed_code": (
-                "import sys\n\ndef max_subarray():\n"
+                "import sys\n\ndef maxSubarray():\n"
                 "    nums = list(map(int, sys.stdin.read().split()))\n"
                 "    best = nums[0]\n"
                 "    curr = nums[0]\n"
                 "    for x in nums[1:]:\n"
                 "        curr = max(x, curr + x)\n"
                 "        best = max(best, curr)\n"
-                "    print(best)\n\nmax_subarray()\n"
+                "    print(best)\n\nmaxSubarray()\n"
             ),
             "hint": "Initialize `best = nums[0]` and `curr = nums[0]`, then iterate over `nums[1:]`.",
             "test_cases": [
@@ -255,7 +255,7 @@ def _generate_procedural_fallback(chosen_cat: str, chosen_diff: str) -> Dict[str
             "tags": ["stack", "strings", "validation"],
             "description": "Read a string of brackets '()', '[]', '{}' and print 'VALID' if properly balanced, or 'INVALID' otherwise.",
             "buggy_code": (
-                "import sys\n\ndef is_valid():\n"
+                "import sys\n\ndef isValid():\n"
                 "    s = sys.stdin.read().strip()\n"
                 "    stack = []\n"
                 "    pairs = {')': '(', ']': '[', '}': '{'}\n"
@@ -266,10 +266,10 @@ def _generate_procedural_fallback(chosen_cat: str, chosen_diff: str) -> Dict[str
                 "            if not stack or stack.pop() != pairs[ch]:\n"
                 "                print('INVALID')\n"
                 "                return\n"
-                "    print('VALID')\n\nis_valid()\n"
+                "    print('VALID')\n\nisValid()\n"
             ),
             "fixed_code": (
-                "import sys\n\ndef is_valid():\n"
+                "import sys\n\ndef isValid():\n"
                 "    s = sys.stdin.read().strip()\n"
                 "    stack = []\n"
                 "    pairs = {')': '(', ']': '[', '}': '{'}\n"
@@ -280,7 +280,7 @@ def _generate_procedural_fallback(chosen_cat: str, chosen_diff: str) -> Dict[str
                 "            if not stack or stack.pop() != pairs[ch]:\n"
                 "                print('INVALID')\n"
                 "                return\n"
-                "    print('VALID' if not stack else 'INVALID')\n\nis_valid()\n"
+                "    print('VALID' if not stack else 'INVALID')\n\nisValid()\n"
             ),
             "hint": "Verify that `stack` is empty at the end (`not stack`) before printing `'VALID'`.",
             "test_cases": [
@@ -296,20 +296,20 @@ def _generate_procedural_fallback(chosen_cat: str, chosen_diff: str) -> Dict[str
             "tags": ["intervals", "slicing", "loops"],
             "description": "Read N space-separated integers and print the sum of adjacent differences |arr[i+1] - arr[i]| for all valid adjacent pairs.",
             "buggy_code": (
-                "import sys\n\ndef total_variation():\n"
+                "import sys\n\ndef totalVariation():\n"
                 "    arr = list(map(int, sys.stdin.read().split()))\n"
                 "    total = 0\n"
                 "    for i in range(len(arr)):\n"
                 "        total += abs(arr[i + 1] - arr[i])\n"
-                "    print(total)\n\ntotal_variation()\n"
+                "    print(total)\n\ntotalVariation()\n"
             ),
             "fixed_code": (
-                "import sys\n\ndef total_variation():\n"
+                "import sys\n\ndef totalVariation():\n"
                 "    arr = list(map(int, sys.stdin.read().split()))\n"
                 "    total = 0\n"
                 "    for i in range(len(arr) - 1):\n"
                 "        total += abs(arr[i + 1] - arr[i])\n"
-                "    print(total)\n\ntotal_variation()\n"
+                "    print(total)\n\ntotalVariation()\n"
             ),
             "hint": "Stop the loop at `len(arr) - 1` so `arr[i + 1]` stays within list bounds.",
             "test_cases": [
@@ -325,15 +325,15 @@ def _generate_procedural_fallback(chosen_cat: str, chosen_diff: str) -> Dict[str
             "tags": ["sets", "sorting", "boundary"],
             "description": "Read space-separated integers and print the second largest unique integer, or 'NONE' if fewer than 2 unique integers exist.",
             "buggy_code": (
-                "import sys\n\ndef second_largest():\n"
+                "import sys\n\ndef secondLargest():\n"
                 "    nums = list(map(int, sys.stdin.read().split()))\n"
                 "    nums.sort(reverse=True)\n"
-                "    print(nums[1] if len(nums) >= 2 else 'NONE')\n\nsecond_largest()\n"
+                "    print(nums[1] if len(nums) >= 2 else 'NONE')\n\nsecondLargest()\n"
             ),
             "fixed_code": (
-                "import sys\n\ndef second_largest():\n"
+                "import sys\n\ndef secondLargest():\n"
                 "    nums = sorted(set(map(int, sys.stdin.read().split())), reverse=True)\n"
-                "    print(nums[1] if len(nums) >= 2 else 'NONE')\n\nsecond_largest()\n"
+                "    print(nums[1] if len(nums) >= 2 else 'NONE')\n\nsecondLargest()\n"
             ),
             "hint": "Convert the integers to a `set()` before sorting so duplicate maximum values don't occupy index 1.",
             "test_cases": [
@@ -349,20 +349,20 @@ def _generate_procedural_fallback(chosen_cat: str, chosen_diff: str) -> Dict[str
             "tags": ["strings", "types", "casting"],
             "description": "Read a positive integer string and print the mathematical sum of its individual digits.",
             "buggy_code": (
-                "import sys\n\ndef digit_sum():\n"
+                "import sys\n\ndef digitSum():\n"
                 "    s = sys.stdin.read().strip()\n"
                 "    total = 0\n"
                 "    for ch in s:\n"
                 "        total += ch\n"
-                "    print(total)\n\ndigit_sum()\n"
+                "    print(total)\n\ndigitSum()\n"
             ),
             "fixed_code": (
-                "import sys\n\ndef digit_sum():\n"
+                "import sys\n\ndef digitSum():\n"
                 "    s = sys.stdin.read().strip()\n"
                 "    total = 0\n"
                 "    for ch in s:\n"
                 "        total += int(ch)\n"
-                "    print(total)\n\ndigit_sum()\n"
+                "    print(total)\n\ndigitSum()\n"
             ),
             "hint": "Cast each character `ch` to an integer with `int(ch)` before adding it to `total`.",
             "test_cases": [
@@ -379,21 +379,21 @@ def _generate_procedural_fallback(chosen_cat: str, chosen_diff: str) -> Dict[str
             "description": "Read space-separated words. For each word, compute a fresh list containing only that word's length and print all lengths space-separated.",
             "buggy_code": (
                 "import sys\n\n"
-                "def record_len(word, bucket=[]):\n"
+                "def recordLen(word, bucket=[]):\n"
                 "    bucket.append(len(word))\n"
                 "    return sum(bucket)\n\n"
                 "words = sys.stdin.read().strip().split()\n"
-                "print(' '.join(str(record_len(w)) for w in words))\n"
+                "print(' '.join(str(recordLen(w)) for w in words))\n"
             ),
             "fixed_code": (
                 "import sys\n\n"
-                "def record_len(word, bucket=None):\n"
+                "def recordLen(word, bucket=None):\n"
                 "    if bucket is None:\n"
                 "        bucket = []\n"
                 "    bucket.append(len(word))\n"
                 "    return sum(bucket)\n\n"
                 "words = sys.stdin.read().strip().split()\n"
-                "print(' '.join(str(record_len(w)) for w in words))\n"
+                "print(' '.join(str(recordLen(w)) for w in words))\n"
             ),
             "hint": "Replace `bucket=[]` with `bucket=None` and initialize `bucket = []` inside the function.",
             "test_cases": [
@@ -409,7 +409,7 @@ def _generate_procedural_fallback(chosen_cat: str, chosen_diff: str) -> Dict[str
             "tags": ["locks", "deadlock", "synchronization"],
             "description": "Simulate processing space-separated transaction amounts where negative values are rejected. Print the final balance after all valid transactions.",
             "buggy_code": (
-                "import sys\n\ndef process_tx():\n"
+                "import sys\n\ndef processTx():\n"
                 "    amounts = list(map(int, sys.stdin.read().split()))\n"
                 "    balance = 0\n"
                 "    locked = False\n"
@@ -421,10 +421,10 @@ def _generate_procedural_fallback(chosen_cat: str, chosen_diff: str) -> Dict[str
                 "            continue\n"
                 "        balance += amt\n"
                 "        locked = False\n"
-                "    print(balance)\n\nprocess_tx()\n"
+                "    print(balance)\n\nprocessTx()\n"
             ),
             "fixed_code": (
-                "import sys\n\ndef process_tx():\n"
+                "import sys\n\ndef processTx():\n"
                 "    amounts = list(map(int, sys.stdin.read().split()))\n"
                 "    balance = 0\n"
                 "    locked = False\n"
@@ -435,7 +435,7 @@ def _generate_procedural_fallback(chosen_cat: str, chosen_diff: str) -> Dict[str
                 "        if amt >= 0:\n"
                 "            balance += amt\n"
                 "        locked = False\n"
-                "    print(balance)\n\nprocess_tx()\n"
+                "    print(balance)\n\nprocessTx()\n"
             ),
             "hint": "Ensure `locked = False` is always executed before continuing to the next transaction.",
             "test_cases": [
@@ -620,10 +620,11 @@ def generate_ai_bug_challenge(
                 f"- Topic: {seed_topic}\n\n"
                 "Strict Requirements:\n"
                 "1. Both `buggy_code` and `fixed_code` must be standalone Python 3 scripts starting with `import sys` "
-                "that read input from `sys.stdin.read().strip()` and `print()` the final result. Use ONLY standard library modules (no os, subprocess, open, eval, exec).\n"
+                "that read input from `sys.stdin.read().strip()` and `print()` the final result. Use ONLY standard library modules (no os, subprocess, open, eval, exec). "
+                "Use simple, clean `camelCase` or short variable/function names (NEVER `snake_case` with `_` and never `for _ in ...`), and keep stdin parsing simple.\n"
                 "2. `buggy_code` must contain a subtle, realistic 1-to-2 line bug that fails at least one test case. "
                 "NEVER add any comments explaining, hinting at, or marking the bug (NO `# Bug:` comments!).\n"
-                "3. `description` must clearly specify input/output format without spoiling the exact bug.\n"
+                "3. `description` must clearly specify input/output format without spoiling the exact bug. When listing numbered items (1., 2., 3.), place each item on its own line.\n"
                 "4. `tags` must be a list of 3 short lowercase strings WITHOUT '#' prefixes.\n"
                 "5. Return ONLY valid JSON with keys: title, difficulty, category, tags, description, "
                 "buggy_code, fixed_code, hint, and test_cases (4 objects with 'input' and 'expected_output')."
@@ -632,8 +633,14 @@ def generate_ai_bug_challenge(
             if not raw or not raw.get("buggy_code") or not raw.get("fixed_code"):
                 continue
 
-            buggy_clean = _strip_spoiler_comments(str(raw["buggy_code"]))
-            fixed_clean = _strip_spoiler_comments(str(raw["fixed_code"]))
+            from translator import _simplify_loop_underscores, _snake_to_camel
+
+            buggy_clean = _simplify_loop_underscores(
+                _snake_to_camel(_strip_spoiler_comments(str(raw["buggy_code"])), "python"), "python"
+            )
+            fixed_clean = _simplify_loop_underscores(
+                _snake_to_camel(_strip_spoiler_comments(str(raw["fixed_code"])), "python"), "python"
+            )
             raw_tcs = raw.get("test_cases") or []
             inputs = [str(tc.get("input", "")) for tc in raw_tcs[:4] if isinstance(tc, dict)]
             if not inputs:

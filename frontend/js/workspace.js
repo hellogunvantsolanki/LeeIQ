@@ -573,7 +573,7 @@ function renderProblemSequence() {
           <button type="button" onclick="jumpToProblemById(${Number(p.id)})"
             class="w-full flex items-center justify-between px-3 py-1.5 rounded-lg border text-xs transition cursor-pointer ${active}">
             <span class="flex items-center gap-1.5 truncate font-medium">
-              <span class="w-4 text-center">${p.solved ? "✅" : "○"}</span>
+              <span class="w-4 text-center">${p.solved ? "✓" : "○"}</span>
               ${idx + 1}. ${safeTitle}
             </span>
             <span class="font-mono text-[10px] ${diffColor} ml-2 shrink-0">${safeDiff}</span>
@@ -714,7 +714,7 @@ async function loadLanguageVariantForCurrentProblem(
     }
     const consoleEl = document.getElementById("console-output");
     if (consoleEl) {
-      consoleEl.textContent = `⚠ Could not translate challenge to ${displayName}: ${err.message}`;
+      consoleEl.textContent = `Could not translate challenge to ${displayName}: ${err.message}`;
     }
   }
 }
@@ -1037,8 +1037,19 @@ function renderDrawerRows(list) {
         const diffMeta = getWorkspaceDifficultyMeta(p.difficulty);
         const diffClass = diffMeta.textClass;
         const statusDot = p.solved
-          ? `<span class="w-2 h-2 rounded-full bg-emerald-400 shrink-0" title="Solved"></span>`
-          : `<span class="w-2 h-2 rounded-full border border-gray-500 shrink-0" title="Unsolved"></span>`;
+          ? `<span class="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.75)] shrink-0" title="Solved"></span>`
+          : isActive
+            ? `<span class="w-2 h-2 rounded-full bg-emerald-400/80 ring-2 ring-emerald-400/30 shrink-0" title="Current"></span>`
+            : `<span class="w-2 h-2 rounded-full border border-zinc-500/70 group-hover:border-zinc-300 transition shrink-0" title="Unsolved"></span>`;
+        const diffLower = String(diffMeta.label || "").toLowerCase();
+        const diffPillBg =
+          diffLower === "hard"
+            ? "bg-rose-500/10 border-rose-500/25"
+            : diffLower === "medium"
+              ? "bg-amber-500/10 border-amber-500/25"
+              : diffLower === "very easy"
+                ? "bg-sky-500/10 border-sky-500/25"
+                : "bg-emerald-500/10 border-emerald-500/25";
         const pid = Number(p.id);
         const safeTitle =
           typeof escapeHtml === "function" ? escapeHtml(p.title) : p.title;
@@ -1051,18 +1062,18 @@ function renderDrawerRows(list) {
       <button
         type="button"
         onclick="jumpToProblemById(${pid})"
-        class="w-full px-4 py-3 flex items-center justify-between gap-3 text-left transition cursor-pointer ${
+        class="group w-full px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-3 text-left transition-all duration-150 cursor-pointer border ${
           isActive
-            ? "bg-emerald-500/15 border-l-2 border-emerald-400"
-            : "hover:bg-[#161b22]"
+            ? "bg-emerald-500/15 border-emerald-400/35 shadow-[0_0_20px_-6px_rgba(16,185,129,0.45)]"
+            : "bg-transparent border-transparent hover:bg-white/[0.06] hover:border-white/[0.08]"
         }"
       >
         <div class="flex items-center gap-2.5 min-w-0">
           ${statusDot}
-          <span class="text-xs font-mono text-zinc-500 shrink-0">${pid}.</span>
-          <span class="text-xs font-medium text-zinc-200 truncate">${safeTitle}</span>
+          <span class="text-xs font-mono text-zinc-500 group-hover:text-zinc-400 shrink-0">${pid}.</span>
+          <span class="text-xs font-medium text-zinc-200 group-hover:text-white truncate">${safeTitle}</span>
         </div>
-        <span class="text-[11px] font-mono font-semibold shrink-0 ${diffClass}">${safeDiff}</span>
+        <span class="px-2 py-0.5 rounded-md border text-[10px] font-mono font-semibold tracking-wide shrink-0 ${diffPillBg} ${diffClass}">${safeDiff}</span>
       </button>
     `;
       })
@@ -1390,7 +1401,7 @@ async function fetchLeaderboard() {
             ${player.tier === "pro" ? '<span class="text-[9px] px-1 bg-amber-500/20 text-amber-300 rounded uppercase font-semibold">Pro</span>' : ""}
           </td>
           <td class="py-2.5 px-3 text-right text-emerald-400 font-bold">${Number(player.score || 0).toLocaleString()}</td>
-          <td class="py-2.5 px-3 text-center text-amber-400">${player.streak > 0 ? `⚡ ${player.streak}` : "0"}</td>
+          <td class="py-2.5 px-3 text-center text-amber-400">${player.streak > 0 ? `Streak ${player.streak}` : "0"}</td>
           <td class="py-2.5 px-3 text-right text-zinc-400">${player.solves || 0}</td>
         </tr>
       `;
@@ -1563,9 +1574,9 @@ function saveSolvedMap(map) {
 }
 
 function getGradeIcon(grade) {
-  if (grade === "Surgical") return "🩹";
-  if (grade === "Clean") return "✨";
-  return "🔧";
+  if (grade === "Surgical") return "";
+  if (grade === "Clean") return "";
+  return "";
 }
 
 function ensureCopyDiffButton() {
@@ -1582,7 +1593,7 @@ function ensureCopyDiffButton() {
   btn.type = "button";
   btn.className =
     "hidden ml-auto mr-2 px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-zinc-800 hover:bg-zinc-700 text-zinc-200 hover:text-white border border-zinc-700 transition cursor-pointer";
-  btn.textContent = "📋 Share Fix";
+  btn.textContent = "Share Fix";
   btn.addEventListener("click", copyDiffCardToClipboard);
 
   if (anchor.id === "status-tag") {
@@ -1598,7 +1609,7 @@ function hideCopyDiffButton() {
   const btn = document.getElementById("btn-copy-diff-card");
   if (btn) {
     btn.classList.add("hidden");
-    btn.textContent = "📋 Share Fix";
+    btn.textContent = "Share Fix";
   }
 }
 
@@ -1748,7 +1759,7 @@ function updateSharePatchButtonState() {
     btn.className =
       "inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono font-medium bg-surface border border-surface-border text-gray-400 opacity-45 cursor-not-allowed transition whitespace-nowrap";
   }
-  btn.innerHTML = `<span>🔗</span><span>Share Patch</span>`;
+  btn.innerHTML = `<span>Share Patch</span>`;
 }
 
 function buildSharePatchSummary() {
@@ -1784,7 +1795,7 @@ function buildSharePatchSummary() {
       : "";
   const timePart = formattedTime ? ` in ${formattedTime}` : "";
   const shareMode = getWorkspaceMode();
-  return `🛠️ Fixed ${article} ${difficulty} ${language} bug (${category})${timePart} on Lee IQ — ${linesChanged} ${linesChanged === 1 ? "line" : "lines"} changed. Can you beat it? https://leeiq.com/?mode=${encodeURIComponent(shareMode)}&id=${currentProblem.id}`;
+  return `Fixed ${article} ${difficulty} ${language} bug (${category})${timePart} on Lee IQ — ${linesChanged} ${linesChanged === 1 ? "line" : "lines"} changed. Can you beat it? https://leeiq.com/?mode=${encodeURIComponent(shareMode)}&id=${currentProblem.id}`;
 }
 
 const COPY_LINK_DEFAULT_HTML = `<svg class="w-3 h-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" /></svg><span>Copy Link</span>`;
@@ -1885,7 +1896,7 @@ async function copySharePatchSummary() {
       btn.innerHTML = `<span>✓</span><span>Copied!</span>`;
       setTimeout(() => {
         if (btn && currentProblemSolved) {
-          btn.innerHTML = `<span>🔗</span><span>Share Patch</span>`;
+          btn.innerHTML = `<span>Share Patch</span>`;
         }
       }, 2000);
     }
@@ -2060,7 +2071,7 @@ async function copyDiffCardToClipboard() {
       btn.textContent = "✓ Copied!";
       setTimeout(() => {
         if (btn && !btn.classList.contains("hidden")) {
-          btn.textContent = "📋 Share Fix";
+          btn.textContent = "Share Fix";
         }
       }, 2000);
     }
@@ -2291,6 +2302,176 @@ function formatProblemDescriptionText(rawDesc) {
   return text;
 }
 
+function formatInlineCodeHtml(rawText) {
+  const escaped = escapeHtml(String(rawText || ""));
+  return escaped
+    .replace(
+      /`([^`]+)`/g,
+      '<code class="px-1.5 py-0.5 rounded bg-white/[0.08] border border-white/[0.08] font-mono text-[12.5px] text-emerald-300">$1</code>',
+    )
+    .replace(/\*\*([^*]+)\*\*/g, '<strong class="font-semibold text-white">$1</strong>');
+}
+
+function formatTextSegmentHtml(segmentText) {
+  const text = String(segmentText || "").trim();
+  if (!text) return "";
+
+  // 1. Numbered list ("1. ... 2. ... 3. ...")
+  const firstItemMatch = text.match(/(?:^|\s|:\s*)1\.\s+/);
+  const hasSecondItem = /(?:^|\s)2\.\s+/.test(text);
+  if (firstItemMatch && hasSecondItem) {
+    const splitIdx = firstItemMatch.index + (firstItemMatch[0].startsWith("1.") ? 0 : 1);
+    const intro = text.slice(0, splitIdx).trim();
+    const rest = text.slice(splitIdx).trim();
+
+    const itemMatches = [...rest.matchAll(/(?:^|\s)(\d+)\.\s+/g)];
+    const items = [];
+    let trailing = "";
+
+    for (let i = 0; i < itemMatches.length; i++) {
+      const start = itemMatches[i].index + itemMatches[i][0].length;
+      const end = i + 1 < itemMatches.length ? itemMatches[i + 1].index : rest.length;
+      let body = rest.slice(start, end).trim();
+
+      if (i === itemMatches.length - 1) {
+        const nlIdx = body.indexOf("\n");
+        if (nlIdx !== -1) {
+          trailing = body.slice(nlIdx + 1).trim();
+          body = body.slice(0, nlIdx).trim();
+        } else {
+          const sentenceSplit = body.match(
+            /^(.+?\.)\s+((?:If|Otherwise|Output|Print|Return|Note|Constraints|For|Given|When|Your|Ensure)\b[\s\S]*)$/,
+          );
+          if (sentenceSplit) {
+            body = sentenceSplit[1].trim();
+            trailing = sentenceSplit[2].trim();
+          }
+        }
+      }
+      if (body) items.push(body);
+    }
+
+    if (items.length >= 2) {
+      const parts = [];
+      if (intro) {
+        parts.push(`<p class="m-0 text-zinc-100">${formatInlineCodeHtml(intro)}</p>`);
+      }
+      parts.push(
+        `<ol class="list-decimal pl-5 space-y-1.5 m-0 text-zinc-200 marker:text-emerald-400 marker:font-semibold">${items
+          .map((item) => `<li>${formatInlineCodeHtml(item)}</li>`)
+          .join("")}</ol>`,
+      );
+      if (trailing) {
+        parts.push(`<p class="m-0 text-zinc-200">${formatInlineCodeHtml(trailing)}</p>`);
+      }
+      return parts.join("");
+    }
+  }
+
+  // 2. Multi-line paragraphs, section headings (**Input**, Stdin:, Stdout:, Output:), or bullet lines
+  const rawLines = text.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+  if (rawLines.length > 1) {
+    const out = [];
+    let bulletBuf = [];
+    let inSection = false;
+    const sectionHeaderMap = {
+      stdin: "Input",
+      input: "Input",
+      "input format": "Input",
+      stdout: "Output",
+      output: "Output",
+      "output format": "Output",
+      constraints: "Constraints",
+      note: "Note",
+      notes: "Notes",
+      rules: "Rules",
+      example: "Example",
+      examples: "Examples",
+    };
+    const flushBullets = () => {
+      if (!bulletBuf.length) return;
+      out.push(
+        `<ul class="list-disc pl-5 space-y-1 m-0 text-zinc-200 marker:text-emerald-400">${bulletBuf
+          .map((b) => `<li>${formatInlineCodeHtml(b)}</li>`)
+          .join("")}</ul>`,
+      );
+      bulletBuf = [];
+    };
+    for (const line of rawLines) {
+      const normalizedHeading = line.replace(/^\*\*|\*\*:?$/g, "").replace(/:$/, "").trim().toLowerCase();
+      if (/^[-*•]\s+/.test(line)) {
+        bulletBuf.push(line.replace(/^[-*•]\s+/, ""));
+      } else if (/^\*\*[^*]+\*\*:?$/.test(line) || sectionHeaderMap[normalizedHeading]) {
+        flushBullets();
+        const label = sectionHeaderMap[normalizedHeading] || line.replace(/^\*\*|\*\*:?$/g, "").trim();
+        inSection = true;
+        out.push(
+          `<div class="text-[11px] font-semibold uppercase tracking-wider text-emerald-400 pt-1.5">${escapeHtml(label)}</div>`,
+        );
+      } else if (inSection || /^Line\s+\d+\s*:/i.test(line)) {
+        // Group section lines (e.g. "Line 1: ...", "Line 2: ...") cleanly as tight points
+        const formattedLine = line.replace(/^(Line\s+\d+)\s*:\s*/i, "**$1:** ");
+        bulletBuf.push(formattedLine);
+      } else {
+        flushBullets();
+        out.push(`<p class="m-0 text-zinc-100">${formatInlineCodeHtml(line)}</p>`);
+      }
+    }
+    flushBullets();
+    return out.join("");
+  }
+
+  // Standalone section heading (**Input** / **Output**)
+  if (/^\*\*[^*]+\*\*:?$/.test(text)) {
+    const heading = text.replace(/^\*\*|\*\*:?$/g, "").trim();
+    return `<div class="text-xs font-semibold uppercase tracking-wider text-emerald-400 pt-1">${escapeHtml(heading)}</div>`;
+  }
+
+  // 3. Long single-block prose: break cleanly into lead sentence + point-wise bullets
+  const sentences = text.match(/[^.!?]+[.!?]+(?:\s|$)/g);
+  if (sentences && sentences.length >= 3) {
+    const cleanSentences = sentences.map((s) => s.trim()).filter(Boolean);
+    const lead = cleanSentences[0];
+    const points = cleanSentences.slice(1);
+    return (
+      `<p class="m-0 text-zinc-100 font-medium">${formatInlineCodeHtml(lead)}</p>` +
+      `<ul class="list-disc pl-5 space-y-1.5 m-0 text-zinc-300 marker:text-emerald-400">${points
+        .map((pt) => `<li>${formatInlineCodeHtml(pt)}</li>`)
+        .join("")}</ul>`
+    );
+  }
+
+  return `<p class="m-0 text-zinc-100">${formatInlineCodeHtml(text)}</p>`;
+}
+
+function formatProblemDescriptionHtml(rawDesc) {
+  const text = formatProblemDescriptionText(rawDesc).replace(/\r\n/g, "\n").trim();
+  if (!text) return "";
+
+  // Extract fenced code blocks (```...```) so they render as clean pre/code cards
+  const fenceRe = /```[a-zA-Z0-9_-]*\n?([\s\S]*?)```/g;
+  const parts = [];
+  let lastIdx = 0;
+  let match;
+
+  while ((match = fenceRe.exec(text)) !== null) {
+    const before = text.slice(lastIdx, match.index).trim();
+    if (before) parts.push(formatTextSegmentHtml(before));
+    const codeBody = match[1].replace(/^\n+|\n+$/g, "");
+    if (codeBody) {
+      parts.push(
+        `<pre class="rounded-lg bg-[#080c13]/85 border border-white/[0.08] px-3.5 py-2.5 font-mono text-xs text-zinc-200 overflow-x-auto leading-relaxed m-0"><code>${escapeHtml(codeBody)}</code></pre>`,
+      );
+    }
+    lastIdx = fenceRe.lastIndex;
+  }
+
+  const after = text.slice(lastIdx).trim();
+  if (after) parts.push(formatTextSegmentHtml(after));
+
+  return parts.join("") || `<p class="m-0 text-zinc-100">${formatInlineCodeHtml(text)}</p>`;
+}
+
 function renderProblemExamples(problem) {
   const sectionEl = document.getElementById("problem-examples-section");
   const listEl = document.getElementById("problem-examples-list");
@@ -2399,8 +2580,8 @@ function renderProblem(problem, customConsoleMsg = null) {
   if (problemIdEl) problemIdEl.textContent = `${problem.id}`;
   document.getElementById("problem-title").textContent =
     `${problem.id}. ${problem.title}`;
-  document.getElementById("problem-desc").textContent =
-    formatProblemDescriptionText(problem.description);
+  document.getElementById("problem-desc").innerHTML =
+    formatProblemDescriptionHtml(problem.description);
   renderProblemExamples(problem);
   document.getElementById("problem-category").textContent =
     problem.category || "General";
@@ -2459,7 +2640,7 @@ function renderProblem(problem, customConsoleMsg = null) {
 
   const stdinEl = document.getElementById("custom-stdin");
   if (stdinEl) {
-    stdinEl.value = getSampleInput();
+    stdinEl.value = "";
     updateStdinBadge();
   }
 
@@ -2617,7 +2798,7 @@ async function runTestCode() {
       setSandboxStatusTag("Waking sandbox...");
       if (consoleEl)
         consoleEl.textContent =
-          "⏳ Waking up backend sandbox & running assertions...";
+          "Waking up backend sandbox & running assertions...";
     }
   }, 3000);
 
@@ -2674,7 +2855,7 @@ async function runTestCode() {
           );
 
           const lines = [
-            `✖ SAMPLE #1 FAILED (⚡ ${msText} | Streak safe)`,
+            `SAMPLE #1 FAILED (⚡ ${msText} | Streak safe)`,
             `Input:\n${stdinVal || "(Empty)"}`,
             `Expected:\n${expectedNorm || "(Empty)"}`,
             `Your Output:\n${actualNorm || "(No stdout printed)"}`,
@@ -2683,7 +2864,7 @@ async function runTestCode() {
             lines.push(`STDERR:\n${stderrTrimmed}`);
           }
           if (data.patch_warning) {
-            lines.push(`⚠ ${data.patch_warning}`);
+            lines.push(`${data.patch_warning}`);
           }
           if (consoleEl) consoleEl.textContent = lines.join("\n\n");
         }
@@ -2694,7 +2875,7 @@ async function runTestCode() {
         );
 
         const lines = [
-          `▶ TEST RUN (${modeLabel} | ⚡ ${msText} | Streak safe)`,
+          `▶ TEST RUN (${modeLabel} | ${msText} | Streak safe)`,
         ];
         lines.push(stdoutRaw ? stdoutRaw : "(No stdout printed)");
         if (stderrTrimmed) {
@@ -2715,7 +2896,7 @@ async function runTestCode() {
         .replace(/_/g, " ")
         .toUpperCase();
       const lines = [
-        `✖ TEST RUN — ${errTitle} (${modeLabel} | ⚡ ${msText} | Streak safe)`,
+        `TEST RUN — ${errTitle} (${modeLabel} | ${msText} | Streak safe)`,
       ];
       if (stdoutRaw) {
         lines.push(`STDOUT (before error):\n${stdoutRaw}`);
@@ -2730,7 +2911,7 @@ async function runTestCode() {
       "Test Error",
       "text-[10px] font-mono bg-rose-500/15 text-rose-400 px-1.5 py-0.2 rounded",
     );
-    if (consoleEl) consoleEl.textContent = `✖ Test Run failed: ${err.message}`;
+    if (consoleEl) consoleEl.textContent = `Test Run failed: ${err.message}`;
     console.error(err);
   } finally {
     clearTimeout(slowRunTimer);
@@ -2772,7 +2953,7 @@ async function submitPatch() {
       setSandboxStatusTag("Waking sandbox...");
       if (consoleEl)
         consoleEl.textContent =
-          "⏳ Waking up backend sandbox & grading hidden assertions...";
+          "Waking up backend sandbox & grading hidden assertions...";
     }
   }, 3000);
 
@@ -2805,7 +2986,7 @@ async function submitPatch() {
       );
       if (consoleEl)
         consoleEl.textContent =
-          "🔒 Please sign in (or refresh an expired session) to submit & grade patches.";
+          "Please sign in (or refresh an expired session) to submit & grade patches.";
       if (typeof showToast === "function") {
         showToast(
           "Session expired or sign-in required. Please sign in to submit.",
@@ -2904,7 +3085,7 @@ async function submitPatch() {
 
       const hasDailyBonus =
         Number(result.xp_multiplier || 1) === 2 || Boolean(result.daily_bonus);
-      const dailyBonusNote = hasDailyBonus ? " | 🔥 2x Daily XP Applied!" : "";
+      const dailyBonusNote = hasDailyBonus ? " | 2x Daily XP Applied!" : "";
       if (hasDailyBonus && dailyChallengeDateUtc) {
         try {
           localStorage.setItem(
@@ -2931,11 +3112,11 @@ async function submitPatch() {
           copyBtn.classList.remove("hidden");
         }
       } else {
-        consoleEl.textContent = `✔ Cleared in ${serverElapsed}s! (+${pointsEarned} Points${solveNote}${dailyBonusNote})\n${result.message || ""}`;
+        consoleEl.textContent = `Cleared in ${serverElapsed}s! (+${pointsEarned} Points${solveNote}${dailyBonusNote})\n${result.message || ""}`;
       }
 
       if (hasDailyBonus && typeof showToast === "function") {
-        showToast("🔥 2x Daily XP Applied!", "success");
+        showToast("2x Daily XP Applied!", "success");
       }
 
       const rwPostPanel = document.getElementById(
@@ -2978,10 +3159,10 @@ async function submitPatch() {
         "text-[10px] font-mono bg-rose-500/15 text-rose-400 px-1.5 py-0.2 rounded",
       );
       if (consoleEl) {
-        consoleEl.textContent = `⏱️ Time Expired (0 XP awarded)\n${result.message || "Your server interview time limit has elapsed."}`;
+        consoleEl.textContent = `Time Expired (0 XP awarded)\n${result.message || "Your server interview time limit has elapsed."}`;
       }
       if (typeof showToast === "function") {
-        showToast("⏱️ Time Expired — submission rejected.", "warn");
+        showToast("Time Expired — submission rejected.", "warn");
       }
     } else {
       const isRewriteRejection =
@@ -3001,7 +3182,7 @@ async function submitPatch() {
           ?.classList.remove("hidden");
       } else {
         if (consoleEl)
-          consoleEl.textContent = `✖ Patch Failed:\n${result.message || "Logic or assertion error."}`;
+          consoleEl.textContent = `Patch Failed:\n${result.message || "Logic or assertion error."}`;
       }
       updateMetrics();
       recordLintIQSolve(timerSeconds, false);
@@ -3050,7 +3231,9 @@ if (typeof require !== "function") {
           {
             value: "# Loading challenge code...",
             language: "python",
-            theme: "vs-dark",
+            theme: document.documentElement.classList.contains("lintiq-day")
+              ? "vs"
+              : "vs-dark",
             fontSize: savedPrefs.fontSize || 14,
             tabSize: savedPrefs.tabSize || 4,
             insertSpaces: true,
@@ -3058,6 +3241,14 @@ if (typeof require !== "function") {
             wordWrap: savedPrefs.wordWrap || "off",
             automaticLayout: true,
             scrollBeyondLastLine: false,
+            overviewRulerLanes: 0,
+            hideCursorInOverviewRuler: true,
+            scrollbar: {
+              vertical: "hidden",
+              horizontal: "auto",
+              verticalScrollbarSize: 0,
+              useShadows: false,
+            },
             padding: { top: 12, bottom: 12 },
           },
         );
@@ -3237,12 +3428,12 @@ async function generateAIChallenge(options = {}) {
   const btn = document.getElementById("ai-generate-btn");
   if (btn) {
     btn.disabled = true;
-    btn.textContent = "✨ Loading AI Bug...";
+    btn.textContent = "Loading AI Bug...";
   }
 
   const outEl = document.getElementById("console-output");
   if (outEl) {
-    outEl.textContent = "🤖 Fetching a verified unseen AI bug challenge...";
+    outEl.textContent = "Fetching a verified unseen AI bug challenge...";
   }
 
   try {
@@ -3283,7 +3474,7 @@ async function generateAIChallenge(options = {}) {
       data.source === "ai_pool" ? "Instant AI Pool" : "Freshly Synthesized";
     renderProblem(
       data,
-      `✨ AI Challenge ${data.id} (${data.title}) ready [${speedNote}]! Click inside the editor to hunt the bug.`,
+      `AI Challenge ${data.id} (${data.title}) ready [${speedNote}]! Click inside the editor to hunt the bug.`,
     );
     renderProblemSequence();
     renderDrawerRows(getFilteredDrawerList());
@@ -3302,7 +3493,7 @@ async function generateAIChallenge(options = {}) {
         }
         await loadSequentialProblem(fallbackIdx);
         if (outEl) {
-          outEl.textContent = `⚠ AI unavailable (${err.message}). Loaded ${selectedCategory} catalog challenge ${problemSequence[fallbackIdx].id} instead.`;
+          outEl.textContent = `AI unavailable (${err.message}). Loaded ${selectedCategory} catalog challenge ${problemSequence[fallbackIdx].id} instead.`;
         }
         return;
       }
@@ -3310,12 +3501,12 @@ async function generateAIChallenge(options = {}) {
       return;
     }
     if (outEl) {
-      outEl.textContent = `❌ AI Generation Error: ${err.message}`;
+      outEl.textContent = `AI Generation Error: ${err.message}`;
     }
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.textContent = "✨ Generate AI Bug";
+      btn.textContent = "Generate AI Bug";
     }
   }
 }

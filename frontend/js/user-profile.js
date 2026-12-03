@@ -165,7 +165,14 @@ function renderHeroSection(profile) {
   const metaRowEl = document.getElementById("up-meta-row");
   const deltaRowEl = document.getElementById("up-delta-row");
 
-  if (avatarEl) avatarEl.textContent = initials;
+  const isSelf = currentUser?.id && (profile.user_id || profile.id) === currentUser.id;
+  if (avatarEl) {
+    if (isSelf && typeof renderAvatarElement === "function") {
+      renderAvatarElement(avatarEl, initials);
+    } else {
+      avatarEl.textContent = initials;
+    }
+  }
   if (rankBadgeEl) rankBadgeEl.textContent = `#${rankNum}`;
   if (nameEl) nameEl.textContent = displayName;
   if (rankPillEl) {

@@ -85,8 +85,8 @@
   }
 
   slot.outerHTML = `
-  <div id="auth-modal" class="hidden fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
-    <div class="bg-surface border border-white/[0.08] w-full max-w-sm rounded-2xl p-6 shadow-2xl relative max-h-[92vh] overflow-y-auto">
+  <div id="auth-modal" class="hidden fixed inset-0 bg-black/55 backdrop-blur-md z-50 flex items-center justify-center p-3 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
+    <div class="bg-[#0d121b]/75 backdrop-blur-2xl border border-white/[0.12] w-full max-w-sm rounded-2xl p-6 shadow-[0_24px_64px_-12px_rgba(0,0,0,0.85)] relative max-h-[92vh] overflow-y-auto">
       <button type="button" onclick="closeAuthModal()" class="absolute top-4 right-4 text-zinc-400 hover:text-white text-sm cursor-pointer" aria-label="Close authentication modal">✕</button>
 
       <!-- STEP 1: CREDENTIALS (LOG IN / SIGN UP) -->

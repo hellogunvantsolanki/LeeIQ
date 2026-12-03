@@ -173,7 +173,7 @@
               onclick="switchLeftTab('notes')"
               class="px-3 py-1.5 text-xs text-gray-400 hover:text-gray-200 rounded-t-md border-t-2 border-transparent transition flex items-center gap-1.5 cursor-pointer"
             >
-              <span>📝 Scratchpad</span>
+              <span>Scratchpad</span>
             </button>
           </div>
           <!-- Mobile-only compact Streak -->
@@ -181,7 +181,7 @@
             class="flex lg:hidden items-center gap-2 text-[11px] font-mono text-gray-400 pr-1"
           >
             <span class="text-amber-400"
-              >⚡<span id="mobile-streak-mirror">0</span></span
+              >Streak <span id="mobile-streak-mirror">0</span></span
             >
           </div>
         </div>
@@ -225,7 +225,7 @@
                 title="View Time Complexity Animation"
                 class="hidden inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-xs font-medium text-emerald-300 hover:text-emerald-200 transition cursor-pointer whitespace-nowrap"
               >
-                <span>⚡</span><span>Complexity</span>
+                <span>Complexity</span>
               </button>
               <button
                 id="copy-challenge-link-btn"
@@ -260,10 +260,8 @@
             Connecting to challenge bank...
           </h1>
           <div id="problem-tags" class="flex flex-wrap gap-1.5"></div>
-          <div
-            class="text-sm font-normal text-zinc-200 leading-[1.7] bg-white/[0.02] border border-white/[0.06] rounded-xl p-4"
-          >
-            <p id="problem-desc" class="whitespace-pre-line break-words"></p>
+          <div class="text-[14.5px] font-normal text-zinc-200 leading-[1.75] tracking-[-0.005em] bg-white/[0.03] backdrop-blur-xl border border-white/[0.09] rounded-xl p-4 sm:p-5 shadow-inner">
+            <div id="problem-desc" class="break-words space-y-3"></div>
           </div>
           <!-- 3 SAMPLE TEST CASES (INPUT & OUTPUT) -->
           <div id="problem-examples-section" class="hidden space-y-3 pt-1">
@@ -665,7 +663,7 @@
               onclick="generateAIChallenge()"
               class="flex items-center gap-1.5 bg-white/[0.05] border border-emerald-500/30 hover:bg-emerald-500/15 text-emerald-300 px-2 sm:px-2.5 py-1 rounded-md transition text-[11px] sm:text-xs font-medium cursor-pointer whitespace-nowrap"
             >
-              <span>✨ Generate AI Bug</span>
+              <span>Generate AI Bug</span>
             </button>
             <button
               id="analyze-patch-btn"
@@ -675,7 +673,7 @@
               title="Submit a passing patch to unlock Senior Engineer Review"
               class="flex items-center gap-1.5 bg-white/[0.03] border border-white/[0.08] text-zinc-400 opacity-50 cursor-not-allowed px-2 sm:px-2.5 py-1 rounded-md transition text-[11px] sm:text-xs font-medium whitespace-nowrap"
             >
-              <span>🔍 Analyze My Patch</span>
+              <span>Analyze My Patch</span>
             </button>
           </div>
         </div>
@@ -684,11 +682,12 @@
       <!-- RIGHT PANEL: MONACO EDITOR & TESTCASE / SANDBOX TRAY -->
       <section
         id="workspace-right-pane"
-        class="w-full lg:w-[54%] xl:w-1/2 flex flex-col gap-2 min-h-0 min-w-0"
+        class="w-full lg:w-[54%] xl:w-1/2 flex flex-col gap-1.5 min-h-0 min-w-0"
       >
         <!-- TOP CARD: MONACO CODE EDITOR -->
         <div
-          class="flex-1 flex flex-col bg-surface border border-surface-border rounded-lg overflow-hidden shadow-xl min-h-[340px] lg:min-h-0"
+          id="workspace-editor-card"
+          class="flex-1 flex flex-col bg-[#0d121b]/65 backdrop-blur-2xl border border-white/[0.1] rounded-xl overflow-hidden shadow-[0_12px_40px_-10px_rgba(0,0,0,0.75)] min-h-[200px] lg:min-h-[140px]"
         >
           <!-- Row 1: LeetCode-style </> Code Tab Bar -->
           <div
@@ -922,7 +921,7 @@
                 class="inline-flex items-center gap-1 px-2 py-1 rounded text-xs font-medium bg-transparent hover:bg-white/[0.06] text-zinc-400 opacity-50 cursor-not-allowed transition whitespace-nowrap shrink-0"
                 title="Solve this bug to unlock Share Patch"
               >
-                <span>🔗</span><span class="hidden sm:inline">Share</span>
+                <span class="hidden sm:inline">Share</span>
               </button>
             </div>
           </div>
@@ -932,28 +931,40 @@
           ></div>
         </div>
 
+        <!-- DRAGGABLE VERTICAL RESIZE HANDLE -->
+        <div
+          id="tray-resize-handle"
+          role="separator"
+          aria-orientation="horizontal"
+          title="Drag up or down to resize Testcase / Sandbox Output"
+          style="cursor: ns-resize;"
+          class="h-3.5 flex items-center justify-center cursor-ns-resize group select-none shrink-0 z-20 touch-none"
+        >
+          <div class="w-14 h-1 rounded-full bg-white/20 backdrop-blur-md group-hover:w-20 group-hover:bg-emerald-400/80 group-hover:shadow-[0_0_10px_rgba(52,211,153,0.6)] group-active:bg-emerald-400 transition-all duration-200"></div>
+        </div>
+
         <!-- BOTTOM CARD: TESTCASE & SANDBOX OUTPUT TRAY -->
         <div
           id="workspace-tray"
-          class="h-52 flex flex-col bg-surface border border-surface-border rounded-lg overflow-hidden shadow-xl shrink-0 transition-all duration-150"
+          class="h-52 flex flex-col bg-[#0d121b]/65 backdrop-blur-2xl border border-white/[0.12] rounded-xl overflow-hidden shadow-[0_12px_40px_-10px_rgba(0,0,0,0.75)] shrink-0 transition-[height] duration-200 ease-out"
         >
           <div
-            class="h-9 bg-surface-container border-b border-surface-border px-3 flex items-center justify-between gap-2 shrink-0 select-none"
+            class="h-9 bg-white/[0.04] backdrop-blur-xl border-b border-white/[0.08] px-3.5 flex items-center justify-between gap-2 shrink-0 select-none"
           >
             <div class="flex items-center gap-3">
               <button
                 id="tray-tab-btn-testcase"
                 onclick="switchTrayTab('testcase')"
-                class="text-xs font-semibold text-white border-b-2 border-accent py-2 flex items-center gap-1.5 cursor-pointer"
+                class="font-sans text-[13px] font-semibold tracking-[-0.01em] text-white border-b-2 border-accent py-2 flex items-center gap-1.5 cursor-pointer"
               >
-                <span>☑ Testcase</span>
+                <span>Testcase</span>
               </button>
               <button
                 id="tray-tab-btn-output"
                 onclick="switchTrayTab('output')"
-                class="text-xs text-gray-400 hover:text-gray-200 border-b-2 border-transparent py-2 flex items-center gap-1.5 transition cursor-pointer"
+                class="font-sans text-[13px] font-medium tracking-[-0.01em] text-gray-400 hover:text-gray-200 border-b-2 border-transparent py-2 flex items-center gap-1.5 transition cursor-pointer"
               >
-                <span>💻 Sandbox Output</span>
+                <span>Output</span>
               </button>
               <button
                 type="button"
@@ -1013,25 +1024,25 @@
               >
                 <label
                   for="custom-stdin"
-                  class="text-[10px] uppercase font-mono tracking-wider text-gray-400"
-                  >Custom Input (stdin) – Safe Test Run does not affect your
+                  class="font-sans text-[11px] font-medium tracking-[-0.005em] text-zinc-400"
+                  >Custom Input (stdin) — Safe Test Run does not affect your
                   streak</label
                 >
                 <textarea
                   id="custom-stdin"
                   rows="3"
-                  placeholder="Type custom stdin for Test Run (leave empty or click 'Use Sample')..."
-                  class="flex-1 w-full bg-surface-card border border-surface-border rounded-lg p-2.5 font-mono text-xs text-gray-100 placeholder-gray-600 focus:outline-none focus:border-accent resize-none"
+                  placeholder="Type custom stdin for Test Run..."
+                  class="flex-1 w-full bg-white/[0.04] backdrop-blur-md border border-white/[0.1] rounded-lg p-3 font-mono text-[13px] leading-relaxed text-gray-100 placeholder:font-sans placeholder:text-xs placeholder-gray-500 focus:outline-none focus:border-emerald-400/50 focus:ring-2 focus:ring-emerald-400/15 transition resize-none"
                 ></textarea>
               </div>
             </div>
             <div
               id="tray-panel-output"
-              class="hidden flex-1 p-3 overflow-y-auto min-h-0 bg-[#090d13]"
+              class="hidden flex-1 p-3.5 overflow-y-auto min-h-0 bg-zinc-700/25 backdrop-blur-xl"
             >
               <pre
                 id="console-output"
-                class="font-mono text-xs text-gray-300 whitespace-pre-wrap break-words leading-relaxed"
+                class="font-mono text-[13px] font-medium tracking-[-0.01em] text-zinc-100 whitespace-pre-wrap break-words leading-relaxed"
               >
 Click inside the code editor to start timing and solve the bug. Use ▶ Test Run anytime without risking your streak.</pre
               >
@@ -1134,7 +1145,6 @@ Click inside the code editor to start timing and solve the bug. Use ▶ Test Run
           class="px-5 py-4 bg-surface-dim border-b border-surface-border flex items-center justify-between gap-3 shrink-0"
         >
           <div class="flex items-center gap-2.5 min-w-0 flex-wrap">
-            <span class="text-cyan-400 text-base">🔍</span>
             <h2
               id="review-modal-title"
               class="text-sm sm:text-base font-bold text-white tracking-wide"
@@ -1208,7 +1218,6 @@ Click inside the code editor to start timing and solve the bug. Use ▶ Test Run
           class="px-5 py-3.5 bg-surface-dim border-b border-surface-border flex items-center justify-between gap-3 shrink-0"
         >
           <div class="flex items-center gap-2">
-            <span class="text-emerald-400 text-sm font-mono">⌨</span>
             <h2
               id="shortcuts-modal-title"
               class="text-sm font-bold text-white tracking-wide"

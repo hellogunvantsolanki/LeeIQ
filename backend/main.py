@@ -965,12 +965,17 @@ def list_problems_sequential(
 
         where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
 
-        order_sql = (
-            "CASE LOWER(COALESCE(difficulty, 'medium')) "
-            "WHEN 'very easy' THEN 0 WHEN 'easy' THEN 1 WHEN 'medium' THEN 2 WHEN 'hard' THEN 3 ELSE 4 END ASC, id ASC"
-            if str(sort or "").strip().lower() == "difficulty"
-            else "id ASC"
-        )
+        sort_key = str(sort or "").strip().lower()
+        if sort_key == "difficulty":
+            order_sql = (
+                "CASE LOWER(COALESCE(difficulty, 'medium')) "
+                "WHEN 'very easy' THEN 0 WHEN 'easy' THEN 1 WHEN 'medium' THEN 2 WHEN 'hard' THEN 3 ELSE 4 END ASC, id ASC"
+            )
+        elif sort_key == "id":
+            order_sql = "id ASC"
+        else:
+            # Deterministic jumbled order mixing Hard, Easy, Medium, and Very Easy across the catalog
+            order_sql = "((MIN(id) * 1103515245 + 12345) & 2147483647) ASC, MIN(id) ASC"
 
         # Deduplicate by title (keeping the lowest ID) so the directory & sequence stay clean
         query = f"""

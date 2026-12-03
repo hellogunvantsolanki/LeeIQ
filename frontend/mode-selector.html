@@ -30,6 +30,14 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
   <script src="js/tailwind-config.js"></script>
+  <link rel="stylesheet" href="style.css" />
+  <script>
+    try {
+      if (localStorage.getItem("lintiq_theme") === "day") {
+        document.documentElement.classList.add("lintiq-day");
+      }
+    } catch (_) {}
+  </script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
     .brand-iq {
@@ -89,8 +97,20 @@
       <span class="text-base font-semibold tracking-tight">Lee <span class="brand-iq text-accent">IQ</span></span>
     </a>
 
-    <!-- Top Right: Avatar when signed in / Sign In when logged out -->
-    <div id="auth-section" class="flex items-center shrink-0">
+    <!-- Top Right: Theme Toggle + Avatar when signed in / Sign In when logged out -->
+    <div class="flex items-center gap-2.5 shrink-0">
+      <button id="mode-theme-toggle" type="button" onclick="toggleModePageTheme()"
+        class="w-8 h-8 rounded-lg flex items-center justify-center bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.1] text-zinc-300 hover:text-white transition cursor-pointer"
+        title="Switch Day / Night Mode" aria-label="Toggle Day or Night Mode">
+        <svg id="mode-theme-sun" class="hidden w-4 h-4 text-amber-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="4" />
+          <path stroke-linecap="round" d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41" />
+        </svg>
+        <svg id="mode-theme-moon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z" />
+        </svg>
+      </button>
+      <div id="auth-section" class="flex items-center shrink-0">
       <button id="btn-login" type="button" onclick="openAuthModal()"
         class="text-xs md:text-sm text-gray-500 hover:text-gray-300 transition duration-150 cursor-pointer">
         Sign In
@@ -101,7 +121,28 @@
         </a>
       </div>
     </div>
+    </div>
   </header>
+  <script>
+    (function () {
+      function syncModeThemeIcons() {
+        const isDay = document.documentElement.classList.contains("lintiq-day");
+        const sun = document.getElementById("mode-theme-sun");
+        const moon = document.getElementById("mode-theme-moon");
+        if (sun) sun.classList.toggle("hidden", isDay);
+        if (moon) moon.classList.toggle("hidden", !isDay);
+      }
+      window.toggleModePageTheme = function () {
+        const nextDay = !document.documentElement.classList.contains("lintiq-day");
+        document.documentElement.classList.toggle("lintiq-day", nextDay);
+        try {
+          localStorage.setItem("lintiq_theme", nextDay ? "day" : "dark");
+        } catch (_) {}
+        syncModeThemeIcons();
+      };
+      syncModeThemeIcons();
+    })();
+  </script>
 
   <!-- CENTER STAGE: Heading & 2 Circular Mode Selectors -->
   <main class="w-full flex-1 flex flex-col items-center justify-center py-8 sm:-translate-y-4 md:-translate-y-6">

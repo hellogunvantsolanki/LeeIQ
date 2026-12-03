@@ -39,44 +39,54 @@
 
   <!-- SLIDE-OVER PROBLEM SEQUENCE DRAWER -->
   <div id="problem-list-drawer" class="hidden fixed inset-0 z-50 flex" role="dialog" aria-modal="true" aria-label="Problem Sequence Drawer">
-    <div class="absolute inset-0 bg-black/60 backdrop-blur-sm" onclick="closeProblemListDrawer()"></div>
-    <aside class="relative ml-auto w-full max-w-md h-full bg-[#090b0f] border-l border-white/[0.08] flex flex-col shadow-2xl">
+    <div class="absolute inset-0 bg-black/50 backdrop-blur-md transition-opacity" onclick="closeProblemListDrawer()"></div>
+    <aside class="relative ml-auto w-full max-w-md h-full bg-[#0a0e16]/75 backdrop-blur-2xl border-l border-white/[0.12] flex flex-col shadow-[0_0_60px_-15px_rgba(0,0,0,0.9)] overflow-hidden">
+      <!-- Subtle top ambient glow -->
+      <div class="pointer-events-none absolute -top-24 -right-24 w-64 h-64 rounded-full bg-emerald-500/10 blur-3xl"></div>
+
       <!-- Drawer Header -->
-      <div class="px-5 py-4 border-b border-white/[0.07] bg-surface flex items-center justify-between gap-3 shrink-0">
-        <div class="min-w-0">
-          <div class="flex items-center gap-2 text-sm font-semibold tracking-[-0.01em] text-white">
-            <svg class="w-4 h-4 text-emerald-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <div class="relative px-5 py-4 border-b border-white/[0.08] bg-white/[0.03] flex items-center justify-between gap-3 shrink-0">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-400/25 flex items-center justify-center text-emerald-400 shrink-0 shadow-inner">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
             </svg>
-            <span>Problem Sequence</span>
           </div>
-          <span id="drawer-count" class="block text-xs tabular-nums text-zinc-400 mt-0.5">Loading...</span>
+          <div class="min-w-0">
+            <div class="text-sm font-semibold tracking-[-0.01em] text-white truncate">Problem Sequence</div>
+            <span id="drawer-count" class="block text-[11px] tabular-nums text-zinc-400 mt-0.5">Loading...</span>
+          </div>
         </div>
-        <div class="flex items-center gap-3 shrink-0">
-          <a href="problem-directory.html?mode=${encodeURIComponent(drawerMode)}" class="text-xs font-medium text-zinc-300 hover:text-white transition whitespace-nowrap">Full List →</a>
-          <button type="button" onclick="closeProblemListDrawer()" class="text-zinc-400 hover:text-white text-base px-2 py-0.5 rounded hover:bg-white/[0.05] transition cursor-pointer" aria-label="Close Drawer">✕</button>
+        <div class="flex items-center gap-2 shrink-0">
+          <a href="problem-directory.html?mode=${encodeURIComponent(drawerMode)}" class="px-2.5 py-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-xs font-medium text-zinc-200 hover:text-white transition whitespace-nowrap">Full List →</a>
+          <button type="button" onclick="closeProblemListDrawer()" class="w-8 h-8 rounded-lg flex items-center justify-center bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.06] text-zinc-400 hover:text-white text-sm transition cursor-pointer" aria-label="Close Drawer">✕</button>
         </div>
       </div>
 
       <!-- Track Filter Pills & Search / Difficulty Bar -->
-      <div class="px-4 py-3 border-b border-white/[0.07] bg-white/[0.02] space-y-2.5 shrink-0">
-        <div id="category-bar" class="flex items-center gap-1.5 overflow-x-auto pb-1">
+      <div class="relative px-4 py-3.5 border-b border-white/[0.07] bg-white/[0.015] space-y-3 shrink-0">
+        <div id="category-bar" class="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
           ${categoryBarHtml}
         </div>
 
         <div class="flex items-center gap-2">
-          <input id="drawer-search-input" type="text" placeholder="Search by title or ID..." oninput="filterDrawerList(this.value)" class="flex-1 px-3 py-1.5 bg-surface border border-white/[0.08] rounded-lg text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-white/25" />
-          <select id="difficulty-select" onchange="selectDifficulty(this.value)" class="bg-surface border border-white/[0.08] text-zinc-200 text-xs rounded-lg px-2 py-1.5 focus:outline-none focus:border-white/25 cursor-pointer">
-            <option value="All">All</option>
-            <option value="Easy">Easy</option>
-            <option value="Medium">Medium</option>
-            <option value="Hard">Hard</option>
+          <div class="relative flex-1">
+            <svg class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-zinc-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-4.35-4.35M11 19a8 8 0 100-16 8 8 0 000 16z" />
+            </svg>
+            <input id="drawer-search-input" type="text" placeholder="Search by title or ID..." oninput="filterDrawerList(this.value)" class="w-full pl-8 pr-3 py-2 bg-white/[0.05] focus:bg-white/[0.08] border border-white/[0.1] focus:border-emerald-400/50 focus:ring-2 focus:ring-emerald-400/15 rounded-xl text-xs text-white placeholder-zinc-400 focus:outline-none transition" />
+          </div>
+          <select id="difficulty-select" onchange="selectDifficulty(this.value)" class="bg-white/[0.05] hover:bg-white/[0.08] border border-white/[0.1] text-zinc-100 text-xs rounded-xl px-2.5 py-2 focus:outline-none focus:border-emerald-400/50 cursor-pointer transition">
+            <option value="All" class="bg-[#0d1117]">All</option>
+            <option value="Easy" class="bg-[#0d1117]">Easy</option>
+            <option value="Medium" class="bg-[#0d1117]">Medium</option>
+            <option value="Hard" class="bg-[#0d1117]">Hard</option>
           </select>
         </div>
       </div>
 
       <!-- Scrollable Problem List -->
-      <div id="problem-sequence-rows" class="flex-1 overflow-y-auto divide-y divide-surface-border/50">
+      <div id="problem-sequence-rows" class="relative flex-1 overflow-y-auto px-2.5 py-2 space-y-1">
         <!-- Populated by workspace.js -->
       </div>
     </aside>

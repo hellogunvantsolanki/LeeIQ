@@ -82,6 +82,22 @@ function switchTrayTab(tab) {
   }
 }
 
+let savedTrayHeightPx = (() => {
+  try {
+    const v = parseInt(localStorage.getItem("lintiq_tray_height") || "", 10);
+    return Number.isFinite(v) && v >= 96 ? v : 208;
+  } catch {
+    return 208;
+  }
+})();
+
+function applyTrayHeight(px) {
+  const tray = document.getElementById("workspace-tray");
+  if (!tray) return;
+  tray.classList.remove("h-52", "h-20");
+  tray.style.height = `${px}px`;
+}
+
 function toggleTrayCollapse(forceState) {
   const tray = document.getElementById("workspace-tray");
   const body = document.getElementById("workspace-tray-body");
@@ -90,16 +106,87 @@ function toggleTrayCollapse(forceState) {
 
   if (isTrayCollapsed) {
     body?.classList.add("hidden");
-    tray?.classList.remove("h-52");
-    tray?.classList.add("h-20");
+    tray?.classList.remove("h-52", "h-20");
+    if (tray) tray.style.height = "80px";
     if (btn) btn.textContent = "▴";
   } else {
     body?.classList.remove("hidden");
-    tray?.classList.remove("h-20");
-    tray?.classList.add("h-52");
+    applyTrayHeight(savedTrayHeightPx);
     if (btn) btn.textContent = "▾";
   }
   requestAnimationFrame(() => window.editor?.layout?.());
+}
+
+function initTrayVerticalResizer() {
+  const handle = document.getElementById("tray-resize-handle");
+  const tray = document.getElementById("workspace-tray");
+  const rightPane = document.getElementById("workspace-right-pane");
+  if (!handle || !tray || !rightPane) return;
+
+  // Restore saved height on load
+  if (!isTrayCollapsed && savedTrayHeightPx !== 208) {
+    applyTrayHeight(savedTrayHeightPx);
+  }
+
+  let dragging = false;
+  let startY = 0;
+  let startHeight = 0;
+
+  const onPointerMove = (e) => {
+    if (!dragging) return;
+    const clientY = e.clientY;
+    const paneRect = rightPane.getBoundingClientRect();
+    const maxH = Math.max(220, Math.floor(paneRect.height * 0.72));
+    const minH = 96;
+    const nextH = Math.max(minH, Math.min(maxH, Math.round(startHeight + (startY - clientY))));
+
+    if (isTrayCollapsed) {
+      isTrayCollapsed = false;
+      document.getElementById("workspace-tray-body")?.classList.remove("hidden");
+      const btn = document.getElementById("btn-collapse-tray");
+      if (btn) btn.textContent = "▾";
+    }
+
+    savedTrayHeightPx = nextH;
+    applyTrayHeight(nextH);
+    requestAnimationFrame(() => window.editor?.layout?.());
+  };
+
+  const onPointerUp = () => {
+    if (!dragging) return;
+    dragging = false;
+    tray.classList.remove("transition-none");
+    document.body.style.cursor = "";
+    document.body.style.userSelect = "";
+    window.removeEventListener("pointermove", onPointerMove);
+    window.removeEventListener("pointerup", onPointerUp);
+    window.removeEventListener("pointercancel", onPointerUp);
+    try {
+      localStorage.setItem("lintiq_tray_height", String(savedTrayHeightPx));
+    } catch {
+      // Ignore storage errors
+    }
+    requestAnimationFrame(() => window.editor?.layout?.());
+  };
+
+  handle.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    dragging = true;
+    tray.classList.add("transition-none");
+    startY = e.clientY;
+    startHeight = tray.getBoundingClientRect().height;
+    document.body.style.cursor = "ns-resize";
+    document.body.style.userSelect = "none";
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onPointerUp);
+  });
+}
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", initTrayVerticalResizer);
+} else {
+  initTrayVerticalResizer();
 }
 
 // ─── EDITOR FULLSCREEN & FORMAT ──────────────────────────────────────────────

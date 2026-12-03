@@ -71,8 +71,14 @@
         <div class="lg:col-span-5 bg-white/[0.02] border border-white/[0.07] rounded-xl p-6 flex flex-col justify-between">
           <div class="space-y-6">
             <div class="flex items-center space-x-4">
-              <div id="card-avatar-initials" class="w-14 h-14 rounded-2xl bg-white/[0.06] border border-white/[0.1] flex items-center justify-center text-white text-xl font-semibold shrink-0">
-                LQ
+              <div class="flex flex-col items-center gap-1 shrink-0">
+                <label for="settings-avatar-file-input" title="Upload profile photo from gallery" class="cursor-pointer block">
+                  <div id="card-avatar-initials" class="w-14 h-14 rounded-2xl bg-white/[0.06] border border-white/[0.1] flex items-center justify-center text-white text-xl font-semibold overflow-hidden shrink-0">
+                    LQ
+                  </div>
+                </label>
+                <input type="file" id="settings-avatar-file-input" accept="image/*" class="sr-only" />
+                <label for="settings-avatar-file-input" class="text-[11px] text-emerald-400 hover:underline font-medium cursor-pointer">Photo</label>
               </div>
               <div class="min-w-0">
                 <h3 id="card-display-name" class="font-semibold text-white text-base tracking-[-0.02em] truncate">Guest Engineer</h3>

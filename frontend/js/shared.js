@@ -1472,7 +1472,15 @@ function validateSignupLegalConsent() {
 }
 
 // ─── 7. AUTH: OAUTH + EMAIL / PASSWORD / OTP ─────────────────────────────────
+function isLandingPage() {
+  const p = window.location.pathname || "/";
+  return p === "/" || p.endsWith("/index.html") || p === "index.html";
+}
+
 function getCurrentAuthRedirectUrl() {
+  if (isLandingPage()) {
+    return new URL("mode-selector.html", window.location.href).href;
+  }
   return (
     window.location.origin + window.location.pathname + window.location.search
   );
@@ -2157,6 +2165,96 @@ async function logout() {
   window.location.reload();
 }
 
+function getCustomAvatarKey() {
+  const uid = currentUser?.id || localStorage.getItem("lintiq_active_user_id") || "guest";
+  return `lintiq_custom_dp_${uid}`;
+}
+
+function getSavedCustomAvatar() {
+  try {
+    const raw = localStorage.getItem(getCustomAvatarKey()) || "";
+    return raw.startsWith("data:image/") ? raw : "";
+  } catch (_) {
+    return "";
+  }
+}
+
+function renderAvatarElement(el, fallbackText) {
+  if (!el) return;
+  const imgUrl = getSavedCustomAvatar();
+  el.classList.add("overflow-hidden");
+  if (imgUrl) {
+    el.innerHTML = `<img src="${imgUrl}" alt="Profile photo" class="w-full h-full object-cover" />`;
+  } else {
+    el.textContent = fallbackText || "LQ";
+  }
+}
+
+function refreshAllVisibleAvatars() {
+  const initials = getInitials(getDisplayUsername(currentUser));
+  renderAvatarElement(document.getElementById("header-user-avatar"), initials);
+  renderAvatarElement(document.getElementById("prof-avatar-box"), initials);
+  renderAvatarElement(document.getElementById("card-avatar-initials"), initials);
+}
+
+function saveCustomAvatarFromFile(file, onDone) {
+  if (!file || (file.type && !file.type.startsWith("image/"))) {
+    showToast("Please select a valid image file.", "warn");
+    return;
+  }
+  const reader = new FileReader();
+  reader.onerror = () => {
+    showToast("Could not read selected image.", "error");
+  };
+  reader.onload = () => {
+    const img = new Image();
+    img.onerror = () => {
+      showToast("Unsupported image format. Please choose PNG, JPG, or WebP.", "warn");
+    };
+    img.onload = () => {
+      const size = 256;
+      const canvas = document.createElement("canvas");
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+
+      const minSide = Math.min(img.width, img.height);
+      const sx = Math.floor((img.width - minSide) / 2);
+      const sy = Math.floor((img.height - minSide) / 2);
+      ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+
+      let dataUrl = "";
+      try {
+        dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+        localStorage.setItem(getCustomAvatarKey(), dataUrl);
+      } catch (_) {
+        showToast("Could not save photo in browser storage.", "error");
+        return;
+      }
+      refreshAllVisibleAvatars();
+      showToast("Profile photo updated.", "success");
+      if (typeof onDone === "function") onDone(dataUrl);
+    };
+    img.src = String(reader.result || "");
+  };
+  reader.readAsDataURL(file);
+}
+
+function removeCustomAvatar(onDone) {
+  try {
+    localStorage.removeItem(getCustomAvatarKey());
+  } catch (_) {}
+  refreshAllVisibleAvatars();
+  showToast("Profile photo removed.", "info");
+  if (typeof onDone === "function") onDone();
+}
+
+window.getSavedCustomAvatar = getSavedCustomAvatar;
+window.renderAvatarElement = renderAvatarElement;
+window.saveCustomAvatarFromFile = saveCustomAvatarFromFile;
+window.removeCustomAvatar = removeCustomAvatar;
+
 // ─── 9. AUTH UI UPDATE (called by navbar.js after injection) ─────────────────
 function updateAuthUI(user) {
   currentUser = user || null;
@@ -2188,7 +2286,7 @@ function updateAuthUI(user) {
       userDisplayName.title = name;
     }
     if (headerAvatar) {
-      headerAvatar.textContent = getInitials(name);
+      renderAvatarElement(headerAvatar, getInitials(name));
     }
   } else {
     loginBtn?.classList.remove("hidden");
@@ -2271,6 +2369,10 @@ async function initAuth() {
       }
 
       updateAuthUI(currentUser);
+
+      if (event === "SIGNED_IN" && currentUser && isLandingPage()) {
+        window.location.replace("mode-selector.html");
+      }
     });
   }
 
