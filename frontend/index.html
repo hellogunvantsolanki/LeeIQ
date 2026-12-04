@@ -653,17 +653,9 @@
               class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-1"
             >
               <a
-                id="hero-practice-list-cta"
-                href="problem-directory.html?mode=practice"
-                class="cta-shimmer inline-flex items-center justify-center gap-2 px-5 py-3 rounded-lg bg-accent hover:bg-accent-hover text-black font-semibold text-sm transition whitespace-nowrap"
-              >
-                <span>Practice List</span>
-                <span aria-hidden="true">→</span>
-              </a>
-              <a
                 id="hero-explore-modes-cta"
                 href="problem-directory.html"
-                class="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-lg bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.1] text-zinc-200 font-medium text-sm transition whitespace-nowrap"
+                class="cta-shimmer inline-flex items-center justify-center gap-2 px-5 py-3 rounded-lg bg-accent hover:bg-accent-hover text-black font-semibold text-sm transition whitespace-nowrap"
               >
                 <span>Explore Modes</span>
                 <span aria-hidden="true">→</span>
@@ -970,60 +962,6 @@
           </h2>
         </div>
 
-        <!-- Compact Glassmorphic 4-Stat Count-Up Strip -->
-        <div
-          id="metrics-strip"
-          class="reveal-item mb-6 rounded-xl border border-white/[0.08] bg-white/[0.07] backdrop-blur-sm grid grid-cols-2 md:grid-cols-4 gap-px overflow-hidden"
-        >
-          <div class="px-4 sm:px-5 py-3.5 bg-[#0b0f17]/95">
-            <div
-              class="text-lg sm:text-2xl font-semibold tabular-nums text-white"
-              data-count-target="2495"
-              data-count-suffix="+"
-            >
-              2,495+
-            </div>
-            <div class="text-[11px] sm:text-xs text-zinc-400 mt-0.5">
-              Debugging Challenges
-            </div>
-          </div>
-          <div class="px-4 sm:px-5 py-3.5 bg-[#0b0f17]/95">
-            <div
-              class="text-lg sm:text-2xl font-semibold tabular-nums text-emerald-400"
-              data-count-target="6"
-            >
-              6
-            </div>
-            <div class="text-[11px] sm:text-xs text-zinc-400 mt-0.5">
-              Native Languages
-            </div>
-          </div>
-          <div class="px-4 sm:px-5 py-3.5 bg-[#0b0f17]/95">
-            <div
-              class="text-lg sm:text-2xl font-semibold tabular-nums text-sky-400"
-              data-count-target="5"
-            >
-              5
-            </div>
-            <div class="text-[11px] sm:text-xs text-zinc-400 mt-0.5">
-              Production Sectors
-            </div>
-          </div>
-          <div class="px-4 sm:px-5 py-3.5 bg-[#0b0f17]/95">
-            <div
-              class="text-lg sm:text-2xl font-semibold tabular-nums text-white"
-              data-count-target="5"
-              data-count-prefix="&lt;"
-              data-count-suffix="ms"
-            >
-              &lt;5ms
-            </div>
-            <div class="text-[11px] sm:text-xs text-zinc-400 mt-0.5">
-              Language Switch
-            </div>
-          </div>
-        </div>
-
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
           <div
             class="spotlight-card tilt-card reveal-item rounded-2xl p-6 sm:p-7 space-y-2.5"
@@ -1187,16 +1125,10 @@
             class="relative flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-3 shrink-0 w-full md:w-auto"
           >
             <a
-              href="problem-directory.html?mode=practice"
+              href="problem-directory.html"
               class="cta-shimmer px-5 py-2.5 rounded-lg bg-accent hover:bg-accent-hover text-black font-semibold text-sm text-center transition whitespace-nowrap"
             >
-              Practice List →
-            </a>
-            <a
-              href="problem-directory.html"
-              class="px-4 py-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.09] text-zinc-200 text-sm font-medium text-center transition whitespace-nowrap"
-            >
-              Explore Modes
+              Explore Modes →
             </a>
           </div>
         </div>
@@ -1446,7 +1378,11 @@
         document.querySelectorAll(".spotlight-card").forEach((card) => {
           const isTilt =
             card.classList.contains("tilt-card") && !prefersReduced;
+          card.addEventListener("mouseenter", () => {
+            card.style.transitionDelay = "0ms";
+          });
           card.addEventListener("mousemove", (e) => {
+            card.style.transitionDelay = "0ms";
             const rect = card.getBoundingClientRect();
             const relX = e.clientX - rect.left;
             const relY = e.clientY - rect.top;
@@ -1456,9 +1392,9 @@
             if (isTilt && rect.width > 0 && rect.height > 0) {
               const normX = (relX / rect.width - 0.5) * 2;
               const normY = (relY / rect.height - 0.5) * 2;
-              const rotY = (normX * 4).toFixed(2);
-              const rotX = (-normY * 4).toFixed(2);
-              card.style.transform = `perspective(900px) rotateX(${rotX}deg) rotateY(${rotY}deg) translate3d(0, -4px, 0)`;
+              const rotY = (normX * 2.5).toFixed(2);
+              const rotX = (-normY * 2.5).toFixed(2);
+              card.style.transform = `perspective(900px) rotateX(${rotX}deg) rotateY(${rotY}deg) translate3d(0, -3px, 0)`;
             }
           });
           card.addEventListener("mouseleave", () => {

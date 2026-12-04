@@ -17,9 +17,7 @@ function syncDirModeSwitcher() {
   const active = getDirectoryMode();
   document.querySelectorAll(".dir-mode-pill").forEach((el) => {
     const isMatch = el.getAttribute("data-dir-mode") === active;
-    el.classList.toggle("border-emerald-400/45", isMatch);
-    el.classList.toggle("bg-emerald-500/10", isMatch);
-    el.classList.toggle("shadow-[0_0_24px_-8px_rgba(16,185,129,0.45)]", isMatch);
+    el.classList.toggle("border-emerald-500/50", isMatch);
     el.classList.toggle("border-white/[0.08]", !isMatch);
     el.classList.toggle("hover:border-white/20", !isMatch);
     const statusEl = el.querySelector(".dir-mode-status");
