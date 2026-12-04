@@ -22,12 +22,13 @@ from problems_data import CURATED_PROBLEMS
 
 logger = logging.getLogger(__name__)
 
-DB_PATH = Path("problems.db")
-INTERVIEW_DB_PATH = Path("interview_problems.db")
-REAL_WORLD_DB_PATH = Path("real_world_problems.db")
+_BACKEND_DIR = Path(__file__).resolve().parent
+DB_PATH = _BACKEND_DIR / "problems.db"
+INTERVIEW_DB_PATH = _BACKEND_DIR / "interview_problems.db"
+REAL_WORLD_DB_PATH = _BACKEND_DIR / "real_world_problems.db"
 VALID_MODES = ("practice", "interview", "real_world")
-LANGUAGE_VARIANTS_DB_PATH = Path("language_variants.db")
-RUNTIME_DB_PATH = Path("runtime_state.db")
+LANGUAGE_VARIANTS_DB_PATH = _BACKEND_DIR / "language_variants.db"
+RUNTIME_DB_PATH = _BACKEND_DIR / "runtime_state.db"
 AI_PROBLEM_ID_THRESHOLD = 100000
 _LANG_VARIANTS_INIT_LOCK = threading.Lock()
 _LANG_VARIANTS_WAL_INITIALIZED_PATHS: Set[str] = set()
