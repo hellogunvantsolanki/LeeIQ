@@ -726,9 +726,18 @@ def _get_app_env() -> str:
     return (os.getenv("APP_ENV") or os.getenv("ENVIRONMENT") or "").strip().lower()
 
 
+def _is_local_dev_env() -> bool:
+    env = _get_app_env()
+    if env in ("development", "local"):
+        return True
+    if env == "production" or os.getenv("RENDER"):
+        return False
+    return True
+
+
 def _build_allowed_origins() -> List[str]:
     """Builds the explicit CORS origin allowlist without wildcards."""
-    is_dev = _get_app_env() in ("development", "local")
+    is_dev = _is_local_dev_env()
     origins: List[str] = list(_PRODUCTION_CORS_ORIGINS)
     if is_dev:
         origins.extend(_DEV_CORS_ORIGINS)
@@ -746,12 +755,14 @@ def _build_allowed_origins() -> List[str]:
     return origins
 
 
-IS_PRODUCTION = _get_app_env() not in ("development", "local")
+IS_PRODUCTION = not _is_local_dev_env()
 ALLOWED_ORIGINS = _build_allowed_origins()
+_DEV_ORIGIN_REGEX = r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$" if not IS_PRODUCTION else None
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
+    allow_origin_regex=_DEV_ORIGIN_REGEX,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "Accept", "Origin", "X-Requested-With"],

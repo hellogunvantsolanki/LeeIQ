@@ -190,6 +190,63 @@
         </div>
       </section>
 
+      <!-- 3-MODE SWITCHER CARDS -->
+      <div id="dir-mode-switcher" class="grid grid-cols-1 md:grid-cols-3 gap-4 py-1">
+        <a
+          href="problem-directory.html?mode=practice"
+          data-dir-mode="practice"
+          class="dir-mode-pill group rounded-2xl p-5 border bg-surface/75 backdrop-blur-xl transition flex flex-col justify-between gap-3 cursor-pointer"
+        >
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 text-[11px] font-medium">1,650+ Bugs</span>
+              <span class="dir-mode-status text-[11px] font-medium text-zinc-500">Select</span>
+            </div>
+            <h3 class="text-base font-semibold text-white tracking-[-0.01em]">Practice Mode</h3>
+            <p class="text-xs text-zinc-400 leading-relaxed">Very Easy to Hard challenges with surgical patch grading and daily 2x XP hunts.</p>
+          </div>
+          <div class="text-xs font-medium text-emerald-300 flex items-center gap-1">
+            <span>View Questions</span><span class="group-hover:translate-x-0.5 transition-transform">→</span>
+          </div>
+        </a>
+
+        <a
+          href="problem-directory.html?mode=interview"
+          data-dir-mode="interview"
+          class="dir-mode-pill group rounded-2xl p-5 border bg-surface/75 backdrop-blur-xl transition flex flex-col justify-between gap-3 cursor-pointer"
+        >
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/25 text-amber-300 text-[11px] font-medium">750 Timed</span>
+              <span class="dir-mode-status text-[11px] font-medium text-zinc-500">Select</span>
+            </div>
+            <h3 class="text-base font-semibold text-white tracking-[-0.01em]">Interview Mode</h3>
+            <p class="text-xs text-zinc-400 leading-relaxed">High-signal technical screening rounds enforced by authoritative backend timers.</p>
+          </div>
+          <div class="text-xs font-medium text-amber-300 flex items-center gap-1">
+            <span>View Questions</span><span class="group-hover:translate-x-0.5 transition-transform">→</span>
+          </div>
+        </a>
+
+        <a
+          href="problem-directory.html?mode=real_world"
+          data-dir-mode="real_world"
+          class="dir-mode-pill group rounded-2xl p-5 border bg-surface/75 backdrop-blur-xl transition flex flex-col justify-between gap-3 cursor-pointer"
+        >
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="px-2 py-0.5 rounded-full bg-sky-500/10 border border-sky-500/25 text-sky-300 text-[11px] font-medium">Production</span>
+              <span class="dir-mode-status text-[11px] font-medium text-zinc-500">Select</span>
+            </div>
+            <h3 class="text-base font-semibold text-white tracking-[-0.01em]">Real World Bugs</h3>
+            <p class="text-xs text-zinc-400 leading-relaxed">Multi-function incidents across Fintech, SaaS security, E-Commerce, and Healthcare.</p>
+          </div>
+          <div class="text-xs font-medium text-sky-300 flex items-center gap-1">
+            <span>View Questions</span><span class="group-hover:translate-x-0.5 transition-transform">→</span>
+          </div>
+        </a>
+      </div>
+
       <!-- TRACK PILLS + SEARCH & FILTERS -->
       <div class="dir-cascade-filters space-y-3">
         <div

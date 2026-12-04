@@ -293,12 +293,8 @@
             title="Back to Full Problem List">
             <span>←</span><span class="hidden sm:inline">Problem List</span>
           </a>
-          <a href="mode-selector.html" class="lintiq-nav-pill hidden lg:inline-block ${pill(false)}">Modes</a>
         `
-            : `
-          <a href="mode-selector.html" class="lintiq-nav-pill ${pill(page === "modes")}">Modes</a>
-          <a href="${directoryHref}" class="lintiq-nav-pill ${pill(page === "directory")}">Problem List</a>
-        `
+            : ""
         }
       </div>
 
@@ -406,9 +402,6 @@
         <div id="settings-popover-menu" role="menu"
           class="hidden absolute right-0 mt-2 w-56 bg-[#141822] border border-surface-border rounded-xl py-2 px-1.5 shadow-2xl shadow-black/80 z-50 select-none">
           <div id="settings-mobile-nav-group">
-            <a href="mode-selector.html" class="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium text-gray-200 hover:bg-surface-hover hover:text-white transition text-left">
-              <span>Modes</span>
-            </a>
             <a href="${directoryHref}" class="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium text-emerald-400 hover:bg-surface-hover transition text-left">
               <span>Problem List</span>
             </a>
@@ -441,9 +434,6 @@
             </svg>
             <span id="lintiq-theme-label">Switch to Day Mode</span>
           </button>
-          <a href="mode-selector.html" class="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium text-gray-200 hover:bg-surface-hover hover:text-white transition text-left">
-            <span>⇄</span><span>Switch Mode</span>
-          </a>
           <button type="button" onclick="if (typeof closeSettingsDropdown === 'function') closeSettingsDropdown(); if (typeof exportLintIQData === 'function') exportLintIQData();" class="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium text-gray-200 hover:bg-surface-hover hover:text-white transition text-left cursor-pointer">
             <span>⬇</span><span>Export Stats (JSON)</span>
           </button>
