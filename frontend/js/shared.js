@@ -1599,7 +1599,7 @@ function isLandingPage() {
 
 function getCurrentAuthRedirectUrl() {
   if (isLandingPage()) {
-    return new URL("mode-selector.html", window.location.href).href;
+    return new URL("problem-directory.html", window.location.href).href;
   }
   return (
     window.location.origin + window.location.pathname + window.location.search
@@ -2508,7 +2508,7 @@ async function initAuth() {
       updateAuthUI(currentUser);
 
       if (event === "SIGNED_IN" && currentUser && isLandingPage()) {
-        window.location.replace("mode-selector.html");
+        window.location.replace("problem-directory.html");
       }
     });
   }

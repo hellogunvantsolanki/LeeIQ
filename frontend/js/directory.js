@@ -13,6 +13,24 @@ let pageSize = 25;
 let hasPlayedInitialRowCascade = false;
 
 // --- 2. UTILITIES ---
+function syncDirModeSwitcher() {
+  const active = getDirectoryMode();
+  document.querySelectorAll(".dir-mode-pill").forEach((el) => {
+    const isMatch = el.getAttribute("data-dir-mode") === active;
+    el.classList.toggle("border-emerald-400/45", isMatch);
+    el.classList.toggle("bg-emerald-500/10", isMatch);
+    el.classList.toggle("shadow-[0_0_24px_-8px_rgba(16,185,129,0.45)]", isMatch);
+    el.classList.toggle("border-white/[0.08]", !isMatch);
+    el.classList.toggle("hover:border-white/20", !isMatch);
+    const statusEl = el.querySelector(".dir-mode-status");
+    if (statusEl) {
+      statusEl.textContent = isMatch ? "Active" : "Select";
+      statusEl.classList.toggle("text-emerald-400", isMatch);
+      statusEl.classList.toggle("text-zinc-500", !isMatch);
+    }
+  });
+}
+
 function getDirectoryMode() {
   if (typeof window.getActiveMode === "function") {
     return window.getActiveMode();
@@ -882,6 +900,7 @@ async function loadDailyChallenge() {
 
 // --- 8. BOOTSTRAP ---
 async function initDirectory() {
+  syncDirModeSwitcher();
   setupRealWorldDirectoryControls();
   await initAuth();
 

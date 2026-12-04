@@ -124,8 +124,12 @@ html.lintiq-day #lintiq-top-header {
   border-bottom-color: rgba(15, 23, 42, 0.09) !important;
 }
 
-html.lintiq-day .bg-surface {
-  background-color: rgba(255, 255, 255, 0.76) !important;
+html.lintiq-day .bg-surface,
+html.lintiq-day .bg-surface\/70,
+html.lintiq-day .bg-surface\/75,
+html.lintiq-day .dir-mode-pill {
+  background-color: rgba(255, 255, 255, 0.84) !important;
+  backdrop-filter: blur(18px);
 }
 
 html.lintiq-day .bg-surface-card {
