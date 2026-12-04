@@ -110,6 +110,7 @@ function updateProfileCardUI(profile, cloudStats = null) {
 }
 
 async function initProfileSettingsPage() {
+  const el = (id) => document.getElementById(id);
   const avatarInput = el("settings-avatar-file-input");
   if (avatarInput && !avatarInput.dataset.bound) {
     avatarInput.dataset.bound = "1";
@@ -126,7 +127,6 @@ async function initProfileSettingsPage() {
   const saved = readLocalJson(getSettingsProfileKey(), null);
   const profile = saved ? { ...defaults, ...saved } : defaults;
 
-  const el = (id) => document.getElementById(id);
   if (el("input-fullname")) el("input-fullname").value = profile.full_name || "";
   if (el("input-github")) el("input-github").value = profile.github || "";
   if (el("input-email")) el("input-email").value = profile.email || "";

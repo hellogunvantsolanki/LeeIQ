@@ -172,7 +172,8 @@ def test_interview_server_timer_validation_and_refresh_resume(tmp_path, monkeypa
     conn.commit()
     conn.close()
 
-    int_p1 = client.get("/problems/1?mode=interview").json()
+    int_p1 = client.get("/problems/1?mode=interview", headers=headers).json()
+    assert int_p1["locked"] is False
     # Make a tiny 1-char minimal edit on interview #1 starter so validate_minimal_patch passes
     edited_int = int_p1["buggy_code"].replace("\n", " \n", 1) if "\n" in int_p1["buggy_code"] else int_p1["buggy_code"] + " "
     ok_submit = client.post(
@@ -200,6 +201,8 @@ def test_interview_server_timer_validation_and_refresh_resume(tmp_path, monkeypa
         main._SUBMIT_RATE_BUCKETS.clear()
 
     s_exp = client.post("/api/sessions/start", headers=headers, json={"mode": "interview", "problem_id": 2}).json()
+    int_p2 = client.get("/problems/2?mode=interview", headers=headers).json()
+    edited_int2 = int_p2["buggy_code"].replace("\n", " \n", 1) if "\n" in int_p2["buggy_code"] else int_p2["buggy_code"] + " "
     past_start = (datetime.now(timezone.utc) - timedelta(seconds=900)).isoformat().replace("+00:00", "Z")
     past_exp = (datetime.now(timezone.utc) - timedelta(seconds=25)).isoformat().replace("+00:00", "Z")
     conn = database.get_runtime_connection()
@@ -210,8 +213,10 @@ def test_interview_server_timer_validation_and_refresh_resume(tmp_path, monkeypa
     conn.commit()
     conn.close()
 
-    int_p2 = client.get("/problems/2?mode=interview").json()
-    edited_int2 = int_p2["buggy_code"].replace("\n", " \n", 1) if "\n" in int_p2["buggy_code"] else int_p2["buggy_code"] + " "
+    # Once session expired, GET /problems/2?mode=interview re-locks the source code
+    locked_after_exp = client.get("/problems/2?mode=interview", headers=headers).json()
+    assert locked_after_exp["locked"] is True
+    assert locked_after_exp["buggy_code"] == ""
     late_submit = client.post(
         "/submit-patch",
         headers=headers,
@@ -286,3 +291,416 @@ def test_live_leaderboard_and_profile_me_empty_and_populated(tmp_path, monkeypat
     assert lb["leaderboard"][0]["practice_solved"] == 1
     assert lb["leaderboard"][0]["interview_solved"] == 0
     assert "email" not in lb["leaderboard"][0]
+
+
+def test_leaderboard_batched_supabase_mode_counts_survive_empty_sqlite(tmp_path, monkeypatch):
+    _setup_isolated_runtime(tmp_path, monkeypatch)
+    monkeypatch.setattr(database, "SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setattr(database, "SUPABASE_KEY", "anon-key")
+    monkeypatch.setattr(database, "SUPABASE_SERVICE_ROLE_KEY", "srv-key")
+
+    uid_a = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+    uid_b = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+
+    class _FakeResp:
+        def __init__(self, status_code, payload):
+            self.status_code = status_code
+            self._payload = payload
+            self.text = ""
+
+        def json(self):
+            return self._payload
+
+    calls = {"profiles": 0, "solves": 0}
+
+    def fake_get(path, params=None, headers=None, **kwargs):
+        params = params or {}
+        if path == "/rest/v1/user_profiles":
+            calls["profiles"] += 1
+            return _FakeResp(
+                200,
+                [
+                    {
+                        "id": uid_a,
+                        "username": "CloudAlice",
+                        "score": 900,
+                        "streak": 2,
+                        "max_streak": 9,
+                        "solves": 6,
+                        "tier": "Bug Hunter III",
+                    },
+                    {
+                        "id": uid_b,
+                        "username": "CloudBob",
+                        "score": 250,
+                        "streak": 0,
+                        "max_streak": 4,
+                        "solves": 1,
+                        "tier": "free",
+                    },
+                ],
+            )
+        if path == "/rest/v1/user_solves":
+            calls["solves"] += 1
+            # Single batched IN filter query — never N+1 per user
+            assert str(params.get("user_id", "")).startswith("in.(")
+            assert uid_a in params["user_id"] and uid_b in params["user_id"]
+            return _FakeResp(
+                200,
+                [
+                    {"user_id": uid_a, "mode": "practice"},
+                    {"user_id": uid_a, "mode": "practice"},
+                    {"user_id": uid_a, "mode": "interview"},
+                    {"user_id": uid_a, "mode": "real_world"},
+                    {"user_id": uid_a, "mode": "real_world"},
+                    {"user_id": uid_a, "mode": "real_world"},
+                    {"user_id": uid_b, "mode": "interview"},
+                ],
+            )
+        return _FakeResp(404, [])
+
+    monkeypatch.setattr(database._SUPABASE_HTTP, "get", fake_get)
+
+    client = TestClient(main.app)
+    resp = client.get("/api/leaderboard?limit=50&offset=0")
+    assert resp.status_code == 200
+    data = resp.json()
+
+    assert calls["solves"] == 1
+    assert data["total"] == 2
+
+    alice, bob = data["leaderboard"]
+    assert alice["username"] == "CloudAlice"
+    assert alice["practice_solved"] == 2
+    assert alice["interview_solved"] == 1
+    assert alice["real_world_solved"] == 3
+    assert alice["max_streak"] == 9
+
+    assert bob["username"] == "CloudBob"
+    assert bob["practice_solved"] == 0
+    assert bob["interview_solved"] == 1
+    assert bob["real_world_solved"] == 0
+    assert bob["max_streak"] == 4
+
+
+def test_max_streak_persists_to_supabase_and_public_profile(tmp_path, monkeypatch):
+    _setup_isolated_runtime(tmp_path, monkeypatch)
+    monkeypatch.setattr(database, "SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setattr(database, "SUPABASE_KEY", "anon-key")
+    monkeypatch.setattr(database, "SUPABASE_SERVICE_ROLE_KEY", "srv-key")
+
+    uid = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+    today_ist, _ = database.get_ist_today_yesterday()
+    two_days_ago_ist = (
+        datetime.strptime(today_ist, "%Y-%m-%d").date() - timedelta(days=2)
+    ).isoformat()
+
+    cloud_profiles = {
+        uid: {
+            "id": uid,
+            "username": "StreakCloud",
+            "score": 700,
+            "streak": 7,
+            "max_streak": 7,
+            "last_streak_date": two_days_ago_ist,
+            "solves": 7,
+            "tier": "Bug Hunter II",
+        }
+    }
+    cloud_solves = [
+        {
+            "user_id": uid,
+            "mode": "practice",
+            "problem_id": 1,
+            "best_points": 120,
+            "best_grade": "Surgical",
+            "solved_at": f"{two_days_ago_ist}T10:00:00Z",
+        }
+    ]
+    posted_profiles = []
+
+    class _FakeResp:
+        def __init__(self, status_code, payload):
+            self.status_code = status_code
+            self._payload = payload
+            self.text = ""
+
+        def json(self):
+            return self._payload
+
+    def fake_get(path, params=None, headers=None, **kwargs):
+        params = params or {}
+        if path == "/rest/v1/user_profiles":
+            if params.get("id") == f"eq.{uid}":
+                row = cloud_profiles.get(uid)
+                return _FakeResp(200, [row] if row else [])
+            if params.get("username") == "eq.StreakCloud":
+                row = cloud_profiles.get(uid)
+                return _FakeResp(200, [row] if row else [])
+            return _FakeResp(200, list(cloud_profiles.values()))
+        if path == "/rest/v1/user_solves":
+            return _FakeResp(200, cloud_solves)
+        return _FakeResp(404, [])
+
+    def fake_post(path, params=None, json=None, headers=None, **kwargs):
+        if path == "/rest/v1/user_profiles" and isinstance(json, dict):
+            posted_profiles.append(dict(json))
+            existing = cloud_profiles.get(json["id"], {})
+            merged = {**existing, **json}
+            merged["max_streak"] = max(
+                int(existing.get("max_streak") or 0),
+                int(json.get("max_streak") or 0),
+                int(json.get("streak") or 0),
+            )
+            cloud_profiles[json["id"]] = merged
+            return _FakeResp(201, [])
+        if path == "/rest/v1/user_solves" and isinstance(json, dict):
+            cloud_solves.append(dict(json))
+            return _FakeResp(201, [])
+        return _FakeResp(201, [])
+
+    monkeypatch.setattr(database._SUPABASE_HTTP, "get", fake_get)
+    monkeypatch.setattr(database._SUPABASE_HTTP, "post", fake_post)
+
+    # 1. Solve after missed day -> streak restarts at 1, but max_streak=7 is preserved in Supabase write
+    res = database.record_user_solve(
+        user_id=uid,
+        username="StreakCloud",
+        time_seconds=12,
+        problem_id=2,
+        mode="practice",
+    )
+    assert res["streak"] == 1
+    assert res["max_streak"] == 7
+    assert posted_profiles[-1]["max_streak"] == 7
+    assert posted_profiles[-1]["streak"] == 1
+
+    # 2. Explicit streak reset to 0 still persists max_streak=7 to Supabase
+    database.reset_user_streak(uid, username="StreakCloud")
+    assert posted_profiles[-1]["streak"] == 0
+    assert posted_profiles[-1]["max_streak"] == 7
+
+    # 3. Simulate Render restart by wiping local runtime SQLite completely
+    fresh_runtime = tmp_path / "post_restart_runtime.db"
+    monkeypatch.setattr(database, "RUNTIME_DB_PATH", fresh_runtime)
+    monkeypatch.setattr(database, "_RUNTIME_WAL_INITIALIZED_PATHS", set())
+    database.ensure_runtime_db()
+
+    loaded = database.fetch_user_profile(uid)
+    assert loaded["streak"] == 0
+    assert loaded["max_streak"] == 7
+
+    client = TestClient(main.app)
+    pub_by_uid = client.get(f"/api/users/{uid}/public-profile")
+    assert pub_by_uid.status_code == 200
+    pub_data = pub_by_uid.json()
+    assert pub_data["profile"]["current_streak"] == 0
+    assert pub_data["profile"]["best_streak"] == 7
+    assert pub_data["profile"]["max_streak"] == 7
+
+    pub_by_name = client.get("/api/profile/StreakCloud")
+    assert pub_by_name.status_code == 200
+    assert pub_by_name.json()["profile"]["best_streak"] == 7
+    assert pub_by_name.json()["profile"]["max_streak"] == 7
+
+
+def test_static_catalog_cache_and_leaderboard_invalidation(tmp_path, monkeypatch):
+    _setup_isolated_runtime(tmp_path, monkeypatch)
+    database.clear_catalog_cache()
+    database.invalidate_leaderboard_cache()
+
+    open_calls = {"count": 0}
+    orig_get_conn = database.get_catalog_connection
+
+    def counting_conn(mode=None):
+        open_calls["count"] += 1
+        return orig_get_conn(mode)
+
+    monkeypatch.setattr(database, "get_catalog_connection", counting_conn)
+
+    client = TestClient(main.app)
+    r1 = client.get("/problems?mode=practice&limit=25")
+    r2 = client.get("/problems?mode=practice&limit=25")
+    r3 = client.get("/problems/1?mode=practice")
+    assert r1.status_code == 200 and r2.status_code == 200 and r3.status_code == 200
+    # Practice snapshot loads once and serves repeated catalog/detail lookups from memory
+    assert open_calls["count"] == 1
+
+    lb_before = client.get("/api/leaderboard").json()
+    assert lb_before["total"] == 0
+
+    uid = "66666666-6666-4666-8666-666666666666"
+    res = database.record_user_solve(
+        user_id=uid,
+        username="CacheBreaker",
+        time_seconds=10,
+        problem_id=1,
+        mode="practice",
+    )
+    assert res["points_earned"] > 0
+
+    # Leaderboard TTL cache must be invalidated immediately on solve
+    lb_after = client.get("/api/leaderboard").json()
+    assert lb_after["total"] == 1
+    assert lb_after["leaderboard"][0]["username"] == "CacheBreaker"
+    assert lb_after["leaderboard"][0]["score"] == res["score"]
+
+
+def test_jwt_cache_clamps_to_token_exp_and_rejects_expired(monkeypatch):
+    import base64
+    import json as _json
+    import time as _time
+
+    with database._TOKEN_CACHE_LOCK:
+        database._TOKEN_CACHE.clear()
+
+    def make_jwt(exp_ts):
+        hdr = base64.urlsafe_b64encode(b'{"alg":"HS256","typ":"JWT"}').decode().rstrip("=")
+        pay = base64.urlsafe_b64encode(_json.dumps({"sub": "77777777-7777-4777-8777-777777777777", "exp": exp_ts}).encode()).decode().rstrip("=")
+        return f"{hdr}.{pay}.sigpart_long_enough_for_check"
+
+    auth_calls = {"count": 0}
+    soon_exp = _time.time() + 1.5
+    valid_tok = make_jwt(soon_exp)
+
+    class _FakeResp:
+        def __init__(self, status_code, data):
+            self.status_code = status_code
+            self._data = data
+
+        def json(self):
+            return self._data
+
+    def fake_auth_get(path, headers=None, **kwargs):
+        auth_calls["count"] += 1
+        return _FakeResp(
+            200,
+            {"id": "77777777-7777-4777-8777-777777777777", "email": "jwt@leeiq.dev", "user_metadata": {"full_name": "JwtUser"}},
+        )
+
+    monkeypatch.setattr(database._SUPABASE_HTTP, "get", fake_auth_get)
+
+    u1 = database.verify_supabase_token(valid_tok)
+    u2 = database.verify_supabase_token(valid_tok)
+    assert u1 and u1["username"] == "JwtUser"
+    assert u2 and u2["id"] == u1["id"]
+    assert auth_calls["count"] == 1  # Second read served from cache
+
+    import hashlib
+    tok_hash = hashlib.sha256(valid_tok.encode("utf-8")).hexdigest()
+    cached_exp, _ = database._TOKEN_CACHE[tok_hash]
+    assert cached_exp <= soon_exp + 1e-6
+
+    # Expired token fails fast without hitting Supabase Auth or reading stale cache
+    expired_tok = make_jwt(_time.time() - 10)
+    assert database.verify_supabase_token(expired_tok) is None
+    assert auth_calls["count"] == 1
+
+
+def test_concurrent_double_submit_awards_xp_only_once(tmp_path, monkeypatch):
+    import threading
+    import time as _time
+    from concurrent.futures import ThreadPoolExecutor
+
+    _setup_isolated_runtime(tmp_path, monkeypatch)
+    uid = "88888888-8888-4888-8888-888888888888"
+    monkeypatch.setattr(
+        main,
+        "verify_supabase_token",
+        lambda tok: {"id": uid, "username": "RaceSprinter"},
+    )
+    # Bypass IP rate-limit bucket so all concurrent requests race cleanly into submit finalization
+    monkeypatch.setattr(main, "_check_bucket_rate_limit", lambda **kwargs: None)
+
+    barrier = threading.Barrier(4)
+
+    def slow_pass_eval(**kwargs):
+        barrier.wait(timeout=3)
+        _time.sleep(0.05)
+        return {
+            "passed": True,
+            "message": "All Passed",
+            "patch_metrics": {"grade": "Surgical", "multiplier": 1.25, "runtime_ms": 12},
+        }
+
+    monkeypatch.setattr(main, "evaluate_patch", slow_pass_eval)
+
+    client = TestClient(main.app)
+    p1 = client.get("/problems/1?mode=practice").json()
+    edited = p1["buggy_code"].replace("\n", " \n", 1) if "\n" in p1["buggy_code"] else p1["buggy_code"] + " "
+    headers = {"Authorization": "Bearer race-token"}
+
+    def fire_submit(idx):
+        return client.post(
+            "/api/submit",
+            headers=headers,
+            json={"problem_id": 1, "user_code": edited, "language": "python", "mode": "practice"},
+        )
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        responses = list(pool.map(fire_submit, range(4)))
+
+    assert all(r.status_code == 200 for r in responses)
+    payloads = [r.json() for r in responses]
+    assert all(p["passed"] is True for p in payloads)
+
+    xp_list = [p["xp_awarded"] for p in payloads]
+    awarded_nonzero = [x for x in xp_list if x > 0]
+    assert len(awarded_nonzero) == 1
+    assert sum(xp_list) == awarded_nonzero[0]
+
+    profile = database.fetch_user_profile(uid)
+    assert profile["solves"] == 1
+    assert profile["score"] == awarded_nonzero[0]
+
+
+def test_interview_mode_locked_until_session_starts(tmp_path, monkeypatch):
+    _setup_isolated_runtime(tmp_path, monkeypatch)
+    client = TestClient(main.app)
+
+    uid = "99999999-9999-4999-8999-999999999999"
+    monkeypatch.setattr(
+        main,
+        "verify_supabase_token",
+        lambda tok: {"id": uid, "username": "LockTester"},
+    )
+    headers = {"Authorization": "Bearer lock-token"}
+
+    # 1. Public catalog listing stays accessible without revealing buggy_code
+    cat_list = client.get("/problems?mode=interview&limit=10")
+    assert cat_list.status_code == 200
+    assert len(cat_list.json()["problems"]) == 10
+
+    # 2. Unauthenticated & unstarted authenticated GET /problems/1?mode=interview stay locked
+    anon_detail = client.get("/problems/1?mode=interview").json()
+    assert anon_detail["locked"] is True
+    assert anon_detail["buggy_code"] == ""
+    assert anon_detail["test_cases"] == []
+    assert anon_detail["hint"] is None
+    assert anon_detail["time_limit_seconds"] > 0
+
+    auth_locked = client.get("/problems/1?mode=interview", headers=headers).json()
+    assert auth_locked["locked"] is True
+    assert auth_locked["buggy_code"] == ""
+
+    # 3. Hint endpoint also refuses interview hints before session start
+    with main._HINT_RATE_LOCK:
+        main._HINT_RATE_BUCKETS.clear()
+    locked_hint = client.post("/get-hint", headers=headers, json={"problem_id": 1, "mode": "interview"})
+    assert locked_hint.status_code == 403
+
+    # 4. Starting server timer unlocks buggy_code, test_cases, hints, and returns active session
+    sess = client.post("/api/sessions/start", headers=headers, json={"mode": "interview", "problem_id": 1})
+    assert sess.status_code == 200
+    assert sess.json()["status"] == "active"
+
+    unlocked = client.get("/problems/1?mode=interview", headers=headers).json()
+    assert unlocked["locked"] is False
+    assert unlocked["buggy_code"]
+    assert unlocked["session"]["session_id"] == sess.json()["session_id"]
+
+    with main._HINT_RATE_LOCK:
+        main._HINT_RATE_BUCKETS.clear()
+    unlocked_hint = client.post("/get-hint", headers=headers, json={"problem_id": 1, "mode": "interview"})
+    assert unlocked_hint.status_code == 200
+    assert unlocked_hint.json()["hint"]

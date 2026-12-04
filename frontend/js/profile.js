@@ -601,24 +601,33 @@ async function loadProfilePage() {
   loggedOutGateEl?.classList.add("hidden");
   bindHeatmapTooltip();
 
-  const catalogMap = new Map();
-  try {
-    const headers = {};
-    if (currentSession?.access_token) {
-      headers["Authorization"] = `Bearer ${currentSession.access_token}`;
-    }
-    const catRes = await fetch(`${API}/problems?category=All&difficulty=All&limit=5000`, { headers });
-    if (catRes.ok) {
-      const catData = await catRes.json();
-      (catData.problems || []).forEach((p) => catalogMap.set(Number(p.id), p));
-      if (catalogTotalEl) catalogTotalEl.textContent = `${catalogMap.size.toLocaleString()} Challenges`;
-    }
-  } catch (err) {
-    console.warn("Catalog lookup fallback:", err);
+  const headers = {};
+  if (currentSession?.access_token) {
+    headers["Authorization"] = `Bearer ${currentSession.access_token}`;
   }
+  const coldBanner = typeof scheduleColdStartBanner === "function"
+    ? scheduleColdStartBanner("Waking up debugging sandbox...", 3000)
+    : null;
+
+  const catalogPromise = fetch(`${API}/problems?category=All&difficulty=All&limit=5000`, { headers })
+    .then((r) => (r.ok ? r.json() : null))
+    .catch((err) => {
+      console.warn("Catalog lookup fallback:", err);
+      return null;
+    });
 
   if (publicUsername) {
-    await loadPublicProfileMode(publicUsername, catalogMap);
+    try {
+      const catData = await catalogPromise;
+      const catalogMap = new Map();
+      (catData?.problems || []).forEach((p) => catalogMap.set(Number(p.id), p));
+      if (catalogTotalEl && catalogMap.size > 0) {
+        catalogTotalEl.textContent = `${catalogMap.size.toLocaleString()} Challenges`;
+      }
+      await loadPublicProfileMode(publicUsername, catalogMap);
+    } finally {
+      coldBanner?.cancel();
+    }
     return;
   }
 
@@ -642,6 +651,7 @@ async function loadProfilePage() {
   if (langEl) langEl.textContent = langMap[activeLang] || "Python";
 
   if (!currentUser || !currentSession?.access_token) {
+    coldBanner?.cancel();
     activeShareUsername = "";
     shareActions?.classList.add("hidden");
     const guestName = userSettingsProfile.full_name || "Guest Engineer";
@@ -656,6 +666,13 @@ async function loadProfilePage() {
     if (passRateEl) passRateEl.textContent = "0%";
     if (streakEl) streakEl.textContent = "0";
     if (joinedEl) joinedEl.textContent = "Guest";
+
+    const catData = await catalogPromise;
+    const catalogMap = new Map();
+    (catData?.problems || []).forEach((p) => catalogMap.set(Number(p.id), p));
+    if (catalogTotalEl && catalogMap.size > 0) {
+      catalogTotalEl.textContent = `${catalogMap.size.toLocaleString()} Challenges`;
+    }
 
     cachedSolveDates = [];
     populateHeatmapYearOptions(cachedSolveDates);
@@ -693,46 +710,61 @@ async function loadProfilePage() {
   const solvedIdSet = new Set();
   cachedSolveDates = [];
 
-  try {
-    const res = await fetch(`${API}/api/profile/me`, {
-      headers: { Authorization: `Bearer ${currentSession.access_token}` },
+  const profilePromise = fetch(`${API}/api/profile/me`, {
+    headers: { Authorization: `Bearer ${currentSession.access_token}` },
+  })
+    .then((r) => (r.ok ? r.json() : null))
+    .catch((err) => {
+      console.warn("Live /api/profile/me load failed:", err);
+      return null;
     });
-    if (res.ok) {
-      const data = await res.json();
-      const ident = data.identity || {};
-      const resolvedName = userSettingsProfile.full_name || ident.display_name || ident.username || fallbackDisplayName;
-      if (nameEl) nameEl.textContent = resolvedName;
-      if (avatarBox) renderAvatarElement(avatarBox, ident.initials || getInitials(resolvedName));
-      activeShareUsername = ident.username || activeShareUsername;
 
-      score = Number(data.total_xp ?? data.score ?? 0);
-      streak = Number(data.current_streak ?? data.streak ?? 0);
-      solves = Number(data.total_solved ?? data.solves ?? 0);
-      practiceSolved = Number(data.practice_solved ?? 0);
-      interviewSolved = Number(data.interview_solved ?? 0);
-      realWorldSolved = Number(data.real_world_solved ?? 0);
-      passRate = Number(data.pass_rate ?? 0);
-      globalRank = ident.rank ?? data.rank ?? null;
-      tierLabel = ident.tier || data.tier || computeClientRankTier(score);
-      diffBreakdown = data.difficulty_breakdown || null;
-      cachedSolveDates = Array.isArray(data.solve_dates) ? data.solve_dates : [];
-      recentSubmissions = Array.isArray(data.recent_submissions) && data.recent_submissions.length > 0
-        ? data.recent_submissions
-        : (Array.isArray(data.recent_solves) ? data.recent_solves.map((s) => ({ ...s, status: "passed" })) : []);
+  let catData = null;
+  let data = null;
+  try {
+    [catData, data] = await Promise.all([catalogPromise, profilePromise]);
+  } finally {
+    coldBanner?.cancel();
+  }
 
-      backendActivityStats = {
-        total_active_days: Number(data.total_active_days || 0),
-        current_streak: streak,
-        max_streak: Math.max(Number(data.max_streak || 0), streak),
-      };
+  const catalogMap = new Map();
+  (catData?.problems || []).forEach((p) => catalogMap.set(Number(p.id), p));
+  if (catalogTotalEl && catalogMap.size > 0) {
+    catalogTotalEl.textContent = `${catalogMap.size.toLocaleString()} Challenges`;
+  }
 
-      (data.recent_solves || []).forEach((r) => {
-        const n = Number(r.problem_id);
-        if (Number.isFinite(n)) solvedIdSet.add(n);
-      });
-    }
-  } catch (err) {
-    console.warn("Live /api/profile/me load failed:", err);
+  if (data) {
+    const ident = data.identity || {};
+    const resolvedName = userSettingsProfile.full_name || ident.display_name || ident.username || fallbackDisplayName;
+    if (nameEl) nameEl.textContent = resolvedName;
+    if (avatarBox) renderAvatarElement(avatarBox, ident.initials || getInitials(resolvedName));
+    activeShareUsername = ident.username || activeShareUsername;
+
+    score = Number(data.total_xp ?? data.score ?? 0);
+    streak = Number(data.current_streak ?? data.streak ?? 0);
+    solves = Number(data.total_solved ?? data.solves ?? 0);
+    practiceSolved = Number(data.practice_solved ?? 0);
+    interviewSolved = Number(data.interview_solved ?? 0);
+    realWorldSolved = Number(data.real_world_solved ?? 0);
+    passRate = Number(data.pass_rate ?? 0);
+    globalRank = ident.rank ?? data.rank ?? null;
+    tierLabel = ident.tier || data.tier || computeClientRankTier(score);
+    diffBreakdown = data.difficulty_breakdown || null;
+    cachedSolveDates = Array.isArray(data.solve_dates) ? data.solve_dates : [];
+    recentSubmissions = Array.isArray(data.recent_submissions) && data.recent_submissions.length > 0
+      ? data.recent_submissions
+      : (Array.isArray(data.recent_solves) ? data.recent_solves.map((s) => ({ ...s, status: "passed" })) : []);
+
+    backendActivityStats = {
+      total_active_days: Number(data.total_active_days || 0),
+      current_streak: streak,
+      max_streak: Math.max(Number(data.max_streak || 0), streak),
+    };
+
+    (data.recent_solves || []).forEach((r) => {
+      const n = Number(r.problem_id);
+      if (Number.isFinite(n)) solvedIdSet.add(n);
+    });
   }
 
   populateHeatmapYearOptions(cachedSolveDates);

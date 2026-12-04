@@ -285,6 +285,12 @@ html.lintiq-day .lintiq-modal-header {
   border-bottom-color: rgba(15, 23, 42, 0.1);
 }
 
+#tray-resize-handle {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 html.lintiq-day #tray-resize-handle > div {
   background-color: rgba(15, 23, 42, 0.22);
 }

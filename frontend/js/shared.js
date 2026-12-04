@@ -2,7 +2,7 @@
  * Lee IQ — shared.js
  * Single source of truth for: API base URL, Supabase client, Auth state,
  * login/logout handlers, display-name helpers, escapeHtml, and theme toggle.
- * Loaded on EVERY page right after tailwind-config.js + Supabase CDN.
+ * Loaded on EVERY page right after compiled Tailwind CSS + Supabase CDN.
  */
 
 // ─── 1. API BASE URL ────────────────────────────────────────────────────────
@@ -263,6 +263,50 @@ function identifyPostHogUser(userId) {
   } catch (_) {}
 }
 
+const SIGNUP_NEW_ACCOUNT_WINDOW_MS = 2 * 60 * 1000;
+const SIGNUP_FUTURE_SKEW_MS = 30 * 1000;
+
+function inferSignupProviderMethod(user, explicitMethod = null) {
+  if (explicitMethod) return String(explicitMethod);
+  const appMeta = user?.app_metadata || {};
+  const providers = Array.isArray(appMeta.providers) ? appMeta.providers : [];
+  const raw = appMeta.provider || providers[0] || "";
+  const norm = String(raw).trim().toLowerCase();
+  if (norm && norm !== "email") return norm;
+  return norm || "oauth";
+}
+
+function isRecentlyCreatedUser(user, nowMs = Date.now()) {
+  if (!user || !user.created_at) return false;
+  const createdMs = Date.parse(user.created_at);
+  if (!Number.isFinite(createdMs)) return false;
+  const ageMs = nowMs - createdMs;
+  return ageMs >= -SIGNUP_FUTURE_SKEW_MS && ageMs <= SIGNUP_NEW_ACCOUNT_WINDOW_MS;
+}
+
+function trackSignupCompletedIfEligible(
+  user,
+  { hasSessionFlag = false, explicitMethod = null, nowMs = Date.now() } = {},
+) {
+  if (!user || !user.id) return false;
+  const dedupeKey = `leeiq_signup_tracked_${user.id}`;
+  try {
+    if (localStorage.getItem(dedupeKey)) {
+      return false;
+    }
+  } catch (_) {}
+
+  const eligible = Boolean(hasSessionFlag) || isRecentlyCreatedUser(user, nowMs);
+  if (!eligible) return false;
+
+  const method = inferSignupProviderMethod(user, explicitMethod);
+  try {
+    localStorage.setItem(dedupeKey, "1");
+  } catch (_) {}
+  trackEvent("signup_completed", { method });
+  return true;
+}
+
 initPostHog();
 trackEvent("page_view", { path: window.location?.pathname || "/" });
 
@@ -283,6 +327,46 @@ function escapeHtml(str) {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
+}
+
+function escapeHtmlAttr(str) {
+  return escapeHtml(str);
+}
+
+function sanitizeAvatarUrl(rawUrl) {
+  if (typeof rawUrl !== "string") return "";
+  // Strip ASCII control characters before inspecting scheme/path
+  const cleaned = rawUrl.replace(/[\x00-\x1f\x7f]/g, "").trim();
+  if (!cleaned) return "";
+
+  // Allow strictly safe raster data URIs (blocks data:image/svg+xml and data:text/html)
+  if (/^data:/i.test(cleaned)) {
+    return /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(cleaned)
+      ? cleaned
+      : "";
+  }
+
+  // Allow safe relative gallery paths without directory traversal, protocol-relative //, or quotes
+  if (
+    !cleaned.startsWith("//") &&
+    !cleaned.includes("..") &&
+    !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(cleaned)
+  ) {
+    return /^[A-Za-z0-9_./-]+(?:\?[A-Za-z0-9_=&%.-]+)?$/.test(cleaned)
+      ? cleaned
+      : "";
+  }
+
+  // Allow strict https:// URLs only (blocks javascript:, vbscript:, http:, data:, etc.)
+  try {
+    const parsed = new URL(cleaned);
+    if (parsed.protocol === "https:") {
+      return parsed.href;
+    }
+  } catch (_) {
+    return "";
+  }
+  return "";
 }
 
 function normalizeAppMode(rawMode) {
@@ -1724,7 +1808,12 @@ async function handleEmailAuth(event) {
     if (data?.session) {
       const createdUid = data.user?.id || data.session?.user?.id || null;
       if (createdUid) identifyPostHogUser(createdUid);
-      trackEvent("signup_completed", { method: "email" });
+      const signupUser = data.user || data.session?.user || (createdUid ? { id: createdUid } : null);
+      if (signupUser) {
+        trackSignupCompletedIfEligible(signupUser, { hasSessionFlag: true, explicitMethod: "email" });
+      } else {
+        trackEvent("signup_completed", { method: "email" });
+      }
       if (msgEl) {
         msgEl.className = "text-[11px] text-center text-emerald-400";
         msgEl.textContent = "Account created! Signing you in...";
@@ -1934,7 +2023,12 @@ async function handleOtpVerifySubmit(event) {
 
   const verifiedUid = data?.user?.id || data?.session?.user?.id || currentUser?.id || null;
   if (verifiedUid) identifyPostHogUser(verifiedUid);
-  trackEvent("signup_completed", { method: "email_otp" });
+  const verifiedSignupUser = data?.user || data?.session?.user || currentUser || (verifiedUid ? { id: verifiedUid } : null);
+  if (verifiedSignupUser) {
+    trackSignupCompletedIfEligible(verifiedSignupUser, { hasSessionFlag: true, explicitMethod: "email_otp" });
+  } else {
+    trackEvent("signup_completed", { method: "email_otp" });
+  }
 
   _otpSuccessRedirectTimer = setTimeout(() => {
     _otpSuccessRedirectTimer = null;
@@ -2304,7 +2398,7 @@ function getCustomAvatarKey() {
 function getSavedCustomAvatar() {
   try {
     const raw = localStorage.getItem(getCustomAvatarKey()) || "";
-    return raw.startsWith("data:image/") ? raw : "";
+    return sanitizeAvatarUrl(raw);
   } catch (_) {
     return "";
   }
@@ -2315,7 +2409,11 @@ function renderAvatarElement(el, fallbackText) {
   const imgUrl = getSavedCustomAvatar();
   el.classList.add("overflow-hidden");
   if (imgUrl) {
-    el.innerHTML = `<img src="${imgUrl}" alt="Profile photo" class="w-full h-full object-cover" />`;
+    const img = document.createElement("img");
+    img.src = imgUrl;
+    img.alt = String(fallbackText || "Profile photo").slice(0, 64);
+    img.className = "w-full h-full object-cover";
+    el.replaceChildren(img);
   } else {
     el.textContent = fallbackText || "LQ";
   }
@@ -2381,6 +2479,11 @@ function removeCustomAvatar(onDone) {
   if (typeof onDone === "function") onDone();
 }
 
+window.escapeHtml = escapeHtml;
+window.escapeHtmlAttr = escapeHtmlAttr;
+window.sanitizeAvatarUrl = sanitizeAvatarUrl;
+window.isRecentlyCreatedUser = isRecentlyCreatedUser;
+window.trackSignupCompletedIfEligible = trackSignupCompletedIfEligible;
 window.getSavedCustomAvatar = getSavedCustomAvatar;
 window.renderAvatarElement = renderAvatarElement;
 window.saveCustomAvatarFromFile = saveCustomAvatarFromFile;
@@ -2436,18 +2539,25 @@ function updateAuthUI(user) {
 // ─── 10. BOOTSTRAP AUTH (called by each page's main JS) ──────────────────────
 function _syncPendingTermsAcceptance(user) {
   if (!user) return;
+  let parsed = null;
+  let hasPendingFlag = false;
   try {
     const raw = sessionStorage.getItem("lintiq_pending_terms_acceptance");
-    if (!raw) return;
-    sessionStorage.removeItem("lintiq_pending_terms_acceptance");
-    if (user.user_metadata?.terms_accepted) return;
-    const parsed = JSON.parse(raw);
+    if (raw) {
+      sessionStorage.removeItem("lintiq_pending_terms_acceptance");
+      parsed = JSON.parse(raw);
+      hasPendingFlag = Boolean(parsed && parsed.terms_accepted === true);
+    }
+  } catch (_) {}
+
+  trackSignupCompletedIfEligible(user, { hasSessionFlag: hasPendingFlag });
+
+  try {
     if (
-      parsed &&
-      parsed.terms_accepted === true &&
+      hasPendingFlag &&
+      !user.user_metadata?.terms_accepted &&
       supabaseClient?.auth?.updateUser
     ) {
-      trackEvent("signup_completed", { method: "oauth" });
       supabaseClient.auth
         .updateUser({
           data: {
@@ -2592,8 +2702,40 @@ function exportLintIQData() {
   URL.revokeObjectURL(url);
 }
 
+function scheduleColdStartBanner(
+  message = "Waking up debugging sandbox...",
+  delayMs = 3000,
+) {
+  let bannerEl = null;
+  let cancelled = false;
+  const timer = setTimeout(() => {
+    if (cancelled || typeof document === "undefined" || !document.body) return;
+    bannerEl = document.getElementById("lintiq-cold-start-banner");
+    if (!bannerEl) {
+      bannerEl = document.createElement("div");
+      bannerEl.id = "lintiq-cold-start-banner";
+      bannerEl.setAttribute("role", "status");
+      bannerEl.setAttribute("aria-live", "polite");
+      bannerEl.style.cssText =
+        "position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:9999;display:inline-flex;align-items:center;gap:8px;padding:8px 14px;border-radius:9999px;font-size:12px;font-weight:600;color:#fcd34d;background:rgba(15,23,42,0.92);border:1px solid rgba(251,191,36,0.35);box-shadow:0 12px 30px rgba(0,0,0,0.45);backdrop-filter:blur(12px);";
+      document.body.appendChild(bannerEl);
+    }
+    bannerEl.textContent = message;
+  }, Math.max(0, Number(delayMs) || 3000));
+
+  return {
+    cancel() {
+      cancelled = true;
+      clearTimeout(timer);
+      const el = document.getElementById("lintiq-cold-start-banner");
+      if (el) el.remove();
+    },
+  };
+}
+
 // ─── EXPOSE GLOBALS ──────────────────────────────────────────────────────────
 window.API = API;
+window.scheduleColdStartBanner = scheduleColdStartBanner;
 window.initSentry = initSentry;
 window.captureFrontendError = captureFrontendError;
 window.parseApiJsonResponse = parseApiJsonResponse;

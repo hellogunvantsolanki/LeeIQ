@@ -1,7 +1,26 @@
 .env
+*.env
 __pycache__/
 *.pyc
+*.pyo
 .pytest_cache/
 tests/
 venv/
 .git/
+*.bak
+*.bak*
+*.log
+*.jsonl
+runtime_state.db
+runtime_state.db*
+test*.db
+test*.db*
+*.db-wal
+*.db-shm
+*.db-journal
+
+# Required production catalog databases
+!problems.db
+!interview_problems.db
+!real_world_problems.db
+!language_variants.db

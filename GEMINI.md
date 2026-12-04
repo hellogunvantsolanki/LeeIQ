@@ -1,0 +1,28 @@
+# Lee IQ — Project Brain & Engineering Guardrails
+
+Authoritative rules for all AI coding sessions in `c:\Users\gunvant\LeeIQ`.
+
+## 1. Production Stack & Hosting
+- **Frontend:** Static HTML + vanilla JS + compiled Tailwind CSS v3 CLI (`frontend/css/tailwind.min.css`, built via `npm run build` in `frontend/` and committed to Git), hosted on **Cloudflare Pages** (`https://leeiq.com` / `https://www.leeiq.com`). Never re-introduce Vercel configs, `tailwind-config.js`, or the Tailwind Play CDN (`cdn.tailwindcss.com`).
+- **Backend:** **FastAPI** (Python 3.11) in `backend/` hosted on **Render Free Tier** (`https://lintiq.onrender.com`, Docker context in `backend/Dockerfile` + `backend/.dockerignore`). **Render's local filesystem is ephemeral** and wiped on every deploy or spin-down.
+- **Databases:**
+  - **Supabase PostgreSQL (authoritative persistent state):** `public.user_profiles` (`id`, `username`, `streak`, `max_streak`, `last_streak_date`, `score`, `solves`, `tier`, `avatar_url`, `last_active`), `public.user_solves` (`user_id`, `mode`, `problem_id`, `best_points`, `best_grade`, `solved_at`, `updated_at`), `public.user_submissions`, `public.interview_sessions`, `public.problem_translations`, `public.ai_problems`, `public.user_seen_ai_problems`. Master schema & RLS live solely in `backend/supabase_rls_hardening.sql`.
+  - **Local SQLite (catalogs & transient fallback only):** Read-only problem catalogs `backend/problems.db`, `backend/interview_problems.db`, `backend/real_world_problems.db`, plus `backend/language_variants.db`. Never store persistent user scores, streaks, or solves only in `backend/runtime_state.db`.
+- **Code Execution Sandbox:** OnlineCompiler.io behind `backend/runner.py` (4-slot `threading.Semaphore`, transient-only retries for timeouts/429/5xx, `8.0s` total execution budget returning structured HTTP `503` `{ "error": "sandbox_busy", ... }`). Both Python and non-Python (`javascript`, `typescript`, `java`, `cpp`, `go` via `backend/multilang_batch.py`, controlled by `MULTILANG_BATCH_ENABLED=1`) execute all test cases in a single OnlineCompiler trip using per-run cryptographic sentinels (`secrets.token_hex`) with automatic per-test fallback only on ineligible templates.
+- **Observability & Analytics:** Sentry (`SENTRY_DSN` backend / `shared.js` frontend) + privacy-first PostHog US Cloud (`window.trackEvent` in `frontend/js/shared.js`, `autocapture: false`, `disable_session_recording: true`) tracking the 5-step funnel: `page_view` → `test_run_clicked` → `patch_submitted` → `signup_completed` (with 2-min `created_at` cross-tab OAuth fallback + per-user `localStorage` deduplication) → `ai_bug_generated`.
+
+## 2. Non-Negotiable Engineering & Security Guardrails
+- **Never Block the Event Loop:** Never call synchronous Supabase REST, auth (`verify_supabase_token`), SQLite, or Gemini SDK/HTTP calls directly inside `async def` routes or HTTP middleware in `backend/main.py`. Use plain `def` for sync endpoints or wrap blocking calls in `await run_in_threadpool(...)` with finite `httpx.Timeout` bounds.
+- **Auth, Rate Limits & Real Visitor IP:**
+  - `/review-patch` and live Gemini synthesis on `/generate-ai-problem` MUST require `_require_verified_user(authorization)` (returning HTTP `401`, which `frontend/js/workspace.js` handles by opening the Sign In modal).
+  - `/generate-ai-problem` enforces per-user daily quota (`AI_DAILY_USER_CAP`, default `10`/user/day) and optional global cap (`AI_DAILY_GLOBAL_CAP`, default `0` = rely on Gemini Free Tier quota with pool/429 fallback). `/review-patch` enforces both per-user and per-IP rate limits and sanitizes/delimiters untrusted code (`<untrusted_user_code>...</untrusted_user_code>`).
+  - Keep `/run-code` open to guests with strict per-IP rate limiting using `_get_client_ip()` (`CF-Connecting-IP` → `True-Client-IP` → right-to-left non-internal `X-Forwarded-For` → `request.client.host`, validated with `ipaddress.ip_address`).
+- **Profile & Catalog Integrity:** Always key and deduplicate solves by composite `(mode, problem_id)` across all 3 modes (`practice`, `interview`, `real_world`) and normalize all 4 difficulty tiers (`Very Easy`, `Easy`, `Medium`, `Hard`). Persist `max_streak` in Supabase `user_profiles`, batch leaderboard `P / I / RW` counts from Supabase `user_solves`, and include `solve_dates` in public profile bundles.
+- **RLS, Sandbox & XSS Safety:** Scoring columns (`score`, `streak`, `max_streak`, `solves`, `tier`) are server-managed (`service_role`) only. Python batch grading isolates per-test namespaces, restores `builtins`/`sys`, deep-copies inputs, catches `BaseException`, and verifies cryptographic per-run tokens. Always validate/escape avatars via `sanitizeAvatarUrl()` + `escapeHtmlAttr()` (or DOM `.src`/`.alt`).
+- **Observability & Secrets Hygiene:** Log unexpected Supabase HTTP/network errors via `logger.warning(...)` (never silent `except ...: pass`). Never hardcode, log, or commit API keys, `SUPABASE_SERVICE_ROLE_KEY`, JWTs, or `.env` values.
+
+## 3. AI Agent Workflow & Verification Rules
+- **Git Discipline:** NEVER run `git add`, `git commit`, or `git push` unless explicitly instructed by the user.
+- **Frontend Build & Syntax Checks:** Whenever editing Tailwind classes or HTML/JS UI, run `npm run build` in `frontend/`. Whenever editing JS files, run `node --check <file>`.
+- **Backend Test Gate:** Before finishing any backend or cross-stack change, run `pytest -v` from the repo root (e.g. `venv\Scripts\python.exe -m pytest -v`) and confirm 100% pass.
+- **Keep This File Current:** Update `GEMINI.md` whenever architecture, schema, endpoints, or guardrails change.
