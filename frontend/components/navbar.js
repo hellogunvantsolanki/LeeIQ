@@ -276,12 +276,12 @@
   }
 
   navContainer.outerHTML = `
-  <header id="lintiq-top-header" class="h-12 bg-surface border-b border-white/[0.07] px-3 sm:px-5 flex items-center justify-between gap-2 shrink-0 ${page === "workspace" ? "relative z-40" : "sticky top-0 z-40"} select-none">
+  <header id="lintiq-top-header" class="${page === "landing" ? "lintiq-landing-header h-16 bg-transparent border-b-0 px-5 sm:px-8 flex items-center justify-between gap-2 shrink-0 relative z-40 select-none" : `h-12 bg-surface border-b border-white/[0.07] px-3 sm:px-5 flex items-center justify-between gap-2 shrink-0 ${page === "workspace" ? "relative z-40" : "sticky top-0 z-40"} select-none`}">
     <!-- Left: Brand + Page Tabs -->
     <div class="lintiq-nav-left flex items-center gap-2 sm:gap-3 shrink-0">
-      <a href="${brandHref}" class="flex items-center gap-2 text-white font-semibold tracking-[-0.02em] shrink-0" title="Lee IQ Home">
-        <span class="lintiq-brand-dot w-2 h-2 rounded-full bg-accent inline-block"></span>
-        <span class="lintiq-brand-name text-[15px] sm:text-base">Lee <span class="brand-iq text-accent">IQ</span></span>
+      <a href="${brandHref}" class="flex items-center gap-3 text-white font-semibold tracking-[-0.02em] shrink-0" title="Lee IQ Home">
+        <span class="lintiq-brand-dot ${page === "landing" ? "w-3 h-3" : "w-2 h-2"} rounded-full bg-accent inline-block"></span>
+        <span class="lintiq-brand-name ${page === "landing" ? "text-2xl sm:text-[26px]" : "text-[15px] sm:text-base"}">Lee <span class="brand-iq text-accent">IQ</span></span>
       </a>
 
       <div class="flex items-center gap-1 ml-0.5 sm:ml-1 shrink-0">
@@ -362,6 +362,10 @@
           : ""
       }
 
+      ${
+        page === "landing"
+          ? ""
+          : `
       <nav id="lintiq-primary-nav">
         <a id="nav-leaderboard-link" href="leaderboard.html" class="lintiq-nav-action ${navActionClass(page === "leaderboard")}">
           <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
@@ -376,6 +380,8 @@
           <span>Profile Stats</span>
         </a>
       </nav>
+      `
+      }
 
       ${
         page === "directory"
@@ -387,7 +393,11 @@
           : ""
       }
 
-      <!-- Settings Floating Popover Dropdown (ALL PAGES) -->
+      <!-- Settings Floating Popover Dropdown (inner pages only) -->
+      ${
+        page === "landing"
+          ? ""
+          : `
       <div class="relative shrink-0" id="settings-dropdown-wrapper">
         <button id="open-settings-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="settings-popover-menu"
           class="${settingsBtnClass}"
@@ -445,10 +455,12 @@
           </button>
         </div>
       </div>
+      `
+      }
 
       <!-- Auth Section (Dynamic Sign In / User Profile) -->
-      <div id="auth-section" class="flex items-center gap-2 border-l border-white/[0.08] pl-2.5 shrink-0">
-        <button id="btn-login" onclick="openAuthModal()" class="px-3 py-1 bg-accent hover:bg-accent-hover text-black font-semibold text-xs rounded-md transition whitespace-nowrap cursor-pointer">
+      <div id="auth-section" class="flex items-center gap-2 ${page === "landing" ? "" : "border-l border-white/[0.08] pl-2.5"} shrink-0">
+        <button id="btn-login" onclick="openAuthModal()" class="${page === "landing" ? "px-4 py-1.5 text-sm" : "px-3 py-1 text-xs"} bg-accent hover:bg-accent-hover text-black font-semibold rounded-md transition whitespace-nowrap cursor-pointer">
           Sign In
         </button>
 
