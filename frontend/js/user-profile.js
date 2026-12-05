@@ -75,8 +75,12 @@ async function loadViewerContext() {
   try {
     const localMap = JSON.parse(localStorage.getItem(`lintiq_solved_map_${currentUser.id}`) || "{}") || {};
     Object.keys(localMap).forEach(k => {
-      const n = Number(k);
-      if (Number.isFinite(n)) viewerSolvedIds.add(n);
+      if (String(k).includes(":")) {
+        viewerSolvedIds.add(String(k).toLowerCase());
+      } else {
+        const n = Number(k);
+        if (Number.isFinite(n)) viewerSolvedIds.add(n);
+      }
     });
   } catch (_) {}
 
@@ -93,7 +97,12 @@ async function loadViewerContext() {
             if (prof && Array.isArray(prof.recent_solves)) {
               prof.recent_solves.forEach(s => {
                 const n = Number(s.problem_id);
-                if (Number.isFinite(n)) viewerSolvedIds.add(n);
+                if (Number.isFinite(n)) {
+                  const m = ["practice", "interview", "real_world"].includes(String(s.mode || "").toLowerCase())
+                    ? String(s.mode).toLowerCase()
+                    : "practice";
+                  viewerSolvedIds.add(`${m}:${n}`);
+                }
               });
             }
           })
@@ -151,7 +160,7 @@ function renderHeroSection(profile) {
   const rankNum = Number(profile.rank || 1);
   const scoreNum = Number(profile.score || 0);
   const currStreak = Number(profile.current_streak || 0);
-  const bestStreak = Number(profile.best_streak || 0);
+  const bestStreak = Number(profile.best_streak ?? profile.max_streak ?? 0);
   const solvedCount = Number(profile.solved_count || 0);
   const totalProblems = Math.max(1, Number(profile.total_problems || 0));
   const pct = ((solvedCount / totalProblems) * 100).toFixed(1);
@@ -252,6 +261,7 @@ function renderBreakdownSection(breakdown, solvedCount) {
   const patchesBadge = document.getElementById("up-total-patches-badge");
   if (patchesBadge) patchesBadge.textContent = `${Number(solvedCount || 0).toLocaleString()} Patches Total`;
 
+  setBar("Very Easy", "up-diff-veryeasy-text", "up-diff-veryeasy-bar");
   setBar("Easy", "up-diff-easy-text", "up-diff-easy-bar");
   setBar("Medium", "up-diff-med-text", "up-diff-med-bar");
   setBar("Hard", "up-diff-hard-text", "up-diff-hard-bar");
@@ -290,7 +300,7 @@ function renderRollingHeatmap(activity, profile) {
   const days = Array.isArray(activity?.days) ? activity.days : [];
   const totalSolves = Number(activity?.total_solves || 0);
   const velocity = Number(activity?.velocity_per_week || 0);
-  const bestStreak = Number(profile?.best_streak || 0);
+  const bestStreak = Number(profile?.best_streak ?? profile?.max_streak ?? 0);
 
   if (momentumEl) {
     momentumEl.textContent = totalSolves > 0
@@ -436,22 +446,34 @@ function renderSolvedTablePage() {
     hard: "bg-rose-500/15 text-rose-300 border-rose-500/30",
   };
 
+  const modeLabelMap = {
+    interview: "Interview",
+    real_world: "Production",
+  };
+
   tbody.innerHTML = slice.map(ch => {
     const pid = Number(ch.id);
+    const modeVal = ["practice", "interview", "real_world"].includes(String(ch.mode || "").toLowerCase())
+      ? String(ch.mode).toLowerCase()
+      : "practice";
+    const challengeHref = `workspace.html?mode=${encodeURIComponent(modeVal)}&id=${encodeURIComponent(pid)}`;
+    const modeBadge = modeLabelMap[modeVal]
+      ? `<span class="ml-2 px-1.5 py-0.5 rounded bg-white/[0.05] border border-white/[0.08] text-[10px] font-mono text-zinc-400">${modeLabelMap[modeVal]}</span>`
+      : "";
     const diffNorm = String(ch.difficulty || "Medium");
     const diffStyle = diffClassMap[diffNorm.toLowerCase()] || diffClassMap.medium;
-    const isViewerSolved = viewerSolvedIds.has(pid);
+    const isViewerSolved = viewerSolvedIds.has(`${modeVal}:${pid}`) || (modeVal === "practice" && viewerSolvedIds.has(pid));
     const statusHtml = isViewerSolved
       ? `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 text-xs font-medium whitespace-nowrap">✓ Solved</span>`
-      : `<a href="workspace.html?id=${encodeURIComponent(pid)}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-zinc-100 text-xs font-medium transition whitespace-nowrap">Try Bug →</a>`;
+      : `<a href="${challengeHref}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-zinc-100 text-xs font-medium transition whitespace-nowrap">Try Bug →</a>`;
 
     return `
       <tr class="hover:bg-white/[0.03] transition">
         <td class="py-3.5 px-4 tabular-nums text-zinc-400">${pid}</td>
         <td class="py-3.5 px-4">
-          <a href="workspace.html?id=${encodeURIComponent(pid)}" class="font-medium text-zinc-100 hover:text-emerald-400 transition">
+          <a href="${challengeHref}" class="font-medium text-zinc-100 hover:text-emerald-400 transition">
             ${escapeHtml(ch.title || `Challenge ${pid}`)}
-          </a>
+          </a>${modeBadge}
         </td>
         <td class="py-3.5 px-4">
           <span class="px-2 py-0.5 rounded bg-white/[0.04] border border-white/[0.07] text-xs text-sky-300 whitespace-nowrap">
@@ -514,6 +536,9 @@ async function loadPublicUserDossier() {
     return;
   }
 
+  const coldBanner = typeof scheduleColdStartBanner === "function"
+    ? scheduleColdStartBanner("Waking up debugging sandbox...", 3000)
+    : null;
   try {
     const res = await fetch(`${API}/api/users/${encodeURIComponent(userParam)}/public-profile`);
     if (res.status === 404) {
@@ -558,6 +583,8 @@ async function loadPublicUserDossier() {
       "Telemetry connection error",
       "Could not reach the Lee IQ backend right now. Please try again in a moment."
     );
+  } finally {
+    coldBanner?.cancel();
   }
 }
 
@@ -565,8 +592,7 @@ window.handlePublicSolvedFilter = handlePublicSolvedFilter;
 window.changePublicSolvedPage = changePublicSolvedPage;
 
 window.addEventListener("DOMContentLoaded", async () => {
-  await initAuth();
-  await loadPublicUserDossier();
+  await Promise.all([initAuth(), loadPublicUserDossier()]);
   supabaseClient.auth.onAuthStateChange(async () => {
     if (dossierData) {
       await loadViewerContext();

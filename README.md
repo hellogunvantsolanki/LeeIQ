@@ -2,7 +2,7 @@
 
 An interactive, gamified developer arcade engineered to test and sharpen practical debugging skills under timed conditions.
 
-- **Live Frontend:** [https://leeiq.com](https://leeiq.com) (legacy alias: [https://lint-iq.vercel.app](https://lint-iq.vercel.app))
+- **Live Frontend:** [https://leeiq.com](https://leeiq.com)
 - **API Documentation:** [https://lintiq.onrender.com/docs](https://lintiq.onrender.com/docs)
 
 ---
@@ -39,4 +39,4 @@ An interactive, gamified developer arcade engineered to test and sharpen practic
 - **Backend:** FastAPI, Uvicorn, Pydantic, Python 3
 - **AI Engine:** Google Gemini API (`google-genai` SDK)
 - **Database:** SQLite3
-- **Hosting:** Vercel (Frontend CDN), Render (Backend Web Service)
+- **Hosting:** Cloudflare Pages (Frontend CDN), Render (Backend Web Service)

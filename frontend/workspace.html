@@ -60,7 +60,11 @@
     />
 
     <!-- Sentry Browser SDK (Error Tracking, Ad-Blocker Safe) -->
-    <script src="https://browser.sentry-cdn.com/8.34.0/bundle.min.js" crossorigin="anonymous"></script>
+    <script
+      defer
+      src="https://browser.sentry-cdn.com/8.34.0/bundle.min.js"
+      crossorigin="anonymous"
+    ></script>
 
     <!-- Fonts: Inter & JetBrains Mono -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -71,13 +75,10 @@
     />
 
     <!-- Supabase JS Client CDN -->
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-
-    <!-- Chart.js CDN (MUST load BEFORE Monaco's AMD loader) -->
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
     <!-- Monaco Editor Loader -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.44.0/min/vs/loader.min.js"></script>
+    <script defer src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.44.0/min/vs/loader.min.js"></script>
 
     <!-- Compiled Tailwind CSS & External Stylesheet -->
     <link rel="stylesheet" href="css/tailwind.min.css" />
@@ -929,10 +930,37 @@
               </button>
             </div>
           </div>
-          <div
-            id="editor-container"
-            class="flex-1 w-full min-h-[280px] lg:min-h-0 overflow-hidden bg-[#0a0d14]"
-          ></div>
+          <div class="relative flex-1 flex flex-col min-h-[280px] lg:min-h-0 overflow-hidden bg-[#0a0d14]">
+            <div
+              id="editor-container"
+              class="flex-1 w-full min-h-[280px] lg:min-h-0 overflow-hidden bg-[#0a0d14]"
+            ></div>
+            <div
+              id="interview-lock-overlay"
+              class="hidden absolute inset-0 z-30 flex items-center justify-center p-6 bg-[#0a0d14]/92 backdrop-blur-md"
+            >
+              <div class="w-full max-w-md rounded-2xl bg-[#111622]/95 border border-amber-400/25 p-6 text-center shadow-[0_24px_60px_rgba(0,0,0,0.75)]">
+                <div class="mx-auto mb-3 inline-flex h-11 w-11 items-center justify-center rounded-xl bg-amber-500/15 border border-amber-400/30 text-amber-300 text-lg">
+                  ⏱
+                </div>
+                <h3 class="text-base font-bold text-white tracking-tight">Timed Interview Challenge</h3>
+                <p id="interview-lock-meta" class="mt-1.5 text-xs text-zinc-400 leading-relaxed">
+                  Source code, test inputs, and hints stay locked until your server-enforced interview clock starts.
+                </p>
+                <div class="mt-4 flex flex-col items-center gap-2">
+                  <button
+                    id="btn-start-interview"
+                    type="button"
+                    onclick="unlockTimedInterview()"
+                    class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 font-semibold text-xs shadow-lg transition cursor-pointer"
+                  >
+                    Start Timed Interview
+                  </button>
+                  <span id="interview-lock-hint" class="text-[11px] text-zinc-500"></span>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
 
         <!-- DRAGGABLE VERTICAL RESIZE HANDLE -->
@@ -1262,18 +1290,18 @@ Click inside the code editor to start timing and solve the bug. Use ▶ Test Run
     </div>
 
     <!-- Shared JS (API, Supabase, Auth) -->
-    <script src="js/shared.js"></script>
+    <script defer src="js/shared.js"></script>
 
     <!-- Component Injectors -->
-    <script src="components/navbar.js"></script>
-    <script src="components/auth-modal.js"></script>
-    <script src="components/settings-modal.js"></script>
-    <script src="components/problem-drawer.js"></script>
+    <script defer src="components/navbar.js"></script>
+    <script defer src="components/auth-modal.js"></script>
+    <script defer src="components/settings-modal.js"></script>
+    <script defer src="components/problem-drawer.js"></script>
 
     <!-- Core Workspace Logic -->
-    <script src="js/workspace.js"></script>
+    <script defer src="js/workspace.js"></script>
 
     <!-- Workspace UI Controller (tabs, settings, prefs, analytics, scratchpad) -->
-    <script src="js/workspace-ui.js"></script>
+    <script defer src="js/workspace-ui.js"></script>
   </body>
 </html>

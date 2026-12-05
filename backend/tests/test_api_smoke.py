@@ -159,11 +159,86 @@ def test_api_users_public_profile_bundle(monkeypatch):
     assert isinstance(data["breakdown"]["categories"], list)
     assert data["activity"]["weeks"] == 12
     assert len(data["activity"]["days"]) == 84
+    assert isinstance(data["solve_dates"], list)
+    assert len(data["solve_dates"]) == 2
     assert len(data["solved_challenges"]) == 2
-    assert {"id", "title", "category", "difficulty", "solved_at"}.issubset(data["solved_challenges"][0].keys())
+    assert {"id", "mode", "title", "category", "difficulty", "solved_at"}.issubset(data["solved_challenges"][0].keys())
 
     not_found = client.get("/api/users/00000000-0000-0000-0000-000000000404/public-profile")
     assert not_found.status_code == 404
+
+
+def test_public_profile_composite_modes_solve_dates_and_very_easy(monkeypatch):
+    import database as db
+
+    uid = "00000000-0000-0000-0000-000000000088"
+    today_ist, yesterday_ist = db.get_ist_today_yesterday()
+
+    expected_titles = {}
+    very_easy_pid = None
+    for m in ("practice", "interview", "real_world"):
+        conn = db.get_catalog_connection(m)
+        try:
+            row = conn.execute("SELECT title FROM problems WHERE id = 1").fetchone()
+            assert row is not None
+            expected_titles[m] = str(row[0]).strip()
+            if m == "practice":
+                ve_row = conn.execute(
+                    "SELECT id FROM problems WHERE LOWER(difficulty) = 'very easy' LIMIT 1"
+                ).fetchone()
+                if ve_row:
+                    very_easy_pid = int(ve_row[0])
+        finally:
+            conn.close()
+
+    assert len(set(expected_titles.values())) == 3
+
+    solve_history = [
+        {"problem_id": 1, "mode": "real_world", "best_points": 160, "best_grade": "Surgical", "solved_at": f"{today_ist}T11:00:00Z"},
+        {"problem_id": 1, "mode": "interview", "best_points": 150, "best_grade": "Surgical", "solved_at": f"{today_ist}T10:00:00Z"},
+        {"problem_id": 1, "mode": "practice", "best_points": 140, "best_grade": "Refactor", "solved_at": f"{yesterday_ist}T09:00:00Z"},
+    ]
+    if very_easy_pid and very_easy_pid != 1:
+        solve_history.append(
+            {"problem_id": very_easy_pid, "mode": "practice", "best_points": 110, "best_grade": "Surgical", "solved_at": f"{yesterday_ist}T08:00:00Z"}
+        )
+
+    monkeypatch.setattr(
+        db,
+        "_lookup_public_user_row",
+        lambda ident: {
+            "id": uid,
+            "username": "MultiModeDev",
+            "score": 560,
+            "streak": 2,
+            "solves": len(solve_history),
+            "tier": "free",
+        }
+        if ident in (uid, "MultiModeDev")
+        else None,
+    )
+    monkeypatch.setattr(db, "_compute_user_global_rank", lambda user_id, user_score: (1, 100))
+    monkeypatch.setattr(db, "fetch_user_solve_history", lambda user_id, access_token=None, limit=2000: solve_history)
+
+    resp = client.get("/api/profile/MultiModeDev")
+    assert resp.status_code == 200
+    data = resp.json()
+
+    # 1. solve_dates preserved for Activity Charts on share links
+    assert data["solve_dates"] == [r["solved_at"] for r in solve_history]
+
+    # 2. Composite (mode, problem_id) resolves all three id=1 challenges distinctly
+    by_mode = {ch["mode"]: ch for ch in data["solved_challenges"] if ch["id"] == 1}
+    assert set(by_mode.keys()) == {"practice", "interview", "real_world"}
+    for m, expected_title in expected_titles.items():
+        assert by_mode[m]["title"] == expected_title
+
+    # 3. Difficulty breakdown covers all 4 tiers including Very Easy
+    diff_breakdown = data["breakdown"]["difficulty"]
+    assert set(diff_breakdown.keys()) == {"Very Easy", "Easy", "Medium", "Hard"}
+    if very_easy_pid:
+        assert diff_breakdown["Very Easy"]["solved"] >= 1
+        assert diff_breakdown["Very Easy"]["total"] >= 1
 
 
 def test_problem_payload_strips_python_comments_safely():
@@ -332,21 +407,17 @@ def test_practice_and_interview_dual_catalogs(monkeypatch):
     assert int_cats.status_code == 200
     assert int_cats.json()["total"] == 750
 
-    # Problem #1 differs between Practice and Interview and strips all # comments
+    # Problem #1 in Interview mode stays locked anonymously until a timed session starts
     prac_p1 = client.get("/problems/1?mode=practice")
-    int_p1 = client.get("/problems/1?mode=interview")
+    locked_int = client.get("/problems/1?mode=interview")
     assert prac_p1.status_code == 200
-    assert int_p1.status_code == 200
+    assert locked_int.status_code == 200
     prac_body = prac_p1.json()
-    int_body = int_p1.json()
-    assert int_body["title"] != prac_body["title"]
-    assert int_body["title"] == "DFS Path Existence"
-
-    buggy_code = int_body.get("buggy_code", "")
-    assert buggy_code
-    compile(buggy_code, "<string>", "exec")
-    for tok in tokenize.generate_tokens(io.StringIO(buggy_code).readline):
-        assert tok.type != tokenize.COMMENT, f"Interview problem #1 leaked comment: {tok.string}"
+    locked_body = locked_int.json()
+    assert locked_body["locked"] is True
+    assert locked_body["buggy_code"] == ""
+    assert locked_body["test_cases"] == []
+    assert locked_body["title"] == "DFS Path Existence"
 
     # Verify /submit-patch routes to interview_problems.db when mode='interview'
     with main._SUBMIT_RATE_LOCK:
@@ -356,6 +427,26 @@ def test_practice_and_interview_dual_catalogs(monkeypatch):
         "verify_supabase_token",
         lambda token: {"id": "00000000-0000-0000-0000-000000000088", "username": "InterviewTester"},
     )
+    auth_headers = {"Authorization": "Bearer valid-mock-token"}
+    sess_res = client.post(
+        "/api/sessions/start",
+        json={"problem_id": 1, "mode": "interview"},
+        headers=auth_headers,
+    )
+    assert sess_res.status_code == 200
+    int_p1 = client.get("/problems/1?mode=interview", headers=auth_headers)
+    assert int_p1.status_code == 200
+    int_body = int_p1.json()
+    assert int_body["locked"] is False
+    assert int_body["title"] != prac_body["title"]
+    assert int_body["title"] == "DFS Path Existence"
+
+    buggy_code = int_body.get("buggy_code", "")
+    assert buggy_code
+    compile(buggy_code, "<string>", "exec")
+    for tok in tokenize.generate_tokens(io.StringIO(buggy_code).readline):
+        assert tok.type != tokenize.COMMENT, f"Interview problem #1 leaked comment: {tok.string}"
+
     eval_calls = {"count": 0}
     monkeypatch.setattr(
         main,

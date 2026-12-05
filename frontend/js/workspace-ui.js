@@ -132,9 +132,7 @@ function initTrayVerticalResizer() {
   let startY = 0;
   let startHeight = 0;
 
-  const onPointerMove = (e) => {
-    if (!dragging) return;
-    const clientY = e.clientY;
+  const updateDragHeight = (clientY) => {
     const paneRect = rightPane.getBoundingClientRect();
     const maxH = Math.max(220, Math.floor(paneRect.height * 0.72));
     const minH = 96;
@@ -152,15 +150,31 @@ function initTrayVerticalResizer() {
     requestAnimationFrame(() => window.editor?.layout?.());
   };
 
-  const onPointerUp = () => {
+  const onPointerMove = (e) => {
+    if (!dragging) return;
+    if (e.cancelable) e.preventDefault();
+    updateDragHeight(e.clientY);
+  };
+
+  const onTouchMove = (e) => {
+    if (!dragging) return;
+    if (e.cancelable) e.preventDefault();
+    const touch = e.touches?.[0];
+    if (touch) updateDragHeight(touch.clientY);
+  };
+
+  const endDrag = () => {
     if (!dragging) return;
     dragging = false;
     tray.classList.remove("transition-none");
     document.body.style.cursor = "";
     document.body.style.userSelect = "";
     window.removeEventListener("pointermove", onPointerMove);
-    window.removeEventListener("pointerup", onPointerUp);
-    window.removeEventListener("pointercancel", onPointerUp);
+    window.removeEventListener("pointerup", endDrag);
+    window.removeEventListener("pointercancel", endDrag);
+    window.removeEventListener("touchmove", onTouchMove, { passive: false });
+    window.removeEventListener("touchend", endDrag);
+    window.removeEventListener("touchcancel", endDrag);
     try {
       localStorage.setItem("lintiq_tray_height", String(savedTrayHeightPx));
     } catch {
@@ -169,18 +183,36 @@ function initTrayVerticalResizer() {
     requestAnimationFrame(() => window.editor?.layout?.());
   };
 
-  handle.addEventListener("pointerdown", (e) => {
-    e.preventDefault();
+  const beginDrag = (clientY) => {
     dragging = true;
     tray.classList.add("transition-none");
-    startY = e.clientY;
+    startY = clientY;
     startHeight = tray.getBoundingClientRect().height;
     document.body.style.cursor = "ns-resize";
     document.body.style.userSelect = "none";
-    window.addEventListener("pointermove", onPointerMove);
-    window.addEventListener("pointerup", onPointerUp);
-    window.addEventListener("pointercancel", onPointerUp);
+  };
+
+  handle.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    beginDrag(e.clientY);
+    window.addEventListener("pointermove", onPointerMove, { passive: false });
+    window.addEventListener("pointerup", endDrag);
+    window.addEventListener("pointercancel", endDrag);
   });
+
+  handle.addEventListener(
+    "touchstart",
+    (e) => {
+      if (e.cancelable) e.preventDefault();
+      const touch = e.touches?.[0];
+      if (!touch) return;
+      beginDrag(touch.clientY);
+      window.addEventListener("touchmove", onTouchMove, { passive: false });
+      window.addEventListener("touchend", endDrag);
+      window.addEventListener("touchcancel", endDrag);
+    },
+    { passive: false },
+  );
 }
 
 if (document.readyState === "loading") {
@@ -315,7 +347,13 @@ function updateProfileSummaryUI(p) {
   const initials = cleanName.split(/\s+/).filter(Boolean).map(part => part[0]).join("").toUpperCase().slice(0, 2) || "LQ";
   el("profile-initials") && (el("profile-initials").textContent = initials);
   const headerAvatar = el("header-user-avatar");
-  if (headerAvatar && currentUser) headerAvatar.textContent = initials;
+  if (headerAvatar && currentUser) {
+    if (typeof renderAvatarElement === "function") {
+      renderAvatarElement(headerAvatar, initials);
+    } else {
+      headerAvatar.textContent = initials;
+    }
+  }
 }
 
 function loadLocalProfile() {
@@ -389,7 +427,39 @@ function loadEditorPrefs() {
   applyEditorPrefs();
 }
 
-// ─── CHART.JS ANALYTICS ─────────────────────────────────────────────────────
+// ─── CHART.JS ANALYTICS (LAZY LOADED) ─────────────────────────────────────────
+let chartJsLoadPromise = null;
+function loadChartJsOnce() {
+  if (typeof Chart !== "undefined") return Promise.resolve();
+  if (chartJsLoadPromise) return chartJsLoadPromise;
+  chartJsLoadPromise = new Promise((resolve) => {
+    const prevDefine = window.define;
+    const hadAmd = Boolean(prevDefine && prevDefine.amd);
+    if (hadAmd) {
+      try {
+        window._lintiqSavedAmd = prevDefine.amd;
+        prevDefine.amd = null;
+      } catch (_) {}
+    }
+    const script = document.createElement("script");
+    script.src = "https://cdn.jsdelivr.net/npm/chart.js";
+    script.async = true;
+    const restoreAmd = () => {
+      if (hadAmd && prevDefine) {
+        try {
+          prevDefine.amd = window._lintiqSavedAmd;
+          delete window._lintiqSavedAmd;
+        } catch (_) {}
+      }
+      resolve();
+    };
+    script.onload = restoreAmd;
+    script.onerror = restoreAmd;
+    document.head.appendChild(script);
+  });
+  return chartJsLoadPromise;
+}
+
 function renderLintIQActivityChart() {
   const loggedOutEl = document.getElementById("analytics-logged-out");
   const authContentEl = document.getElementById("analytics-auth-content");
@@ -422,7 +492,13 @@ function renderLintIQActivityChart() {
   if (el("stat-best-streak")) el("stat-best-streak").textContent = bestStreak;
 
   const canvas = document.getElementById("lintiq-activity-chart");
-  if (!canvas || typeof Chart === "undefined") return;
+  if (!canvas) return;
+  if (typeof Chart === "undefined") {
+    loadChartJsOnce().then(() => {
+      if (typeof Chart !== "undefined") renderLintIQActivityChart();
+    });
+    return;
+  }
   if (lintiqChartInstance) lintiqChartInstance.destroy();
 
   lintiqChartInstance = new Chart(canvas.getContext("2d"), {

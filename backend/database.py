@@ -1,5 +1,6 @@
 import os
 import re
+import copy
 import json
 import time
 import uuid
@@ -10,6 +11,8 @@ import hashlib
 import logging
 import sqlite3
 import threading
+import contextlib
+from collections import OrderedDict
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from typing import Optional, List, Dict, Any, Tuple, Set
@@ -134,11 +137,26 @@ _UUID_RE = re.compile(
     r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
 )
 
-# Short-lived thread-safe cache for Supabase Auth JWT verification (stores SHA-256 hashes only)
+# Short-lived thread-safe LRU cache for Supabase Auth JWT verification (stores SHA-256 hashes only)
 _TOKEN_CACHE_LOCK = threading.Lock()
-_TOKEN_CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+_TOKEN_CACHE: "OrderedDict[str, Tuple[float, Dict[str, Any]]]" = OrderedDict()
 _TOKEN_CACHE_TTL_SEC = 60.0
-_TOKEN_CACHE_MAX_SIZE = 2000
+_TOKEN_CACHE_MAX_SIZE = 1000
+
+# In-memory snapshot cache for static read-only problem catalogs (practice, interview, real_world)
+_CATALOG_CACHE_LOCK = threading.Lock()
+_CATALOG_SNAPSHOTS: Dict[Tuple[str, str], Dict[str, Any]] = {}
+
+# Bounded TTL cache for leaderboard pages & global ranking reads (invalidated immediately on solve)
+_LEADERBOARD_CACHE_LOCK = threading.Lock()
+_LEADERBOARD_CACHE_TTL_SEC = 45.0
+_LEADERBOARD_RANKINGS_CACHE: Dict[Tuple[str, bool, str], Tuple[float, List[Dict[str, Any]]]] = {}
+_LEADERBOARD_PAGE_CACHE: Dict[Tuple[str, bool, str, int, int], Tuple[float, Dict[str, Any]]] = {}
+
+# Bounded per-user submit lock pool preventing concurrent double-submit XP/solve race conditions
+_USER_SUBMIT_LOCKS_GUARD = threading.Lock()
+_USER_SUBMIT_LOCKS: "OrderedDict[str, List[Any]]" = OrderedDict()
+_USER_SUBMIT_LOCK_MAX_ENTRIES = 2048
 
 
 def _load_env_file() -> None:
@@ -280,8 +298,11 @@ def verify_supabase_token(access_token: Optional[str]) -> Optional[Dict[str, Any
     token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
     with _TOKEN_CACHE_LOCK:
         cached = _TOKEN_CACHE.get(token_hash)
-        if cached and now < cached[0]:
-            return dict(cached[1])
+        if cached:
+            if now < cached[0]:
+                _TOKEN_CACHE.move_to_end(token_hash)
+                return dict(cached[1])
+            _TOKEN_CACHE.pop(token_hash, None)
 
     try:
         resp = _SUPABASE_HTTP.get(
@@ -293,6 +314,8 @@ def verify_supabase_token(access_token: Optional[str]) -> Optional[Dict[str, Any
             },
         )
         if resp.status_code != 200:
+            if resp.status_code not in (401, 403):
+                logger.warning("Supabase /auth/v1/user returned HTTP %s", resp.status_code)
             return None
 
         data = resp.json()
@@ -317,14 +340,17 @@ def verify_supabase_token(access_token: Optional[str]) -> Optional[Dict[str, Any
         if jwt_exp is not None:
             cache_until = min(cache_until, jwt_exp)
 
-        with _TOKEN_CACHE_LOCK:
-            if len(_TOKEN_CACHE) >= _TOKEN_CACHE_MAX_SIZE:
-                expired_keys = [k for k, (exp_ts, _) in _TOKEN_CACHE.items() if exp_ts <= now]
-                for k in expired_keys:
-                    _TOKEN_CACHE.pop(k, None)
-                if len(_TOKEN_CACHE) >= _TOKEN_CACHE_MAX_SIZE:
-                    _TOKEN_CACHE.clear()
-            _TOKEN_CACHE[token_hash] = (cache_until, verified_user)
+        if cache_until > now:
+            with _TOKEN_CACHE_LOCK:
+                if token_hash in _TOKEN_CACHE:
+                    _TOKEN_CACHE.move_to_end(token_hash)
+                else:
+                    expired_keys = [k for k, (exp_ts, _) in _TOKEN_CACHE.items() if exp_ts <= now]
+                    for k in expired_keys:
+                        _TOKEN_CACHE.pop(k, None)
+                    while len(_TOKEN_CACHE) >= _TOKEN_CACHE_MAX_SIZE:
+                        _TOKEN_CACHE.popitem(last=False)
+                _TOKEN_CACHE[token_hash] = (cache_until, verified_user)
 
         return dict(verified_user)
     except Exception as exc:
@@ -689,8 +715,10 @@ def count_supabase_ai_problems(
             rows = resp.json()
             if isinstance(rows, list):
                 return len(rows)
-    except Exception:
-        pass
+        elif resp.status_code != 404:
+            logger.warning("Supabase count_supabase_ai_problems returned HTTP %s", resp.status_code)
+    except Exception as exc:
+        logger.warning("Supabase count_supabase_ai_problems failed (%s): %s", type(exc).__name__, exc)
     return 0
 
 
@@ -715,32 +743,243 @@ def _fetch_supabase_ai_problem_by_id(problem_id: int) -> Optional[Dict[str, Any]
 
 
 # ---------------------------------------------------------------------------
-# Problem Catalog Queries (Local Curated SQLite + Supabase AI Pool)
+# Problem Catalog Queries (In-Memory Cached Curated SQLite + Supabase AI Pool)
 # ---------------------------------------------------------------------------
 
-def fetch_categories_summary(mode: Optional[str] = None) -> Dict[str, Any]:
-    """
-    Returns deduplicated track counts from the selected mode's catalog
-    (matching GET /problems COUNT(DISTINCT title) so counts are 100% identical
-    across problem-directory.html, index.html, and profile.html).
-    """
-    counts: Dict[str, int] = {}
-    conn = get_catalog_connection(mode)
+def _parse_json_list(raw: Any) -> List[Any]:
+    if isinstance(raw, list):
+        return list(raw)
+    if isinstance(raw, str):
+        try:
+            loaded = json.loads(raw)
+            return loaded if isinstance(loaded, list) else []
+        except Exception:
+            return []
+    return []
+
+
+def clear_catalog_cache() -> None:
+    """Clears the in-memory static catalog snapshot cache (mainly for tests)."""
+    with _CATALOG_CACHE_LOCK:
+        _CATALOG_SNAPSHOTS.clear()
+
+
+def _copy_catalog_problem(entry: Dict[str, Any]) -> Dict[str, Any]:
+    out = {
+        "id": entry["id"],
+        "title": entry["title"],
+        "description": entry["description"],
+        "difficulty": entry["raw_difficulty"] or entry["difficulty"],
+        "category": entry["category"],
+        "tags": list(entry["tags"]),
+        "language": entry["language"],
+        "buggy_code": entry["buggy_code"],
+        "test_cases": copy.deepcopy(entry["test_cases"]),
+        "hint": entry["hint"],
+    }
+    if entry.get("sector"):
+        out["sector"] = entry["sector"]
+    if entry.get("bug_category"):
+        out["bug_category"] = entry["bug_category"]
+    if entry.get("followup_question"):
+        out["followup_question"] = entry["followup_question"]
+    return out
+
+
+def get_cached_catalog_snapshot(mode: Optional[str] = None) -> Dict[str, Any]:
+    """Lazily loads and caches a read-only static problem catalog in process memory."""
+    norm_mode = normalize_mode(mode)
+    db_path = get_problem_db_path(norm_mode)
+    resolved_key = str(db_path.resolve())
+    cache_key = (norm_mode, resolved_key)
+
+    with _CATALOG_CACHE_LOCK:
+        cached = _CATALOG_SNAPSHOTS.get(cache_key)
+        if cached is not None:
+            return cached
+
+    conn = get_catalog_connection(norm_mode)
+    conn.row_factory = sqlite3.Row
     try:
-        cursor = conn.cursor()
-        cursor.execute("""
-            SELECT category, COUNT(DISTINCT title) as count
-            FROM problems
-            GROUP BY category
-        """)
-        for cat_name, cnt in cursor.fetchall():
-            if cat_name:
-                counts[cat_name] = int(cnt)
+        cur = conn.cursor()
+        table_cols = {c[1] for c in cur.execute("PRAGMA table_info(problems)").fetchall()}
+        raw_rows = cur.execute("SELECT * FROM problems ORDER BY id ASC").fetchall()
     finally:
         conn.close()
 
-    categories = [{"name": k, "count": counts[k]} for k in sorted(counts.keys())]
-    return {"total": sum(counts.values()), "categories": categories}
+    rows_list: List[Dict[str, Any]] = []
+    by_id: Dict[int, Dict[str, Any]] = {}
+    ordered_ids: List[int] = []
+    hard_ids: List[int] = []
+    diff_by_id: Dict[int, str] = {}
+    cat_titles: Dict[str, Set[str]] = {}
+    seen_titles: Set[str] = set()
+    title_diff_totals: Dict[str, int] = {"Very Easy": 0, "Easy": 0, "Medium": 0, "Hard": 0}
+
+    for r in raw_rows:
+        pid = int(r["id"])
+        raw_title = r["title"] if "title" in table_cols else None
+        title = str(raw_title or f"Challenge #{pid}").strip() or f"Challenge #{pid}"
+        raw_diff = r["difficulty"] if "difficulty" in table_cols else ""
+        norm_diff = normalize_difficulty_label(raw_diff, default="Medium")
+        category = str((r["category"] if "category" in table_cols else None) or "General").strip() or "General"
+        description = str((r["description"] if "description" in table_cols else None) or "")
+        tags = _parse_json_list(r["tags"] if "tags" in table_cols else None)
+        test_cases = _parse_json_list(r["test_cases"] if "test_cases" in table_cols else None)
+        language = str((r["language"] if "language" in table_cols else None) or "python").strip() or "python"
+        buggy_code = (r["buggy_code"] if "buggy_code" in table_cols else "") or ""
+        hint = (r["hint"] if "hint" in table_cols else None) or None
+        sector = (r["sector"] if "sector" in table_cols else None) or None
+        bug_category = (r["bug_category"] if "bug_category" in table_cols else None) or None
+        root_cause = (r["root_cause"] if "root_cause" in table_cols else None) or None
+        followup_question = (r["followup_question"] if "followup_question" in table_cols else None) or None
+
+        entry = {
+            "id": pid,
+            "title": title,
+            "raw_title": raw_title or "",
+            "description": description,
+            "description_preview": description.strip().replace("\n", " ")[:150],
+            "raw_difficulty": raw_diff or "",
+            "difficulty": norm_diff,
+            "category": category,
+            "tags": tags,
+            "clean_tags": [str(t).strip().lstrip("#") for t in tags if str(t).strip()],
+            "language": language,
+            "buggy_code": buggy_code,
+            "test_cases": test_cases,
+            "test_count": len(test_cases),
+            "hint": hint,
+            "sector": sector,
+            "bug_category": bug_category,
+            "root_cause": root_cause,
+            "followup_question": followup_question,
+        }
+        rows_list.append(entry)
+        by_id[pid] = entry
+        ordered_ids.append(pid)
+        diff_by_id[pid] = norm_diff
+        if str(raw_diff or "").strip().lower() == "hard":
+            hard_ids.append(pid)
+
+        if raw_title:
+            title_key = str(raw_title)
+        else:
+            title_key = str(pid)
+        if title_key not in seen_titles:
+            seen_titles.add(title_key)
+            title_diff_totals[norm_diff] = title_diff_totals.get(norm_diff, 0) + 1
+        cat_titles.setdefault(category, set()).add(title_key)
+
+    categories = [{"name": k, "count": len(cat_titles[k])} for k in sorted(cat_titles.keys())]
+    snapshot: Dict[str, Any] = {
+        "mode": norm_mode,
+        "rows": tuple(rows_list),
+        "by_id": by_id,
+        "ordered_ids": tuple(ordered_ids),
+        "hard_ids": tuple(hard_ids),
+        "diff_by_id": diff_by_id,
+        "title_diff_totals": title_diff_totals,
+        "categories_summary": {"total": sum(len(v) for v in cat_titles.values()), "categories": categories},
+        "has_sector_col": "sector" in table_cols,
+        "has_bug_cat_col": "bug_category" in table_cols,
+    }
+
+    with _CATALOG_CACHE_LOCK:
+        existing = _CATALOG_SNAPSHOTS.get(cache_key)
+        if existing is not None:
+            return existing
+        _CATALOG_SNAPSHOTS[cache_key] = snapshot
+        return snapshot
+
+
+def fetch_catalog_problem_by_id(problem_id: int, mode: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """Returns a shallow copy of a static catalog problem row from memory cache, or None."""
+    snap = get_cached_catalog_snapshot(mode)
+    entry = snap["by_id"].get(int(problem_id))
+    return _copy_catalog_problem(entry) if entry else None
+
+
+def fetch_daily_catalog_problem(ist_date_str: str, mode: Optional[str] = "practice") -> Optional[Dict[str, Any]]:
+    """Deterministically picks today's Hard (or fallback catalog) daily bug from memory cache."""
+    snap = get_cached_catalog_snapshot(mode)
+    candidate_ids = snap["hard_ids"] or snap["ordered_ids"]
+    if not candidate_ids:
+        return None
+    idx = int(hashlib.sha256(ist_date_str.encode("utf-8")).hexdigest(), 16) % len(candidate_ids)
+    daily_id = candidate_ids[idx]
+    entry = snap["by_id"].get(daily_id)
+    if not entry:
+        return None
+    return {
+        "id": entry["id"],
+        "title": entry["title"],
+        "difficulty": entry["raw_difficulty"] or entry["difficulty"],
+        "category": entry["category"],
+        "tags": list(entry["tags"]),
+    }
+
+
+def list_catalog_problems_snapshot(
+    mode: Optional[str] = None,
+    category: Optional[str] = None,
+    difficulty: Optional[str] = None,
+    sector: Optional[str] = None,
+    bug_category: Optional[str] = None,
+    sort: Optional[str] = None,
+    limit: int = 100,
+    offset: int = 0,
+) -> Dict[str, Any]:
+    """Filters, deduplicates by title, sorts, and paginates a catalog entirely in memory."""
+    snap = get_cached_catalog_snapshot(mode)
+    cat_low = category.lower() if category else None
+    diff_low = difficulty.lower() if difficulty else None
+    sec_low = sector.lower() if (sector and snap["has_sector_col"]) else None
+    bug_low = bug_category.lower() if (bug_category and snap["has_bug_cat_col"]) else None
+
+    deduped_by_title: Dict[str, Dict[str, Any]] = {}
+    for entry in snap["rows"]:
+        if cat_low and entry["category"].lower() != cat_low:
+            continue
+        if diff_low and entry["difficulty"].lower() != diff_low:
+            continue
+        if sec_low and str(entry.get("sector") or "").lower() != sec_low:
+            continue
+        if bug_low and str(entry.get("bug_category") or "").lower() != bug_low:
+            continue
+        t_key = entry["raw_title"] if entry["raw_title"] else f"__id_{entry['id']}"
+        existing = deduped_by_title.get(t_key)
+        if existing is None or entry["id"] < existing["id"]:
+            deduped_by_title[t_key] = entry
+
+    items = list(deduped_by_title.values())
+    sort_key = str(sort or "").strip().lower()
+    if sort_key == "difficulty":
+        items.sort(key=lambda e: (DIFFICULTY_ORDER.get(e["difficulty"], 4), e["id"]))
+    elif sort_key == "id":
+        items.sort(key=lambda e: e["id"])
+    else:
+        items.sort(key=lambda e: (((e["id"] * 1103515245 + 12345) & 2147483647), e["id"]))
+
+    total = len(items)
+    safe_offset = max(0, int(offset))
+    safe_limit = max(1, int(limit))
+    return {
+        "total": total,
+        "rows": items[safe_offset : safe_offset + safe_limit],
+    }
+
+
+def fetch_categories_summary(mode: Optional[str] = None) -> Dict[str, Any]:
+    """
+    Returns deduplicated track counts from the selected mode's in-memory catalog cache.
+    """
+    snap = get_cached_catalog_snapshot(mode)
+    summary = snap["categories_summary"]
+    return {
+        "total": summary["total"],
+        "categories": [dict(c) for c in summary["categories"]],
+    }
 
 
 def fetch_random_problem(
@@ -751,81 +990,35 @@ def fetch_random_problem(
 ) -> Optional[Dict[str, Any]]:
     safe_cat = validate_category_filter(category)
     safe_diff = validate_difficulty_filter(difficulty)
+    snap = get_cached_catalog_snapshot(mode)
 
-    conn = get_catalog_connection(mode)
-    try:
-        cursor = conn.cursor()
+    cat_low = safe_cat.lower() if safe_cat else None
+    diff_low = safe_diff.lower() if safe_diff else None
+    excl = int(exclude_id) if exclude_id is not None else None
 
-        def query_problem(ignore_exclude: bool = False):
-            conditions = []
-            params: List[Any] = []
-
-            if safe_cat:
-                conditions.append("LOWER(category) = LOWER(?)")
-                params.append(safe_cat)
-
-            if safe_diff:
-                conditions.append("LOWER(difficulty) = LOWER(?)")
-                params.append(safe_diff)
-
-            if exclude_id is not None and not ignore_exclude:
-                conditions.append("id != ?")
-                params.append(int(exclude_id))
-
-            where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
-            table_cols = {c[1] for c in cursor.execute("PRAGMA table_info(problems)").fetchall()}
-            extra_cols = []
-            extra_cols.append("sector" if "sector" in table_cols else "NULL AS sector")
-            extra_cols.append("bug_category" if "bug_category" in table_cols else "NULL AS bug_category")
-            extra_cols.append("followup_question" if "followup_question" in table_cols else "NULL AS followup_question")
-            sql = f"""
-                SELECT id, title, description, difficulty, category, tags, language, buggy_code, test_cases, hint, {', '.join(extra_cols)}
-                FROM problems
-                {where_clause}
-                ORDER BY RANDOM()
-                LIMIT 1
-            """
-            cursor.execute(sql, params)
-            return cursor.fetchone()
-
-        row = query_problem(ignore_exclude=False)
-        if not row and exclude_id is not None:
-            row = query_problem(ignore_exclude=True)
-    finally:
-        conn.close()
-
-    if not row:
+    all_matching = [
+        entry for entry in snap["rows"]
+        if (not cat_low or entry["category"].lower() == cat_low)
+        and (not diff_low or entry["difficulty"].lower() == diff_low)
+    ]
+    if not all_matching:
         return None
 
-    tags = json.loads(row[5]) if isinstance(row[5], str) else (row[5] or [])
-    test_cases = json.loads(row[8]) if isinstance(row[8], str) else (row[8] or [])
-
-    result_obj = {
-        "id": row[0],
-        "title": row[1],
-        "description": row[2],
-        "difficulty": row[3],
-        "category": row[4],
-        "tags": tags,
-        "language": row[6] or "python",
-        "buggy_code": row[7],
-        "test_cases": test_cases,
-        "hint": row[9],
-    }
-    if row[10]:
-        result_obj["sector"] = row[10]
-    if row[11]:
-        result_obj["bug_category"] = row[11]
-    if row[12]:
-        result_obj["followup_question"] = row[12]
-    return result_obj
+    candidates = (
+        [entry for entry in all_matching if entry["id"] != excl]
+        if excl is not None
+        else all_matching
+    )
+    if not candidates:
+        candidates = all_matching
+    return _copy_catalog_problem(random.choice(candidates))
 
 
 def fetch_problem_eval_data(
     problem_id: int,
     mode: Optional[str] = None,
 ) -> Tuple[List[Dict[str, Any]], Optional[str]]:
-    """Fetches test_cases + buggy_code from Supabase (AI IDs >= 100000) or selected catalog (< 100000)."""
+    """Fetches test_cases + buggy_code from Supabase (AI IDs >= 100000) or cached catalog (< 100000)."""
     pid = int(problem_id)
     if pid >= AI_PROBLEM_ID_THRESHOLD:
         prob = _fetch_supabase_ai_problem_by_id(pid)
@@ -833,18 +1026,10 @@ def fetch_problem_eval_data(
             return prob.get("test_cases", []), prob.get("buggy_code")
         return [], None
 
-    conn = get_catalog_connection(mode)
-    try:
-        cursor = conn.cursor()
-        cursor.execute("SELECT test_cases, buggy_code FROM problems WHERE id = ?", (pid,))
-        row = cursor.fetchone()
-    finally:
-        conn.close()
-    if not row:
+    entry = get_cached_catalog_snapshot(mode)["by_id"].get(pid)
+    if not entry:
         return [], None
-    raw_tests, starter_code = row[0], row[1]
-    tests = json.loads(raw_tests) if isinstance(raw_tests, str) else (raw_tests or [])
-    return tests, starter_code
+    return copy.deepcopy(entry["test_cases"]), entry["buggy_code"]
 
 
 def fetch_problem_hint(problem_id: int, mode: Optional[str] = None) -> Optional[str]:
@@ -853,38 +1038,25 @@ def fetch_problem_hint(problem_id: int, mode: Optional[str] = None) -> Optional[
         prob = _fetch_supabase_ai_problem_by_id(pid)
         return prob.get("hint") if prob else None
 
-    conn = get_catalog_connection(mode)
-    try:
-        cursor = conn.cursor()
-        cursor.execute("SELECT hint FROM problems WHERE id = ?", (pid,))
-        row = cursor.fetchone()
-    finally:
-        conn.close()
-    return row[0] if (row and row[0]) else None
+    entry = get_cached_catalog_snapshot(mode)["by_id"].get(pid)
+    return entry["hint"] if (entry and entry["hint"]) else None
 
 
 def fetch_real_world_post_solve_details(problem_id: int) -> Optional[Dict[str, Optional[str]]]:
     """Fetches post-solve incident metadata (root_cause & followup_question) strictly after passing."""
-    conn = None
     try:
-        conn = get_catalog_connection("real_world")
-        conn.row_factory = sqlite3.Row
-        row = conn.execute("SELECT * FROM problems WHERE id = ?", (int(problem_id),)).fetchone()
-        if not row:
+        entry = get_cached_catalog_snapshot("real_world")["by_id"].get(int(problem_id))
+        if not entry:
             return None
-        keys = set(row.keys())
         return {
-            "sector": str(row["sector"] or row["category"] or "") if "sector" in keys else str(row["category"] or ""),
-            "bug_category": str(row["bug_category"] or "") if "bug_category" in keys else "",
-            "root_cause": str(row["root_cause"] or "") if "root_cause" in keys else "",
-            "followup_question": str(row["followup_question"] or "") if "followup_question" in keys else "",
+            "sector": str(entry.get("sector") or entry.get("category") or ""),
+            "bug_category": str(entry.get("bug_category") or ""),
+            "root_cause": str(entry.get("root_cause") or ""),
+            "followup_question": str(entry.get("followup_question") or ""),
         }
     except Exception as exc:
         logger.debug("Post-solve details lookup skipped for real_world #%s: %s", problem_id, exc)
         return None
-    finally:
-        if conn:
-            conn.close()
 
 
 # ---------------------------------------------------------------------------
@@ -903,29 +1075,60 @@ def calculate_solve_points(
     return int(round(base_points * safe_mult))
 
 
+def _supabase_get_profile_rows(
+    params: Dict[str, str],
+    access_token: Optional[str] = None,
+    use_service_role: bool = False,
+) -> Optional[List[Dict[str, Any]]]:
+    """Queries Supabase user_profiles with automatic column fallback for older schemas."""
+    select_variants = (
+        "id,username,score,streak,max_streak,last_streak_date,solves,tier",
+        "id,username,score,streak,solves,tier",
+    )
+    for select_cols in select_variants:
+        resp = _SUPABASE_HTTP.get(
+            "/rest/v1/user_profiles",
+            params={**params, "select": select_cols},
+            headers=_supabase_headers(
+                access_token=access_token,
+                use_service_role=use_service_role,
+            ),
+        )
+        if resp.status_code == 200:
+            rows = resp.json()
+            return rows if isinstance(rows, list) else []
+        if resp.status_code != 400:
+            logger.warning("Supabase user_profiles SELECT returned HTTP %s", resp.status_code)
+            return None
+    return None
+
+
 def fetch_user_profile(user_id: str, access_token: Optional[str] = None) -> Optional[Dict[str, Any]]:
     if not is_valid_user_id(user_id):
         return None
 
     try:
-        resp = _SUPABASE_HTTP.get(
-            "/rest/v1/user_profiles",
-            params={"id": f"eq.{user_id}", "select": "id,username,score,streak,solves,tier"},
-            headers=_supabase_headers(access_token=access_token),
+        rows = _supabase_get_profile_rows(
+            {"id": f"eq.{user_id}"},
+            access_token=access_token,
         )
-        if resp.status_code == 200:
-            rows = resp.json()
-            if isinstance(rows, list) and rows:
-                r = rows[0]
-                return {
-                    "id": r.get("id"),
-                    "username": r.get("username", "Engineer"),
-                    "score": int(r.get("score") or 0),
-                    "streak": int(r.get("streak") or 0),
-                    "solves": int(r.get("solves") or 0),
-                    "tier": r.get("tier") or "free",
-                    "source": "supabase",
-                }
+        if rows:
+            r = rows[0]
+            streak_val = int(r.get("streak") or 0)
+            max_streak_val = max(int(r.get("max_streak") or 0), streak_val)
+            out: Dict[str, Any] = {
+                "id": r.get("id"),
+                "username": r.get("username", "Engineer"),
+                "score": int(r.get("score") or 0),
+                "streak": streak_val,
+                "max_streak": max_streak_val,
+                "solves": int(r.get("solves") or 0),
+                "tier": r.get("tier") or "free",
+                "source": "supabase",
+            }
+            if r.get("last_streak_date") is not None:
+                out["last_streak_date"] = r.get("last_streak_date")
+            return out
     except Exception as exc:
         logger.warning("Supabase fetch_user_profile failed: %s", exc)
 
@@ -934,20 +1137,25 @@ def fetch_user_profile(user_id: str, access_token: Optional[str] = None) -> Opti
         conn = get_connection()
         cursor = conn.cursor()
         cursor.execute(
-            "SELECT id, username, score, streak, solves, tier FROM user_profiles WHERE id = ?",
+            "SELECT id, username, score, streak, max_streak, last_streak_date, solves, tier FROM user_profiles WHERE id = ?",
             (user_id,),
         )
         row = cursor.fetchone()
         if row:
-            return {
+            streak_val = int(row[3] or 0)
+            out = {
                 "id": row[0],
                 "username": row[1],
                 "score": int(row[2] or 0),
-                "streak": int(row[3] or 0),
-                "solves": int(row[4] or 0),
-                "tier": row[5] or "free",
+                "streak": streak_val,
+                "max_streak": max(int(row[4] or 0), streak_val),
+                "solves": int(row[6] or 0),
+                "tier": row[7] or "free",
                 "source": "sqlite",
             }
+            if row[5] is not None:
+                out["last_streak_date"] = row[5]
+            return out
     except Exception as exc:
         logger.warning("SQLite fetch_user_profile failed: %s", exc)
     finally:
@@ -964,6 +1172,7 @@ def ensure_user_profile(user_id: str, username: Optional[str] = None) -> Dict[st
         "id": user_id,
         "username": clean_name,
         "streak": 0,
+        "max_streak": 0,
         "score": 0,
         "solves": 0,
         "tier": "free",
@@ -971,6 +1180,7 @@ def ensure_user_profile(user_id: str, username: Optional[str] = None) -> Dict[st
     if is_valid_user_id(user_id):
         _upsert_supabase_profile(profile, access_token=None)
         _upsert_sqlite_profile(profile)
+        invalidate_leaderboard_cache()
     return profile
 
 
@@ -1300,28 +1510,21 @@ def _enrich_recent_solves_metadata(solve_rows: List[Dict[str, Any]]) -> List[Dic
 
     meta_map: Dict[Tuple[str, int], Dict[str, str]] = {}
     for catalog_mode in VALID_MODES:
-        unique_pids = sorted(set(pids_by_mode[catalog_mode]))
+        unique_pids = set(pids_by_mode[catalog_mode])
         if not unique_pids:
             continue
-        conn = None
         try:
-            conn = get_catalog_connection(catalog_mode)
-            placeholders = ",".join("?" for _ in unique_pids)
-            rows = conn.execute(
-                f"SELECT id, title, difficulty, category FROM problems WHERE id IN ({placeholders})",
-                unique_pids,
-            ).fetchall()
-            for r_id, title, diff, cat in rows:
-                meta_map[(catalog_mode, int(r_id))] = {
-                    "title": str(title or f"Challenge #{r_id}"),
-                    "difficulty": normalize_difficulty_label(diff, default="Medium"),
-                    "category": str(cat or "General"),
-                }
+            snap_by_id = get_cached_catalog_snapshot(catalog_mode)["by_id"]
+            for pid in unique_pids:
+                entry = snap_by_id.get(pid)
+                if entry:
+                    meta_map[(catalog_mode, pid)] = {
+                        "title": entry["title"],
+                        "difficulty": entry["difficulty"],
+                        "category": entry["category"],
+                    }
         except Exception as exc:
-            logger.debug("SQLite metadata enrichment skipped for %s: %s", catalog_mode, exc)
-        finally:
-            if conn:
-                conn.close()
+            logger.debug("Catalog metadata enrichment skipped for %s: %s", catalog_mode, exc)
 
     enriched: List[Dict[str, Any]] = []
     for r in solve_rows:
@@ -1363,58 +1566,36 @@ def _lookup_public_user_row(identifier: str) -> Optional[Dict[str, Any]]:
 
     try:
         if is_uuid:
-            resp = _SUPABASE_HTTP.get(
-                "/rest/v1/user_profiles",
-                params={
-                    "id": f"eq.{clean_val}",
-                    "select": "id,username,score,streak,solves,tier",
-                    "limit": "1",
-                },
-                headers=_supabase_headers(use_service_role=use_srv),
+            rows = _supabase_get_profile_rows(
+                {"id": f"eq.{clean_val}", "limit": "1"},
+                use_service_role=use_srv,
             )
-            if resp.status_code == 200:
-                rows = resp.json()
-                if isinstance(rows, list) and rows:
-                    rid = str(rows[0].get("id") or "")
-                    if rid and not rid.startswith(("mock_", "test_")):
-                        return rows[0]
+            if rows:
+                rid = str(rows[0].get("id") or "")
+                if rid and not rid.startswith(("mock_", "test_")):
+                    return rows[0]
         else:
-            resp = _SUPABASE_HTTP.get(
-                "/rest/v1/user_profiles",
-                params={
-                    "username": f"eq.{clean_val}",
-                    "select": "id,username,score,streak,solves,tier",
-                    "order": "score.desc",
-                    "limit": "5",
-                },
-                headers=_supabase_headers(use_service_role=use_srv),
+            rows = _supabase_get_profile_rows(
+                {"username": f"eq.{clean_val}", "order": "score.desc", "limit": "5"},
+                use_service_role=use_srv,
             )
-            if resp.status_code == 200:
-                rows = resp.json()
-                if isinstance(rows, list):
-                    for r in rows:
-                        rid = str(r.get("id") or "")
-                        if rid and not rid.startswith(("mock_", "test_")):
-                            return r
+            if rows:
+                for r in rows:
+                    rid = str(r.get("id") or "")
+                    if rid and not rid.startswith(("mock_", "test_")):
+                        return r
 
-            resp_all = _SUPABASE_HTTP.get(
-                "/rest/v1/user_profiles",
-                params={
-                    "select": "id,username,score,streak,solves,tier",
-                    "order": "score.desc",
-                    "limit": "500",
-                },
-                headers=_supabase_headers(use_service_role=use_srv),
+            rows_all = _supabase_get_profile_rows(
+                {"order": "score.desc", "limit": "500"},
+                use_service_role=use_srv,
             )
-            if resp_all.status_code == 200:
-                rows = resp_all.json()
-                target_lower = clean_val.lower()
-                if isinstance(rows, list):
-                    for r in rows:
-                        rid = str(r.get("id") or "")
-                        uname = str(r.get("username") or "").strip()
-                        if rid and not rid.startswith(("mock_", "test_")) and uname.lower() == target_lower:
-                            return r
+            target_lower = clean_val.lower()
+            if rows_all:
+                for r in rows_all:
+                    rid = str(r.get("id") or "")
+                    uname = str(r.get("username") or "").strip()
+                    if rid and not rid.startswith(("mock_", "test_")) and uname.lower() == target_lower:
+                        return r
     except Exception as exc:
         logger.warning("Supabase _lookup_public_user_row failed: %s", exc)
 
@@ -1425,7 +1606,7 @@ def _lookup_public_user_row(identifier: str) -> Optional[Dict[str, Any]]:
         if is_uuid:
             cursor.execute(
                 """
-                SELECT id, username, score, streak, solves, tier
+                SELECT id, username, score, streak, max_streak, last_streak_date, solves, tier
                 FROM user_profiles
                 WHERE id = ?
                   AND id NOT LIKE 'mock_%'
@@ -1437,7 +1618,7 @@ def _lookup_public_user_row(identifier: str) -> Optional[Dict[str, Any]]:
         else:
             cursor.execute(
                 """
-                SELECT id, username, score, streak, solves, tier
+                SELECT id, username, score, streak, max_streak, last_streak_date, solves, tier
                 FROM user_profiles
                 WHERE LOWER(TRIM(username)) = LOWER(?)
                   AND id NOT LIKE 'mock_%'
@@ -1454,8 +1635,10 @@ def _lookup_public_user_row(identifier: str) -> Optional[Dict[str, Any]]:
                 "username": row[1],
                 "score": row[2],
                 "streak": row[3],
-                "solves": row[4],
-                "tier": row[5],
+                "max_streak": row[4],
+                "last_streak_date": row[5],
+                "solves": row[6],
+                "tier": row[7],
             }
     except Exception as exc:
         logger.warning("SQLite _lookup_public_user_row failed: %s", exc)
@@ -1466,59 +1649,109 @@ def _lookup_public_user_row(identifier: str) -> Optional[Dict[str, Any]]:
     return None
 
 
-def _compute_user_global_rank(user_id: str, user_score: int) -> Tuple[int, int]:
-    """Returns (1-based global rank, total ranked engineers) across Supabase/SQLite."""
-    use_srv = has_supabase_service_key()
+def _leaderboard_cache_scope_key() -> Tuple[str, bool, str]:
     try:
-        resp = _SUPABASE_HTTP.get(
-            "/rest/v1/user_profiles",
-            params={
-                "select": "id,score",
-                "id": "not.like.mock_*",
-                "order": "score.desc",
-                "limit": "1000",
-            },
-            headers=_supabase_headers(use_service_role=use_srv),
-        )
-        if resp.status_code == 200:
-            rows = resp.json()
-            if isinstance(rows, list) and rows:
+        runtime_key = str(RUNTIME_DB_PATH.resolve())
+    except Exception:
+        runtime_key = str(RUNTIME_DB_PATH)
+    return (SUPABASE_URL, has_supabase_service_key(), runtime_key)
+
+
+def invalidate_leaderboard_cache() -> None:
+    """Clears short-lived leaderboard and global-rank caches immediately on solve/profile mutation."""
+    with _LEADERBOARD_CACHE_LOCK:
+        _LEADERBOARD_RANKINGS_CACHE.clear()
+        _LEADERBOARD_PAGE_CACHE.clear()
+
+
+def _load_ranked_users_list() -> Tuple[List[Dict[str, Any]], bool]:
+    """Loads ordered user profiles from Supabase/SQLite with a bounded 45s TTL cache."""
+    scope_key = _leaderboard_cache_scope_key()
+    now = time.monotonic()
+    with _LEADERBOARD_CACHE_LOCK:
+        cached = _LEADERBOARD_RANKINGS_CACHE.get(scope_key)
+        if cached and (now - cached[0]) < _LEADERBOARD_CACHE_TTL_SEC:
+            return [dict(r) for r in cached[1]], True
+
+    clean_rows: List[Dict[str, Any]] = []
+    used_cloud = False
+
+    if SUPABASE_URL and SUPABASE_KEY:
+        try:
+            use_srv = has_supabase_service_key()
+            raw_rows = _supabase_get_profile_rows(
+                {
+                    "id": "not.like.mock_*",
+                    "order": "score.desc,solves.desc",
+                    "limit": "1000",
+                },
+                use_service_role=use_srv,
+            )
+            if raw_rows:
+                used_cloud = True
                 clean_rows = [
-                    r for r in rows
+                    {
+                        "id": str(r["id"]),
+                        "username": str(r.get("username") or "Engineer"),
+                        "score": int(r.get("score") or 0),
+                        "streak": int(r.get("streak") or 0),
+                        "max_streak": max(int(r.get("max_streak") or 0), int(r.get("streak") or 0)),
+                        "solves": int(r.get("solves") or 0),
+                        "tier": compute_rank_tier(int(r.get("score") or 0), r.get("tier")),
+                    }
+                    for r in raw_rows
                     if r.get("id") and not str(r.get("id")).startswith(("mock_", "test_"))
                 ]
-                if clean_rows:
-                    for idx, r in enumerate(clean_rows, start=1):
-                        if str(r.get("id")) == user_id:
-                            return idx, len(clean_rows)
-                    higher = sum(1 for r in clean_rows if int(r.get("score") or 0) > user_score)
-                    return higher + 1, len(clean_rows)
-    except Exception as exc:
-        logger.warning("Supabase _compute_user_global_rank failed: %s", exc)
+        except Exception as exc:
+            logger.warning("Supabase _load_ranked_users_list failed, falling back to SQLite: %s", exc)
 
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
-        cursor.execute(
-            """
-            SELECT COUNT(*) FROM user_profiles
-            WHERE id NOT LIKE 'mock_%' AND id NOT LIKE 'test_%' AND score > ?
-            """,
-            (int(user_score),),
-        )
-        higher = int((cursor.fetchone() or [0])[0] or 0)
-        cursor.execute(
-            "SELECT COUNT(*) FROM user_profiles WHERE id NOT LIKE 'mock_%' AND id NOT LIKE 'test_%'"
-        )
-        total = int((cursor.fetchone() or [0])[0] or 0)
-        return higher + 1, max(total, higher + 1)
-    except Exception as exc:
-        logger.warning("SQLite _compute_user_global_rank failed: %s", exc)
-        return 1, 1
-    finally:
-        if conn:
-            conn.close()
+    if not clean_rows and not used_cloud:
+        conn = None
+        try:
+            conn = get_runtime_connection()
+            rows = conn.execute(
+                """
+                SELECT id, username, score, streak, max_streak, solves, tier
+                FROM user_profiles
+                WHERE id NOT LIKE 'mock_%' AND id NOT LIKE 'test_%'
+                ORDER BY score DESC, solves DESC
+                LIMIT 1000
+                """
+            ).fetchall()
+            clean_rows = [
+                {
+                    "id": str(r[0]),
+                    "username": str(r[1] or "Engineer"),
+                    "score": int(r[2] or 0),
+                    "streak": int(r[3] or 0),
+                    "max_streak": max(int(r[4] or 0), int(r[3] or 0)),
+                    "solves": int(r[5] or 0),
+                    "tier": compute_rank_tier(int(r[2] or 0), r[6]),
+                }
+                for r in rows
+            ]
+        except Exception as exc:
+            logger.warning("SQLite _load_ranked_users_list failed: %s", exc)
+        finally:
+            if conn:
+                conn.close()
+
+    clean_rows.sort(key=lambda item: (-item["score"], -item["solves"], item["username"].lower()))
+    with _LEADERBOARD_CACHE_LOCK:
+        _LEADERBOARD_RANKINGS_CACHE[scope_key] = (time.monotonic(), [dict(r) for r in clean_rows])
+    return clean_rows, False
+
+
+def _compute_user_global_rank(user_id: str, user_score: int) -> Tuple[int, int]:
+    """Returns (1-based global rank, total ranked engineers) using cached rankings."""
+    ranked_rows, _ = _load_ranked_users_list()
+    if ranked_rows:
+        for idx, r in enumerate(ranked_rows, start=1):
+            if str(r.get("id")) == user_id:
+                return idx, len(ranked_rows)
+        higher = sum(1 for r in ranked_rows if int(r.get("score") or 0) > user_score)
+        return higher + 1, max(len(ranked_rows), higher + 1)
+    return 1, 1
 
 
 def _make_initials(display_name: str) -> str:
@@ -1620,61 +1853,43 @@ def fetch_public_profile_dossier(identifier: str) -> Optional[Dict[str, Any]]:
         effective_streak,
     )
 
-    # Query catalog metadata once for problem totals, difficulty counts, categories, and tags
-    problem_meta: Dict[int, Dict[str, Any]] = {}
-    seen_titles: Set[str] = set()
+    # Use in-memory cached catalog snapshots across all 3 modes
+    problem_meta: Dict[Tuple[str, int], Dict[str, Any]] = {}
     diff_totals: Dict[str, int] = {"Very Easy": 0, "Easy": 0, "Medium": 0, "Hard": 0}
     total_problems = 0
 
-    conn = None
-    try:
-        conn = get_catalog_connection("practice")
-        rows = conn.execute(
-            "SELECT id, title, difficulty, category, tags FROM problems ORDER BY id ASC"
-        ).fetchall()
-        for r_id, title, diff, cat, raw_tags in rows:
-            pid = int(r_id)
-            norm_diff = normalize_difficulty_label(diff, default="Medium")
-            norm_cat = str(cat or "Algorithms").strip() or "Algorithms"
-            parsed_tags: List[str] = []
-            if isinstance(raw_tags, str):
-                try:
-                    loaded = json.loads(raw_tags)
-                    if isinstance(loaded, list):
-                        parsed_tags = [str(t).strip().lstrip("#") for t in loaded if str(t).strip()]
-                except Exception:
-                    parsed_tags = []
-            elif isinstance(raw_tags, list):
-                parsed_tags = [str(t).strip().lstrip("#") for t in raw_tags if str(t).strip()]
+    for catalog_mode, count_for_totals in (
+        ("practice", True),
+        ("interview", False),
+        ("real_world", False),
+    ):
+        try:
+            snap = get_cached_catalog_snapshot(catalog_mode)
+            for pid, entry in snap["by_id"].items():
+                problem_meta[(catalog_mode, pid)] = {
+                    "title": entry["title"],
+                    "difficulty": entry["difficulty"],
+                    "category": entry["category"],
+                    "tags": list(entry["clean_tags"]),
+                }
+            if count_for_totals:
+                diff_totals = dict(snap["title_diff_totals"])
+                total_problems = sum(diff_totals.values())
+        except Exception as exc:
+            logger.warning("Catalog %s load for public dossier failed: %s", catalog_mode, exc)
 
-            title_str = str(title or f"Challenge #{pid}").strip()
-            problem_meta[pid] = {
-                "title": title_str,
-                "difficulty": norm_diff,
-                "category": norm_cat,
-                "tags": parsed_tags,
-            }
-            if title_str not in seen_titles:
-                seen_titles.add(title_str)
-                total_problems += 1
-                diff_totals[norm_diff] = diff_totals.get(norm_diff, 0) + 1
-    except Exception as exc:
-        logger.warning("SQLite problem catalog load for public dossier failed: %s", exc)
-    finally:
-        if conn:
-            conn.close()
-
-    # Deduplicate user solves by problem_id preserving latest timestamp
+    # Deduplicate user solves by (mode, problem_id) preserving latest timestamp
     dedup_solves: List[Dict[str, Any]] = []
-    seen_pids: Set[int] = set()
+    seen_pairs: Set[Tuple[str, int]] = set()
     for row in solve_rows:
         if row.get("problem_id") is None:
             continue
         pid = int(row["problem_id"])
-        if pid in seen_pids:
+        row_mode = normalize_mode(row.get("mode"))
+        if (row_mode, pid) in seen_pairs:
             continue
-        seen_pids.add(pid)
-        dedup_solves.append(row)
+        seen_pairs.add((row_mode, pid))
+        dedup_solves.append({**row, "mode": row_mode})
 
     diff_solved: Dict[str, int] = {"Very Easy": 0, "Easy": 0, "Medium": 0, "Hard": 0}
     cat_counts: Dict[str, int] = {}
@@ -1684,11 +1899,12 @@ def fetch_public_profile_dossier(identifier: str) -> Optional[Dict[str, Any]]:
 
     for row in dedup_solves:
         pid = int(row["problem_id"])
+        row_mode = normalize_mode(row.get("mode"))
         solved_at = row.get("solved_at")
         if solved_at and (earliest_ts is None or str(solved_at) < str(earliest_ts)):
             earliest_ts = str(solved_at)
 
-        meta = problem_meta.get(pid)
+        meta = problem_meta.get((row_mode, pid))
         if not meta and pid >= AI_PROBLEM_ID_THRESHOLD:
             ai_prob = _fetch_supabase_ai_problem_by_id(pid)
             if ai_prob:
@@ -1717,6 +1933,7 @@ def fetch_public_profile_dossier(identifier: str) -> Optional[Dict[str, Any]]:
         # Strict public metadata only: NO user_code, buggy_code, test_cases, or email
         solved_challenges.append({
             "id": pid,
+            "mode": row_mode,
             "title": title_val,
             "category": cat_val,
             "difficulty": diff_val,
@@ -1760,6 +1977,7 @@ def fetch_public_profile_dossier(identifier: str) -> Optional[Dict[str, Any]]:
             "score": score_val,
             "current_streak": effective_streak,
             "best_streak": best_streak,
+            "max_streak": best_streak,
             "solved_count": max(solves_val, len(solved_challenges)),
             "total_problems": total_problems,
             "member_since": earliest_ts,
@@ -1774,6 +1992,7 @@ def fetch_public_profile_dossier(identifier: str) -> Optional[Dict[str, Any]]:
             "categories": top_categories,
             "tags": top_tags,
         },
+        "solve_dates": activity["solve_dates"],
         "activity": {
             "weeks": 12,
             "total_solves": total_84d,
@@ -1789,25 +2008,48 @@ def _upsert_supabase_profile(profile: Dict[str, Any], access_token: Optional[str
     if not has_supabase_service_key():
         return False
     try:
-        payload = {
+        safe_streak = int(profile["streak"])
+        safe_max_streak = max(int(profile.get("max_streak") or 0), safe_streak)
+        base_payload: Dict[str, Any] = {
             "id": profile["id"],
             "username": _sanitize_username(profile["username"]),
-            "streak": int(profile["streak"]),
+            "streak": safe_streak,
             "score": int(profile["score"]),
             "solves": int(profile["solves"]),
             "tier": profile.get("tier", "free"),
             "last_active": datetime.now(timezone.utc).isoformat(),
         }
-        resp = _SUPABASE_HTTP.post(
-            "/rest/v1/user_profiles",
-            params={"on_conflict": "id"},
-            json=payload,
-            headers=_supabase_headers(
-                prefer="resolution=merge-duplicates,return=minimal",
-                use_service_role=True,
-            ),
+        full_payload: Dict[str, Any] = {**base_payload, "max_streak": safe_max_streak}
+        if profile.get("last_streak_date"):
+            full_payload["last_streak_date"] = profile["last_streak_date"]
+
+        headers = _supabase_headers(
+            prefer="resolution=merge-duplicates,return=minimal",
+            use_service_role=True,
         )
-        return resp.status_code in (200, 201, 204)
+        candidates = [full_payload]
+        if "last_streak_date" in full_payload:
+            candidates.append({**base_payload, "max_streak": safe_max_streak})
+        candidates.append(base_payload)
+
+        for payload in candidates:
+            resp = _SUPABASE_HTTP.post(
+                "/rest/v1/user_profiles",
+                params={"on_conflict": "id"},
+                json=payload,
+                headers=headers,
+            )
+            if resp.status_code in (200, 201, 204):
+                return True
+            if resp.status_code != 400:
+                logger.warning(
+                    "Supabase user_profiles upsert returned HTTP %s: %s",
+                    resp.status_code,
+                    (resp.text or "")[:200],
+                )
+                return False
+        logger.warning("Supabase user_profiles upsert failed across all schema fallbacks (HTTP 400).")
+        return False
     except Exception as exc:
         logger.warning("Supabase profile upsert failed: %s", exc)
         return False
@@ -2004,6 +2246,36 @@ def _save_problem_solve(
             conn.close()
 
 
+@contextlib.contextmanager
+def acquire_user_submit_lock(user_id: str):
+    """Acquires a per-user re-entrant lock from a bounded LRU pool to prevent double-submit races."""
+    key = str(user_id or "").strip() or "__anon__"
+    with _USER_SUBMIT_LOCKS_GUARD:
+        entry = _USER_SUBMIT_LOCKS.get(key)
+        if entry is None:
+            while len(_USER_SUBMIT_LOCKS) >= _USER_SUBMIT_LOCK_MAX_ENTRIES:
+                evict_key = next((k for k, v in _USER_SUBMIT_LOCKS.items() if v[1] <= 0), None)
+                if evict_key is None:
+                    break
+                _USER_SUBMIT_LOCKS.pop(evict_key, None)
+            entry = [threading.RLock(), 0]
+            _USER_SUBMIT_LOCKS[key] = entry
+        else:
+            _USER_SUBMIT_LOCKS.move_to_end(key)
+        entry[1] += 1
+        user_lock = entry[0]
+
+    user_lock.acquire()
+    try:
+        yield
+    finally:
+        user_lock.release()
+        with _USER_SUBMIT_LOCKS_GUARD:
+            cur = _USER_SUBMIT_LOCKS.get(key)
+            if cur is not None:
+                cur[1] = max(0, cur[1] - 1)
+
+
 def record_user_solve(
     user_id: str,
     username: Optional[str],
@@ -2019,99 +2291,101 @@ def record_user_solve(
     if not is_valid_user_id(user_id):
         return None
     norm_mode = normalize_mode(mode)
-
     clean_name = _sanitize_username(username)
-    existing = fetch_user_profile(user_id, access_token=access_token)
 
-    curr_streak = existing["streak"] if existing else 0
-    curr_score = existing["score"] if existing else 0
-    curr_solves = existing["solves"] if existing else 0
-    curr_tier = existing["tier"] if existing else "free"
-    curr_max_streak = int(existing.get("max_streak") or 0) if existing else 0
+    with acquire_user_submit_lock(user_id):
+        existing = fetch_user_profile(user_id, access_token=access_token)
 
-    if existing and "last_streak_date" in existing:
-        prev_last_date = existing.get("last_streak_date")
-        prev_effective_streak = get_effective_streak(curr_streak, prev_last_date)
-    else:
-        hist_rows = fetch_user_solve_history(user_id, access_token=access_token, limit=500)
-        ist_info = compute_ist_streak_summary(hist_rows)
-        prev_last_date = ist_info["last_streak_date"]
-        prev_effective_streak = ist_info["current_streak"]
-        curr_max_streak = max(curr_max_streak, int(ist_info["max_streak"] or 0))
+        curr_streak = existing["streak"] if existing else 0
+        curr_score = existing["score"] if existing else 0
+        curr_solves = existing["solves"] if existing else 0
+        curr_tier = existing["tier"] if existing else "free"
+        curr_max_streak = max(int(existing.get("max_streak") or 0), int(curr_streak or 0)) if existing else 0
 
-    new_streak, new_max_streak, new_last_streak_date = compute_next_daily_streak(
-        stored_streak=prev_effective_streak,
-        last_streak_date=prev_last_date,
-        max_streak=curr_max_streak,
-    )
+        if existing and existing.get("last_streak_date"):
+            prev_last_date = existing.get("last_streak_date")
+            prev_effective_streak = get_effective_streak(curr_streak, prev_last_date)
+        else:
+            hist_rows = fetch_user_solve_history(user_id, access_token=access_token, limit=500)
+            ist_info = compute_ist_streak_summary(hist_rows)
+            prev_last_date = ist_info["last_streak_date"]
+            prev_effective_streak = ist_info["current_streak"]
+            curr_max_streak = max(curr_max_streak, int(ist_info["max_streak"] or 0))
 
-    grade_label = patch_grade or "Refactor"
-    prev_solve = None
-    if problem_id is not None:
-        try:
-            prev_solve = _get_previous_solve(user_id, problem_id, access_token=access_token, mode=norm_mode)
-        except TypeError:
-            prev_solve = _get_previous_solve(user_id, problem_id, access_token=access_token)
+        new_streak, new_max_streak, new_last_streak_date = compute_next_daily_streak(
+            stored_streak=prev_effective_streak,
+            last_streak_date=prev_last_date,
+            max_streak=curr_max_streak,
+        )
 
-    already_solved = prev_solve is not None
-    upgraded_grade = False
-    safe_daily_mult = 2 if int(daily_multiplier or 1) == 2 else 1
-
-    if prev_solve is not None:
-        # Strict XP idempotency: re-solving the same (user_id, mode, problem_id) awards 0 XP
-        points_earned = 0
-        new_solves = curr_solves
-        new_score = curr_score
-    else:
-        new_solves = curr_solves + 1
-        points_earned = calculate_solve_points(
-            next_streak=new_streak,
-            time_seconds=time_seconds,
-            multiplier=multiplier,
-        ) * safe_daily_mult
-        new_score = curr_score + points_earned
+        grade_label = patch_grade or "Refactor"
+        prev_solve = None
         if problem_id is not None:
             try:
-                _save_problem_solve(
-                    user_id,
-                    problem_id,
-                    points_earned,
-                    grade_label,
-                    access_token=access_token,
-                    mode=norm_mode,
-                )
+                prev_solve = _get_previous_solve(user_id, problem_id, access_token=access_token, mode=norm_mode)
             except TypeError:
-                _save_problem_solve(
-                    user_id,
-                    problem_id,
-                    points_earned,
-                    grade_label,
-                    access_token=access_token,
-                )
+                prev_solve = _get_previous_solve(user_id, problem_id, access_token=access_token)
 
-    updated_profile = {
-        "id": user_id,
-        "username": clean_name,
-        "streak": new_streak,
-        "current_streak": new_streak,
-        "max_streak": new_max_streak,
-        "last_streak_date": new_last_streak_date,
-        "score": new_score,
-        "solves": new_solves,
-        "tier": curr_tier,
-        "points_earned": points_earned,
-        "already_solved": already_solved,
-        "upgraded_grade": upgraded_grade,
-    }
+        already_solved = prev_solve is not None
+        upgraded_grade = False
+        safe_daily_mult = 2 if int(daily_multiplier or 1) == 2 else 1
 
-    if points_earned > 0 or not already_solved or new_streak != curr_streak:
-        _upsert_sqlite_profile(updated_profile)
-        cloud_ok = _upsert_supabase_profile(updated_profile)
-        updated_profile["cloud_synced"] = cloud_ok
-    else:
-        updated_profile["cloud_synced"] = True
+        if prev_solve is not None:
+            # Strict XP idempotency: re-solving the same (user_id, mode, problem_id) awards 0 XP
+            points_earned = 0
+            new_solves = curr_solves
+            new_score = curr_score
+        else:
+            new_solves = curr_solves + 1
+            points_earned = calculate_solve_points(
+                next_streak=new_streak,
+                time_seconds=time_seconds,
+                multiplier=multiplier,
+            ) * safe_daily_mult
+            new_score = curr_score + points_earned
+            if problem_id is not None:
+                try:
+                    _save_problem_solve(
+                        user_id,
+                        problem_id,
+                        points_earned,
+                        grade_label,
+                        access_token=access_token,
+                        mode=norm_mode,
+                    )
+                except TypeError:
+                    _save_problem_solve(
+                        user_id,
+                        problem_id,
+                        points_earned,
+                        grade_label,
+                        access_token=access_token,
+                    )
 
-    return updated_profile
+        updated_profile = {
+            "id": user_id,
+            "username": clean_name,
+            "streak": new_streak,
+            "current_streak": new_streak,
+            "max_streak": new_max_streak,
+            "last_streak_date": new_last_streak_date,
+            "score": new_score,
+            "solves": new_solves,
+            "tier": curr_tier,
+            "points_earned": points_earned,
+            "already_solved": already_solved,
+            "upgraded_grade": upgraded_grade,
+        }
+
+        if points_earned > 0 or not already_solved or new_streak != curr_streak:
+            _upsert_sqlite_profile(updated_profile)
+            cloud_ok = _upsert_supabase_profile(updated_profile)
+            updated_profile["cloud_synced"] = cloud_ok
+            invalidate_leaderboard_cache()
+        else:
+            updated_profile["cloud_synced"] = True
+
+        return updated_profile
 
 
 def reset_user_streak(
@@ -2130,12 +2404,15 @@ def reset_user_streak(
         "id": user_id,
         "username": _sanitize_username(username or existing["username"]),
         "streak": 0,
+        "max_streak": max(int(existing.get("max_streak") or 0), int(existing.get("streak") or 0)),
+        "last_streak_date": existing.get("last_streak_date"),
         "score": existing["score"],
         "solves": existing["solves"],
         "tier": existing.get("tier", "free"),
     }
     _upsert_sqlite_profile(updated_profile)
     _upsert_supabase_profile(updated_profile, access_token=access_token)
+    invalidate_leaderboard_cache()
 
 
 def fetch_top_leaderboard(limit: int = 10) -> List[Dict[str, Any]]:
@@ -2163,24 +2440,16 @@ def _fetch_catalog_problem_meta(problem_id: int, mode: str = "practice") -> Dict
                 "difficulty": normalize_difficulty_label(prob.get("difficulty"), default="Medium"),
                 "category": str(prob.get("category") or "Algorithms"),
             }
-    conn = None
     try:
-        conn = get_catalog_connection(norm_mode)
-        row = conn.execute(
-            "SELECT title, difficulty, category FROM problems WHERE id = ?",
-            (pid,),
-        ).fetchone()
-        if row:
+        entry = get_cached_catalog_snapshot(norm_mode)["by_id"].get(pid)
+        if entry:
             return {
-                "title": str(row[0] or f"Challenge #{pid}"),
-                "difficulty": normalize_difficulty_label(row[1], default="Medium"),
-                "category": str(row[2] or "General"),
+                "title": entry["title"],
+                "difficulty": entry["difficulty"],
+                "category": entry["category"],
             }
     except Exception as exc:
         logger.debug("Catalog meta lookup failed for %s (%s): %s", pid, norm_mode, exc)
-    finally:
-        if conn:
-            conn.close()
     return {"title": f"Challenge #{pid}", "difficulty": "Medium", "category": "General"}
 
 
@@ -2270,12 +2539,14 @@ def record_submission_log(
                     headers=_supabase_headers(prefer="return=minimal", use_service_role=True),
                     json=entry,
                 )
-                if resp.status_code not in (200, 201, 204) and _is_missing_supabase_table(
-                    resp.status_code, resp.text, "user_submissions"
-                ):
-                    _SUPABASE_SUBMISSIONS_DISABLED = True
+                if resp.status_code not in (200, 201, 204):
+                    if _is_missing_supabase_table(resp.status_code, resp.text, "user_submissions"):
+                        _SUPABASE_SUBMISSIONS_DISABLED = True
+                        logger.warning("Supabase user_submissions table unavailable (HTTP %s); disabling cloud submission writes.", resp.status_code)
+                    else:
+                        logger.warning("Supabase record_submission_log returned HTTP %s", resp.status_code)
             except Exception as exc:
-                logger.debug("Supabase record_submission_log skipped: %s", exc)
+                logger.warning("Supabase record_submission_log failed (%s): %s", type(exc).__name__, exc)
     return entry
 
 
@@ -2323,8 +2594,11 @@ def fetch_user_submissions(user_id: str, limit: int = 30) -> List[Dict[str, Any]
                     ]
             elif _is_missing_supabase_table(resp.status_code, resp.text, "user_submissions"):
                 _SUPABASE_SUBMISSIONS_DISABLED = True
+                logger.warning("Supabase user_submissions table unavailable (HTTP %s); falling back to SQLite.", resp.status_code)
+            else:
+                logger.warning("Supabase fetch_user_submissions returned HTTP %s", resp.status_code)
         except Exception as exc:
-            logger.debug("Supabase fetch_user_submissions skipped: %s", exc)
+            logger.warning("Supabase fetch_user_submissions failed (%s): %s", type(exc).__name__, exc)
 
     conn = None
     try:
@@ -2366,27 +2640,70 @@ def fetch_user_submissions(user_id: str, limit: int = 30) -> List[Dict[str, Any]
 
 def _aggregate_mode_solves_by_user(user_ids: List[str]) -> Dict[str, Dict[str, int]]:
     out: Dict[str, Dict[str, int]] = {
-        uid: {m: 0 for m in VALID_MODES} for uid in user_ids
+        str(uid): {m: 0 for m in VALID_MODES} for uid in user_ids if uid
     }
-    if not user_ids:
+    if not out:
         return out
+
+    safe_ids = [uid for uid in out.keys() if re.fullmatch(r"[A-Za-z0-9_-]{1,64}", uid)]
+    if SUPABASE_URL and SUPABASE_KEY and safe_ids:
+        try:
+            use_srv = has_supabase_service_key()
+            id_filter = f"in.({','.join(safe_ids)})"
+            resp = _SUPABASE_HTTP.get(
+                "/rest/v1/user_solves",
+                params={
+                    "user_id": id_filter,
+                    "select": "user_id,mode",
+                    "limit": "10000",
+                },
+                headers=_supabase_headers(use_service_role=use_srv),
+            )
+            if resp.status_code == 400:
+                resp = _SUPABASE_HTTP.get(
+                    "/rest/v1/user_solves",
+                    params={
+                        "user_id": id_filter,
+                        "select": "user_id",
+                        "limit": "10000",
+                    },
+                    headers=_supabase_headers(use_service_role=use_srv),
+                )
+            if resp.status_code == 200:
+                rows = resp.json()
+                if isinstance(rows, list):
+                    for r in rows:
+                        uid = str(r.get("user_id") or "")
+                        if uid in out:
+                            norm_m = normalize_mode(r.get("mode"))
+                            out[uid][norm_m] = out[uid].get(norm_m, 0) + 1
+                    return out
+            else:
+                logger.warning(
+                    "Supabase _aggregate_mode_solves_by_user returned HTTP %s, falling back to SQLite",
+                    resp.status_code,
+                )
+        except Exception as exc:
+            logger.warning("Supabase _aggregate_mode_solves_by_user failed (%s), falling back to SQLite: %s", type(exc).__name__, exc)
+
     conn = None
     try:
         conn = get_runtime_connection()
-        placeholders = ",".join("?" for _ in user_ids)
-        rows = conn.execute(
-            f"""
-            SELECT user_id, COALESCE(mode, 'practice'), COUNT(*)
-            FROM user_solves
-            WHERE user_id IN ({placeholders})
-            GROUP BY user_id, COALESCE(mode, 'practice')
-            """,
-            user_ids,
-        ).fetchall()
-        for uid, row_mode, cnt in rows:
-            if uid in out:
-                norm_m = normalize_mode(row_mode)
-                out[uid][norm_m] = out[uid].get(norm_m, 0) + int(cnt or 0)
+        placeholders = ",".join("?" for _ in safe_ids)
+        if placeholders:
+            rows = conn.execute(
+                f"""
+                SELECT user_id, COALESCE(mode, 'practice'), COUNT(*)
+                FROM user_solves
+                WHERE user_id IN ({placeholders})
+                GROUP BY user_id, COALESCE(mode, 'practice')
+                """,
+                safe_ids,
+            ).fetchall()
+            for uid, row_mode, cnt in rows:
+                if uid in out:
+                    norm_m = normalize_mode(row_mode)
+                    out[uid][norm_m] = out[uid].get(norm_m, 0) + int(cnt or 0)
     except Exception as exc:
         logger.debug("Mode solve aggregation skipped: %s", exc)
     finally:
@@ -2396,75 +2713,22 @@ def _aggregate_mode_solves_by_user(user_ids: List[str]) -> Dict[str, Dict[str, i
 
 
 def fetch_leaderboard_page(limit: int = 50, offset: int = 0) -> Dict[str, Any]:
-    """Returns real ranked users from Supabase / runtime SQLite with zero private PII or dummy rows."""
+    """Returns real ranked users from Supabase / runtime SQLite with a 45s TTL cache."""
     safe_limit = min(100, max(1, int(limit)))
     safe_offset = max(0, int(offset))
-    clean_rows: List[Dict[str, Any]] = []
-    used_cloud = False
+    scope_key = (*_leaderboard_cache_scope_key(), safe_limit, safe_offset)
+    now = time.monotonic()
 
-    if SUPABASE_URL and SUPABASE_KEY:
-        try:
-            use_srv = has_supabase_service_key()
-            resp = _SUPABASE_HTTP.get(
-                "/rest/v1/user_profiles",
-                params={
-                    "select": "id,username,score,streak,solves,tier",
-                    "id": "not.like.mock_*",
-                    "order": "score.desc,solves.desc",
-                    "limit": "1000",
-                },
-                headers=_supabase_headers(use_service_role=use_srv),
-            )
-            if resp.status_code == 200:
-                raw_rows = resp.json()
-                if isinstance(raw_rows, list) and raw_rows:
-                    used_cloud = True
-                    clean_rows = [
-                        {
-                            "id": str(r["id"]),
-                            "username": str(r.get("username") or "Engineer"),
-                            "score": int(r.get("score") or 0),
-                            "streak": int(r.get("streak") or 0),
-                            "solves": int(r.get("solves") or 0),
-                            "tier": compute_rank_tier(int(r.get("score") or 0), r.get("tier")),
-                        }
-                        for r in raw_rows
-                        if r.get("id") and not str(r.get("id")).startswith(("mock_", "test_"))
-                    ]
-        except Exception as exc:
-            logger.warning("Supabase fetch_leaderboard_page failed, falling back to SQLite: %s", exc)
+    with _LEADERBOARD_CACHE_LOCK:
+        cached_page = _LEADERBOARD_PAGE_CACHE.get(scope_key)
+        if cached_page and (now - cached_page[0]) < _LEADERBOARD_CACHE_TTL_SEC:
+            payload = cached_page[1]
+            return {
+                **payload,
+                "leaderboard": [dict(entry) for entry in payload["leaderboard"]],
+            }
 
-    if not clean_rows and not used_cloud:
-        conn = None
-        try:
-            conn = get_runtime_connection()
-            rows = conn.execute(
-                """
-                SELECT id, username, score, streak, solves, tier
-                FROM user_profiles
-                WHERE id NOT LIKE 'mock_%' AND id NOT LIKE 'test_%'
-                ORDER BY score DESC, solves DESC
-                LIMIT 1000
-                """
-            ).fetchall()
-            clean_rows = [
-                {
-                    "id": str(r[0]),
-                    "username": str(r[1] or "Engineer"),
-                    "score": int(r[2] or 0),
-                    "streak": int(r[3] or 0),
-                    "solves": int(r[4] or 0),
-                    "tier": compute_rank_tier(int(r[2] or 0), r[5]),
-                }
-                for r in rows
-            ]
-        except Exception as exc:
-            logger.warning("SQLite fetch_leaderboard_page failed: %s", exc)
-        finally:
-            if conn:
-                conn.close()
-
-    clean_rows.sort(key=lambda item: (-item["score"], -item["solves"], item["username"].lower()))
+    clean_rows, _ = _load_ranked_users_list()
     total_count = len(clean_rows)
     page_slice = clean_rows[safe_offset : safe_offset + safe_limit]
     mode_counts = _aggregate_mode_solves_by_user([r["id"] for r in page_slice])
@@ -2492,15 +2756,22 @@ def fetch_leaderboard_page(limit: int = 50, offset: int = 0) -> Dict[str, Any]:
             "real_world_solved": mc["real_world"],
             "streak": row["streak"],
             "current_streak": row["streak"],
+            "max_streak": row.get("max_streak", row["streak"]),
             "tier": row["tier"],
         })
 
-    return {
+    result_payload = {
         "total": total_count,
         "limit": safe_limit,
         "offset": safe_offset,
         "leaderboard": entries,
     }
+    with _LEADERBOARD_CACHE_LOCK:
+        _LEADERBOARD_PAGE_CACHE[scope_key] = (
+            time.monotonic(),
+            {**result_payload, "leaderboard": [dict(e) for e in entries]},
+        )
+    return result_payload
 
 
 def _build_difficulty_breakdown_and_totals(
@@ -2517,26 +2788,13 @@ def _build_difficulty_breakdown_and_totals(
         ("interview", False),
         ("real_world", False),
     ):
-        conn = None
         try:
-            conn = get_catalog_connection(mode_name)
-            seen_titles: Set[str] = set()
-            target_map = diff_maps[mode_name]
-            for pid, title, raw_diff in conn.execute(
-                "SELECT id, title, difficulty FROM problems ORDER BY id ASC"
-            ).fetchall():
-                norm_d = normalize_difficulty_label(raw_diff, default="Medium")
-                target_map[int(pid)] = norm_d
-                if count_for_totals:
-                    t_key = str(title or pid).strip()
-                    if t_key not in seen_titles:
-                        seen_titles.add(t_key)
-                        diff_totals[norm_d] = diff_totals.get(norm_d, 0) + 1
+            snap = get_cached_catalog_snapshot(mode_name)
+            diff_maps[mode_name] = snap["diff_by_id"]
+            if count_for_totals:
+                diff_totals = dict(snap["title_diff_totals"])
         except Exception as exc:
             logger.debug("Catalog diff summary skipped for %s: %s", mode_name, exc)
-        finally:
-            if conn:
-                conn.close()
 
     seen_pairs: Set[Tuple[str, int]] = set()
     for row in solve_rows:
@@ -2643,7 +2901,7 @@ def fetch_profile_me_bundle(
         "daily_activity": activity.get("daily_activity") or [],
         "difficulty_breakdown": diff_breakdown,
         "recent_submissions": submissions[:20],
-        "recent_solves": solve_rows[:20],
+        "recent_solves": _enrich_recent_solves_metadata(solve_rows[:20]),
     }
 
 
@@ -2704,8 +2962,11 @@ def _fetch_supabase_active_session(
             return None
         if _is_missing_supabase_table(resp.status_code, resp.text, "interview_sessions"):
             _SUPABASE_SESSIONS_DISABLED = True
+            logger.warning("Supabase interview_sessions table unavailable (HTTP %s); falling back to SQLite.", resp.status_code)
+        else:
+            logger.warning("Supabase _fetch_supabase_active_session returned HTTP %s", resp.status_code)
     except Exception as exc:
-        logger.debug("Supabase session fetch skipped: %s", exc)
+        logger.warning("Supabase _fetch_supabase_active_session failed (%s): %s", type(exc).__name__, exc)
     return None
 
 
@@ -2723,30 +2984,31 @@ def _upsert_supabase_session(session_row: Dict[str, Any]) -> None:
             headers=_supabase_headers(prefer="resolution=merge-duplicates,return=minimal", use_service_role=True),
             json=session_row,
         )
-        if resp.status_code not in (200, 201, 204) and _is_missing_supabase_table(
-            resp.status_code, resp.text, "interview_sessions"
-        ):
-            _SUPABASE_SESSIONS_DISABLED = True
+        if resp.status_code not in (200, 201, 204):
+            if _is_missing_supabase_table(resp.status_code, resp.text, "interview_sessions"):
+                _SUPABASE_SESSIONS_DISABLED = True
+                logger.warning("Supabase interview_sessions table unavailable (HTTP %s); disabling cloud session writes.", resp.status_code)
+            else:
+                logger.warning("Supabase _upsert_supabase_session returned HTTP %s", resp.status_code)
     except Exception as exc:
-        logger.debug("Supabase session upsert skipped: %s", exc)
+        logger.warning("Supabase _upsert_supabase_session failed (%s): %s", type(exc).__name__, exc)
 
 
-def start_or_get_interview_session(
-    user_id: str,
+def get_valid_active_interview_session(
+    user_id: Optional[str],
     mode: str,
     problem_id: int,
-    time_limit_seconds: Optional[int] = None,
-) -> Dict[str, Any]:
+) -> Optional[Dict[str, Any]]:
     """
-    Returns an existing unexpired active timed session for (user_id, mode, problem_id)
-    or creates a new server-clock session if none is active.
+    Returns an unexpired active timed session for (user_id, mode, problem_id) if one exists.
+    Finalizes any stale expired active session and returns None without creating a new session.
     """
+    if not user_id or not is_valid_user_id(user_id):
+        return None
     norm_mode = normalize_mode(mode)
     pid = int(problem_id)
-    limit_sec = int(time_limit_seconds or get_interview_time_limit_seconds(pid, norm_mode))
     now_utc = datetime.now(timezone.utc)
 
-    # Check existing active session in runtime SQLite (and Supabase)
     existing: Optional[Dict[str, Any]] = None
     conn = get_runtime_connection()
     try:
@@ -2797,6 +3059,27 @@ def start_or_get_interview_session(
         if exp_dt and start_dt:
             expired_elapsed = max(0, int((now_utc - start_dt).total_seconds()))
             finalize_interview_session(existing["id"], "expired", expired_elapsed, submitted_at=now_utc)
+    return None
+
+
+def start_or_get_interview_session(
+    user_id: str,
+    mode: str,
+    problem_id: int,
+    time_limit_seconds: Optional[int] = None,
+) -> Dict[str, Any]:
+    """
+    Returns an existing unexpired active timed session for (user_id, mode, problem_id)
+    or creates a new server-clock session if none is active.
+    """
+    norm_mode = normalize_mode(mode)
+    pid = int(problem_id)
+    active = get_valid_active_interview_session(user_id=user_id, mode=norm_mode, problem_id=pid)
+    if active:
+        return active
+
+    limit_sec = int(time_limit_seconds or get_interview_time_limit_seconds(pid, norm_mode))
+    now_utc = datetime.now(timezone.utc)
 
     session_id = str(uuid.uuid4())
     started_at_iso = now_utc.isoformat().replace("+00:00", "Z")
@@ -3103,9 +3386,11 @@ def fetch_supabase_problem_translation(mode: str, problem_id: int, language: str
             return None
         if _should_disable_supabase_translations(resp.status_code, resp.text):
             _SUPABASE_TRANSLATIONS_DISABLED = True
-            logger.info("Supabase problem_translations table unavailable; using local SQLite translation cache.")
+            logger.warning("Supabase problem_translations table unavailable (HTTP %s); using local SQLite translation cache.", resp.status_code)
+        else:
+            logger.warning("Supabase fetch_supabase_problem_translation returned HTTP %s", resp.status_code)
     except Exception as exc:
-        logger.debug("Supabase translation read skipped: %s", exc)
+        logger.warning("Supabase fetch_supabase_problem_translation failed (%s): %s", type(exc).__name__, exc)
     return None
 
 
@@ -3143,7 +3428,9 @@ def save_supabase_problem_translation(mode: str, problem_id: int, language: str,
             return True
         if _should_disable_supabase_translations(resp.status_code, resp.text):
             _SUPABASE_TRANSLATIONS_DISABLED = True
-            logger.info("Supabase problem_translations table unavailable; skipping cloud write.")
+            logger.warning("Supabase problem_translations table unavailable (HTTP %s); skipping cloud write.", resp.status_code)
+        else:
+            logger.warning("Supabase save_supabase_problem_translation returned HTTP %s", resp.status_code)
     except Exception as exc:
-        logger.debug("Supabase translation write skipped: %s", exc)
+        logger.warning("Supabase save_supabase_problem_translation failed (%s): %s", type(exc).__name__, exc)
     return False

@@ -1488,6 +1488,9 @@
       }
 
       window.addEventListener("DOMContentLoaded", async () => {
+        if (typeof API === "string" && API) {
+          fetch(`${API}/health`, { method: "GET" }).catch(() => {});
+        }
         initHeroPatchCycle();
         initSpotlightAndTiltCards();
         initCountUpMetrics();

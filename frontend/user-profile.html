@@ -159,6 +159,17 @@
             </div>
 
             <div class="space-y-3.5 text-xs tabular-nums">
+              <!-- Very Easy -->
+              <div class="space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <span class="flex items-center gap-2 text-zinc-200"><span class="w-2 h-2 rounded-full bg-cyan-400"></span><span>Very Easy</span></span>
+                  <span id="up-diff-veryeasy-text" class="text-zinc-300">0 / 0 (0.0%)</span>
+                </div>
+                <div class="h-2 w-full bg-white/[0.05] rounded-full overflow-hidden">
+                  <div id="up-diff-veryeasy-bar" class="h-full bg-cyan-400 rounded-full transition-all duration-300" style="width: 0%;"></div>
+                </div>
+              </div>
+
               <!-- Easy -->
               <div class="space-y-1.5">
                 <div class="flex items-center justify-between">
@@ -251,6 +262,7 @@
             <div class="flex items-center gap-2">
               <select id="up-diff-filter" onchange="handlePublicSolvedFilter()" class="bg-surface border border-white/[0.08] text-zinc-300 text-xs rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-white/25 cursor-pointer">
                 <option value="All">All Difficulties</option>
+                <option value="Very Easy">Very Easy</option>
                 <option value="Easy">Easy</option>
                 <option value="Medium">Medium</option>
                 <option value="Hard">Hard</option>

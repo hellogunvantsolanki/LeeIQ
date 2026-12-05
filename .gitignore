@@ -24,16 +24,18 @@ backend/problems.db
 Thumbs.db
 
 backend/.env
+*.log
+*.jsonl
 backend/prewarm.log
 backend/prewarm_failed.jsonl
 backend/*.bak
+*.db-wal
+*.db-shm
+*.db-journal
+runtime_state.db*
+backend/runtime_state.db*
 backend/*-wal
 backend/*-shm
-
-!backend/problems.db
-!backend/interview_problems.db
-!backend/real_world_problems.db
-!backend/language_variants.db
 
 !backend/problems.db
 !backend/interview_problems.db

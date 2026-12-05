@@ -56,35 +56,7 @@
             if (s === "practice" || s === "interview" || s === "real_world") return s;
           } catch (_) {}
           return "practice";
-          function applyLintiqTheme(theme) {
-    const isDay = theme === "day";
-    document.documentElement.classList.toggle("lintiq-day", isDay);
-    const sun = document.getElementById("lintiq-theme-icon-sun");
-    const moon = document.getElementById("lintiq-theme-icon-moon");
-    const themeLabel = document.getElementById("lintiq-theme-label");
-    if (sun) sun.classList.toggle("hidden", !isDay);
-    if (moon) moon.classList.toggle("hidden", isDay);
-    if (themeLabel) themeLabel.textContent = isDay ? "Switch to Night Mode" : "Switch to Day Mode";
-    if (window.monaco && window.monaco.editor && typeof window.monaco.editor.setTheme === "function") {
-      window.monaco.editor.setTheme(isDay ? "vs" : "vs-dark");
-    }
-    try {
-      localStorage.setItem("lintiq_theme", isDay ? "day" : "dark");
-    } catch (_) {}
-  }
-
-  window.applyLintiqTheme = applyLintiqTheme;
-  window.toggleLintiqTheme = function () {
-    const isDay = document.documentElement.classList.contains("lintiq-day");
-    applyLintiqTheme(isDay ? "dark" : "day");
-  };
-
-  try {
-    applyLintiqTheme(localStorage.getItem("lintiq_theme") === "day" ? "day" : "dark");
-  } catch (_) {
-    applyLintiqTheme("dark");
-  }
-})();
+        })();
   const encodedMode = encodeURIComponent(activeMode);
   const directoryHref = `problem-directory.html?mode=${encodedMode}`;
   const workspaceHref =

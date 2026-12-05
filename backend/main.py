@@ -4,6 +4,7 @@ from typing import Optional, Dict, Any, Deque, Set, Tuple, List
 import hashlib
 import html
 import io
+import ipaddress
 import json
 import logging
 import os
@@ -81,6 +82,10 @@ from database import (
     init_db,
     normalize_mode,
     get_catalog_connection,
+    get_cached_catalog_snapshot,
+    fetch_catalog_problem_by_id,
+    list_catalog_problems_snapshot,
+    fetch_daily_catalog_problem,
     fetch_categories_summary,
     fetch_random_problem,
     fetch_problem_eval_data,
@@ -101,8 +106,11 @@ from database import (
     fetch_profile_me_bundle,
     record_submission_log,
     start_or_get_interview_session,
+    get_valid_active_interview_session,
+    get_interview_time_limit_seconds,
     get_interview_session_for_submit,
     finalize_interview_session,
+    acquire_user_submit_lock,
     _parse_utc_dt,
     INTERVIEW_GRACE_SECONDS,
     VALID_MODES,
@@ -128,7 +136,7 @@ from runner import (
     validate_minimal_patch,
 )
 from translator import get_cached_translation, get_or_translate_problem_code_async
-from ai_generator import generate_ai_bug_challenge, review_user_patch
+from ai_generator import GeminiQuotaExhaustedError, generate_ai_bug_challenge, review_user_patch
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger(__name__)
@@ -146,14 +154,33 @@ _AI_RATE_BUCKETS: Dict[str, Deque[float]] = {}
 _AI_MIN_INTERVAL_SEC = 4.0
 _AI_MAX_PER_MIN = 12
 
-# Strict daily quota for live Gemini AI synthesis (protects LLM quota)
+# Daily quota for live Gemini AI synthesis (per-user UTC day cap + optional global cap)
 _AI_LIVE_LOCK = threading.Lock()
 _AI_LIVE_DAILY_BUCKETS: Dict[str, Deque[float]] = {}
 _AI_LIVE_GLOBAL_BUCKET: Deque[float] = deque()
 _AI_LIVE_WINDOW_SEC = 86400.0
-_AI_LIVE_GUEST_DAILY_LIMIT = 8
-_AI_LIVE_USER_DAILY_LIMIT = 25
-_AI_LIVE_GLOBAL_DAILY_LIMIT = 200
+_AI_LIVE_USER_DAILY_LIMIT = 10
+_AI_LIVE_GLOBAL_DAILY_LIMIT = 0
+
+
+def _get_ai_daily_user_cap() -> int:
+    raw = (os.getenv("AI_DAILY_USER_CAP") or "").strip()
+    if raw:
+        try:
+            return max(1, int(raw))
+        except ValueError:
+            pass
+    return _AI_LIVE_USER_DAILY_LIMIT
+
+
+def _get_ai_daily_global_cap() -> int:
+    raw = (os.getenv("AI_DAILY_GLOBAL_CAP") or "").strip()
+    if raw:
+        try:
+            return max(0, int(raw))
+        except ValueError:
+            pass
+    return _AI_LIVE_GLOBAL_DAILY_LIMIT
 
 _HINT_RATE_LOCK = threading.Lock()
 _HINT_RATE_BUCKETS: Dict[str, Deque[float]] = {}
@@ -378,6 +405,45 @@ def _strip_python_comments(code: str, language: str = "python") -> str:
     return cleaned
 
 
+def _build_locked_interview_payload(
+    problem: Dict[str, Any],
+    language: str = "python",
+    auth_required: bool = False,
+) -> Dict[str, Any]:
+    """Metadata-only payload for locked Interview Mode problems until /api/sessions/start is called."""
+    pid = int(problem["id"])
+    raw_tags = problem.get("tags") or []
+    if isinstance(raw_tags, str):
+        try:
+            raw_tags = json.loads(raw_tags) or []
+        except Exception:
+            raw_tags = []
+    tests = problem.get("test_cases") or []
+    if isinstance(tests, str):
+        try:
+            tests = json.loads(tests) or []
+        except Exception:
+            tests = []
+    return {
+        "id": pid,
+        "title": problem.get("title") or f"Challenge #{pid}",
+        "description": "",
+        "difficulty": normalize_difficulty_label(problem.get("difficulty"), default="Medium"),
+        "category": problem.get("category") or "General",
+        "tags": raw_tags if isinstance(raw_tags, list) else [],
+        "language": language or "python",
+        "buggy_code": "",
+        "test_cases": [],
+        "test_count": len(tests) if isinstance(tests, list) else 0,
+        "hint": None,
+        "locked": True,
+        "session_required": True,
+        "auth_required": bool(auth_required),
+        "time_limit_seconds": get_interview_time_limit_seconds(pid, "interview"),
+        "mode": "interview",
+    }
+
+
 def _sanitize_problem_for_client(problem: Dict[str, Any]) -> Dict[str, Any]:
     """Strips hidden grading test cases and comments from starter code."""
     all_tests = problem.get("test_cases") or []
@@ -400,13 +466,81 @@ def _sanitize_problem_for_client(problem: Dict[str, Any]) -> Dict[str, Any]:
     return sanitized
 
 
+_INTERNAL_PROXY_NETWORKS = (
+    ipaddress.ip_network("10.0.0.0/8"),
+    ipaddress.ip_network("172.16.0.0/12"),
+    ipaddress.ip_network("192.168.0.0/16"),
+    ipaddress.ip_network("127.0.0.0/8"),
+    ipaddress.ip_network("169.254.0.0/16"),
+    ipaddress.ip_network("100.64.0.0/10"),
+    ipaddress.ip_network("::1/128"),
+    ipaddress.ip_network("fc00::/7"),
+    ipaddress.ip_network("fe80::/10"),
+)
+
+
+def _parse_valid_ip(raw_val: Optional[str]) -> Optional[ipaddress._BaseAddress]:
+    """Parses and validates an IPv4/IPv6 string (stripping whitespace/ports), returning None if invalid."""
+    if not raw_val or not isinstance(raw_val, str):
+        return None
+    candidate = raw_val.strip()
+    if not candidate or len(candidate) > 128:
+        return None
+    if candidate.startswith("["):
+        end_bracket = candidate.find("]")
+        if end_bracket == -1:
+            return None
+        candidate = candidate[1:end_bracket]
+    elif candidate.count(":") == 1 and "." in candidate:
+        # IPv4:port format -> strip port
+        candidate = candidate.split(":", 1)[0]
+    try:
+        return ipaddress.ip_address(candidate)
+    except ValueError:
+        return None
+
+
+def _is_internal_proxy_ip(ip_obj: ipaddress._BaseAddress) -> bool:
+    return (
+        ip_obj.is_loopback
+        or ip_obj.is_link_local
+        or ip_obj.is_multicast
+        or ip_obj.is_unspecified
+        or any(ip_obj in net for net in _INTERNAL_PROXY_NETWORKS)
+    )
+
+
 def _get_client_ip(request: Request) -> str:
+    """
+    Extracts and validates the real visitor IP behind Cloudflare + Render:
+    1. CF-Connecting-IP (Cloudflare edge header)
+    2. True-Client-IP
+    3. X-Forwarded-For (right-to-left first valid non-internal IP, else last valid IP)
+    4. request.client.host
+    """
+    for header_name in ("cf-connecting-ip", "true-client-ip"):
+        parsed = _parse_valid_ip(request.headers.get(header_name))
+        if parsed is not None:
+            return str(parsed)
+
     forwarded = request.headers.get("x-forwarded-for")
     if forwarded:
-        parts = [p.strip() for p in forwarded.split(",") if p.strip()]
-        if parts:
-            return parts[-1][:64]
-    return (request.client.host if request.client else "unknown")[:64]
+        valid_hops = []
+        for part in forwarded.split(","):
+            parsed = _parse_valid_ip(part)
+            if parsed is not None:
+                valid_hops.append(parsed)
+        for hop in reversed(valid_hops):
+            if not _is_internal_proxy_ip(hop):
+                return str(hop)
+        if valid_hops:
+            return str(valid_hops[-1])
+
+    client_host = request.client.host if request.client else None
+    parsed_host = _parse_valid_ip(client_host)
+    if parsed_host is not None:
+        return str(parsed_host)
+    return (client_host or "unknown").strip()[:64] or "unknown"
 
 
 def _check_bucket_rate_limit(
@@ -438,43 +572,67 @@ def _check_bucket_rate_limit(
         bucket.append(now)
 
 
-def _check_live_ai_quota(client_ip: str, verified_uid: Optional[str]) -> None:
-    """Enforces per-actor and global 24-hour quotas before invoking live LLM synthesis."""
-    now = time.monotonic()
-    actor_key = f"u:{verified_uid}" if verified_uid else f"ip:{client_ip}"
-    actor_limit = _AI_LIVE_USER_DAILY_LIMIT if verified_uid else _AI_LIVE_GUEST_DAILY_LIMIT
+def _check_live_ai_quota(client_ip: str, verified_uid: Optional[str]) -> Tuple[str, Optional[float]]:
+    """Enforces per-user UTC daily cap (AI_DAILY_USER_CAP=10) and optional global cap (AI_DAILY_GLOBAL_CAP)."""
+    if not verified_uid:
+        raise HTTPException(
+            status_code=401,
+            detail="Sign in required to generate AI bugs.",
+        )
+
+    user_cap = _get_ai_daily_user_cap()
+    global_cap = _get_ai_daily_global_cap()
+    now_utc = datetime.now(timezone.utc)
+    utc_day = now_utc.strftime("%Y-%m-%d")
+    now_mono = time.monotonic()
+    actor_key = f"u:{verified_uid}:{utc_day}"
 
     with _AI_LIVE_LOCK:
         if len(_AI_LIVE_DAILY_BUCKETS) > 5000:
             stale = [
-                k for k, dq in _AI_LIVE_DAILY_BUCKETS.items()
-                if not dq or (now - dq[-1]) > _AI_LIVE_WINDOW_SEC
+                k for k in _AI_LIVE_DAILY_BUCKETS.keys()
+                if not k.endswith(f":{utc_day}")
             ]
             for k in stale:
                 _AI_LIVE_DAILY_BUCKETS.pop(k, None)
 
-        while _AI_LIVE_GLOBAL_BUCKET and (now - _AI_LIVE_GLOBAL_BUCKET[0]) > _AI_LIVE_WINDOW_SEC:
+        utc_midnight_ts = now_utc.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+        while _AI_LIVE_GLOBAL_BUCKET and _AI_LIVE_GLOBAL_BUCKET[0] < utc_midnight_ts:
             _AI_LIVE_GLOBAL_BUCKET.popleft()
-        if len(_AI_LIVE_GLOBAL_BUCKET) >= _AI_LIVE_GLOBAL_DAILY_LIMIT:
+        if global_cap > 0 and len(_AI_LIVE_GLOBAL_BUCKET) >= global_cap:
             raise HTTPException(
                 status_code=429,
-                detail="Daily live AI generation capacity reached. Try again later or browse the catalog.",
+                detail="Daily live AI generation capacity reached. Try again tomorrow or solve from the main catalog.",
             )
 
         bucket = _AI_LIVE_DAILY_BUCKETS.setdefault(actor_key, deque())
-        while bucket and (now - bucket[0]) > _AI_LIVE_WINDOW_SEC:
+        while bucket and (now_mono - bucket[0]) > _AI_LIVE_WINDOW_SEC:
             bucket.popleft()
 
-        if len(bucket) >= actor_limit:
-            detail = (
-                f"Daily AI generation quota reached ({actor_limit}/day)."
-                if verified_uid
-                else f"Guest daily AI generation limit reached ({actor_limit}/day). Sign in for higher limits."
+        if len(bucket) >= user_cap:
+            raise HTTPException(
+                status_code=429,
+                detail=f"Daily AI bug limit reached ({user_cap}/day). Try again tomorrow or solve from the main catalog.",
             )
-            raise HTTPException(status_code=429, detail=detail)
 
-        bucket.append(now)
-        _AI_LIVE_GLOBAL_BUCKET.append(now)
+        bucket.append(now_mono)
+        global_ts: Optional[float] = None
+        if global_cap > 0:
+            global_ts = now_utc.timestamp()
+            _AI_LIVE_GLOBAL_BUCKET.append(global_ts)
+        return actor_key, global_ts
+
+
+def _rollback_live_ai_quota(quota_key: str, global_ts: Optional[float]) -> None:
+    with _AI_LIVE_LOCK:
+        bucket = _AI_LIVE_DAILY_BUCKETS.get(quota_key)
+        if bucket:
+            bucket.pop()
+        if global_ts is not None:
+            try:
+                _AI_LIVE_GLOBAL_BUCKET.remove(global_ts)
+            except ValueError:
+                pass
 
 
 def _extract_bearer_token(authorization: Optional[str]) -> Optional[str]:
@@ -486,11 +644,14 @@ def _extract_bearer_token(authorization: Optional[str]) -> Optional[str]:
     return parts[0].strip() or None
 
 
-def _require_verified_user(authorization: Optional[str]) -> Tuple[Dict[str, Any], str]:
+def _require_verified_user(
+    authorization: Optional[str],
+    missing_detail: str = "Missing access token.",
+) -> Tuple[Dict[str, Any], str]:
     """Strictly verifies Supabase JWT and returns (verified_user, raw_token) or raises 401."""
     token = _extract_bearer_token(authorization)
     if not token:
-        raise HTTPException(status_code=401, detail="Missing access token.")
+        raise HTTPException(status_code=401, detail=missing_detail)
     user = verify_supabase_token(token)
     if not user:
         raise HTTPException(status_code=401, detail="Invalid or expired access token.")
@@ -614,22 +775,19 @@ def _has_solved_daily_today(
                     return True
                 if _to_ist_date_str(solved_at) == ist_date_str:
                     return True
-    except Exception:
+    except Exception as exc:
+        logger.warning("Daily challenge solve history check failed (%s): %s", type(exc).__name__, exc)
         return False
     return False
 
 
 def ensure_db_indexes() -> None:
-    """Verifies catalog indexes strictly read-only without mutating catalog databases."""
-    conn = None
-    try:
-        conn = get_catalog_connection("practice")
-        conn.execute("SELECT 1 FROM problems LIMIT 1").fetchone()
-    except Exception as exc:
-        logger.warning("Could not verify catalog DB readiness: %s", exc)
-    finally:
-        if conn:
-            conn.close()
+    """Pre-warms read-only catalog caches strictly in memory at startup."""
+    for catalog_mode in VALID_MODES:
+        try:
+            get_cached_catalog_snapshot(catalog_mode)
+        except Exception as exc:
+            logger.warning("Could not pre-warm %s catalog cache: %s", catalog_mode, exc)
 
 
 def _bg_refill_ai_pool(category: Optional[str], difficulty: Optional[str]) -> None:
@@ -866,11 +1024,8 @@ def get_daily_challenge(
             "problem": None,
             "completed_today": False,
         }
-    conn = get_catalog_connection(norm_mode)
-    try:
-        daily_problem = _get_daily_problem(conn)
-    finally:
-        conn.close()
+    date_ist_str, _, _ = _get_daily_window_ist()
+    daily_problem = fetch_daily_catalog_problem(date_ist_str, mode=norm_mode)
 
     verified_user, access_token = _get_optional_verified_user(authorization)
     completed_today = (
@@ -919,6 +1074,24 @@ def get_problem(
             detail="No challenges were found matching the selected category and difficulty filter.",
         )
     verified_user, _ = _get_optional_verified_user(authorization)
+    if norm_mode == "interview":
+        active_session = (
+            get_valid_active_interview_session(verified_user["id"], "interview", int(problem["id"]))
+            if verified_user
+            else None
+        )
+        if not active_session:
+            return _build_locked_interview_payload(
+                problem,
+                language=problem.get("language") or "python",
+                auth_required=not bool(verified_user),
+            )
+        payload = _sanitize_problem_for_client(problem)
+        payload["locked"] = False
+        payload["session"] = active_session
+        payload["time_limit_seconds"] = active_session.get("time_limit_seconds")
+        return payload
+
     actor_key = f"u:{verified_user['id']}" if verified_user else f"ip:{_get_client_ip(request)}"
     _record_solve_start(actor_key, problem["id"], mode=norm_mode)
     return _sanitize_problem_for_client(problem)
@@ -962,119 +1135,71 @@ def list_problems_sequential(
                 for r in solve_history
                 if r.get("problem_id") is not None and normalize_mode(r.get("mode")) == norm_mode
             }
-        except Exception:
+        except Exception as exc:
+            logger.warning("Solved IDs sync failed (%s): %s", type(exc).__name__, exc)
             solved_ids = set()
 
-    conn = get_catalog_connection(norm_mode)
-    conn.row_factory = sqlite3.Row
-    try:
-        cur = conn.cursor()
-        table_cols = {c[1] for c in cur.execute("PRAGMA table_info(problems)").fetchall()}
-        lang_select = "language" if "language" in table_cols else "'python' AS language"
-        sector_select = "sector" if "sector" in table_cols else "NULL AS sector"
-        bug_cat_select = "bug_category" if "bug_category" in table_cols else "NULL AS bug_category"
-
-        where_clauses = []
-        params = []
-
-        if safe_cat:
-            where_clauses.append("LOWER(category) = LOWER(?)")
-            params.append(safe_cat)
-        if safe_diff:
-            where_clauses.append("LOWER(difficulty) = LOWER(?)")
-            params.append(safe_diff)
-        if safe_sector and "sector" in table_cols:
-            where_clauses.append("LOWER(sector) = LOWER(?)")
-            params.append(safe_sector)
-        if safe_bug_cat and "bug_category" in table_cols:
-            where_clauses.append("LOWER(bug_category) = LOWER(?)")
-            params.append(safe_bug_cat)
-
-        where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
-
-        sort_key = str(sort or "").strip().lower()
-        if sort_key == "difficulty":
-            order_sql = (
-                "CASE LOWER(COALESCE(difficulty, 'medium')) "
-                "WHEN 'very easy' THEN 0 WHEN 'easy' THEN 1 WHEN 'medium' THEN 2 WHEN 'hard' THEN 3 ELSE 4 END ASC, id ASC"
-            )
-        elif sort_key == "id":
-            order_sql = "id ASC"
-        else:
-            # Deterministic jumbled order mixing Hard, Easy, Medium, and Very Easy across the catalog
-            order_sql = "((MIN(id) * 1103515245 + 12345) & 2147483647) ASC, MIN(id) ASC"
-
-        # Deduplicate by title (keeping the lowest ID) so the directory & sequence stay clean
-        query = f"""
-            SELECT MIN(id) AS id, title, difficulty, category, {sector_select}, {bug_cat_select}, {lang_select}, tags, test_cases, description
-            FROM problems
-            {where_sql}
-            GROUP BY title
-            ORDER BY {order_sql}
-            LIMIT ? OFFSET ?
-        """
-        rows = cur.execute(query, params + [limit, offset]).fetchall()
-
-        if norm_mode == "practice" and verified_uid:
-            try:
-                local_solved_rows = cur.execute(
-                    "SELECT problem_id FROM user_solves WHERE user_id = ?", (verified_uid,)
-                ).fetchall()
-                solved_ids |= {int(r["problem_id"]) for r in local_solved_rows}
-            except Exception:
-                pass
-
-        total_row = cur.execute(
-            f"SELECT COUNT(DISTINCT title) AS total FROM problems {where_sql}", params
-        ).fetchone()
-    finally:
-        conn.close()
+    catalog_page = list_catalog_problems_snapshot(
+        mode=norm_mode,
+        category=safe_cat,
+        difficulty=safe_diff,
+        sector=safe_sector,
+        bug_category=safe_bug_cat,
+        sort=sort,
+        limit=limit,
+        offset=offset,
+    )
 
     problems_out = []
-    for r in rows:
-        raw_tags = r["tags"]
-        if isinstance(raw_tags, str):
-            try:
-                parsed_tags = json.loads(raw_tags) or []
-            except Exception:
-                parsed_tags = []
-        else:
-            parsed_tags = raw_tags or []
-
-        raw_tc = r["test_cases"]
-        if isinstance(raw_tc, str):
-            try:
-                tc_count = len(json.loads(raw_tc) or [])
-            except Exception:
-                tc_count = 0
-        elif isinstance(raw_tc, list):
-            tc_count = len(raw_tc)
-        else:
-            tc_count = 0
-
-        desc_preview = (r["description"] or "").strip().replace("\n", " ")[:150]
-
+    for r in catalog_page["rows"]:
         item_out = {
             "id": r["id"],
             "title": r["title"],
             "difficulty": normalize_difficulty_label(r["difficulty"], default="Medium"),
             "category": r["category"] or "General",
             "language": r["language"] or "python",
-            "tags": parsed_tags[:4] if isinstance(parsed_tags, list) else [],
-            "test_count": tc_count,
-            "description_preview": desc_preview,
+            "tags": r["tags"][:4] if isinstance(r["tags"], list) else [],
+            "test_count": r["test_count"],
+            "description_preview": r["description_preview"],
             "solved": r["id"] in solved_ids,
         }
-        if r["sector"]:
+        if r.get("sector"):
             item_out["sector"] = r["sector"]
-        if r["bug_category"]:
+        if r.get("bug_category"):
             item_out["bug_category"] = r["bug_category"]
         problems_out.append(item_out)
 
     return {
-        "total": total_row["total"] if total_row else 0,
+        "total": catalog_page["total"],
         "problems": problems_out,
     }
+
+
+def _load_problem_detail_context(
+    norm_mode: str,
+    problem_id: int,
+    authorization: Optional[str],
+    client_ip: str,
+) -> Tuple[Dict[str, Any], Set[str], Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
+    """Loads problem row from catalog cache, verifies optional JWT, and checks interview session."""
+    row = fetch_catalog_problem_by_id(problem_id, mode=norm_mode)
+    if not row:
+        raise HTTPException(status_code=404, detail="Problem not found")
+
+    verified_user, _ = _get_optional_verified_user(authorization)
+    active_session: Optional[Dict[str, Any]] = None
+    if norm_mode == "interview":
+        if verified_user:
+            active_session = get_valid_active_interview_session(
+                verified_user["id"],
+                "interview",
+                int(row["id"]),
+            )
+    else:
+        actor_key = f"u:{verified_user['id']}" if verified_user else f"ip:{client_ip}"
+        _record_solve_start(actor_key, row["id"], mode=norm_mode)
+
+    return row, set(row.keys()), verified_user, active_session
 
 
 @app.get("/problems/{problem_id}")
@@ -1092,21 +1217,21 @@ async def get_problem_by_id(
         raise HTTPException(status_code=400, detail=str(exc))
 
     norm_mode = normalize_mode(mode)
-    conn = get_catalog_connection(norm_mode)
-    conn.row_factory = sqlite3.Row
-    try:
-        row = conn.execute("SELECT * FROM problems WHERE id = ?", (problem_id,)).fetchone()
-    finally:
-        conn.close()
+    row, row_keys, verified_user, active_session = await run_in_threadpool(
+        _load_problem_detail_context,
+        norm_mode,
+        problem_id,
+        authorization,
+        _get_client_ip(request),
+    )
 
-    if not row:
-        raise HTTPException(status_code=404, detail="Problem not found")
+    if norm_mode == "interview" and not active_session:
+        return _build_locked_interview_payload(
+            row,
+            language=canonical_lang,
+            auth_required=not bool(verified_user),
+        )
 
-    verified_user, _ = _get_optional_verified_user(authorization)
-    actor_key = f"u:{verified_user['id']}" if verified_user else f"ip:{_get_client_ip(request)}"
-    _record_solve_start(actor_key, row["id"], mode=norm_mode)
-
-    row_keys = set(row.keys())
     base_lang = row["language"] if ("language" in row_keys and row["language"]) else "python"
     parsed_tests = json.loads(row["test_cases"]) if isinstance(row["test_cases"], str) else (row["test_cases"] or [])
     raw_buggy_code = row["buggy_code"] or ""
@@ -1161,6 +1286,10 @@ async def get_problem_by_id(
         problem_payload["bug_category"] = row["bug_category"]
     if "followup_question" in row_keys and row["followup_question"]:
         problem_payload["followup_question"] = row["followup_question"]
+    if norm_mode == "interview" and active_session:
+        problem_payload["locked"] = False
+        problem_payload["session"] = active_session
+        problem_payload["time_limit_seconds"] = active_session.get("time_limit_seconds")
     return _sanitize_problem_for_client(problem_payload)
 
 
@@ -1214,11 +1343,19 @@ def create_ai_problem(
         _record_solve_start(actor_key, pooled_problem["id"])
         if verified_uid:
             background_tasks.add_task(_bg_mark_seen, verified_uid, int(pooled_problem["id"]), access_token)
-        if unseen_remaining < _AI_POOL_MIN_BUFFER:
-            background_tasks.add_task(_bg_refill_ai_pool, safe_cat, safe_diff or "Medium")
+            if unseen_remaining < _AI_POOL_MIN_BUFFER:
+                background_tasks.add_task(_bg_refill_ai_pool, safe_cat, safe_diff or "Medium")
         return {**_sanitize_problem_for_client(pooled_problem), "source": "ai_pool"}
 
-    _check_live_ai_quota(client_ip=client_ip, verified_uid=verified_uid)
+    # Live Gemini synthesis strictly requires a verified signed-in user
+    verified_user, access_token = _require_verified_user(
+        authorization,
+        missing_detail="Sign in required to generate AI bugs.",
+    )
+    verified_uid = verified_user["id"]
+    actor_key = f"u:{verified_uid}"
+
+    quota_key, quota_global_ts = _check_live_ai_quota(client_ip=client_ip, verified_uid=verified_uid)
 
     try:
         target_diff = safe_diff or "Medium"
@@ -1230,17 +1367,61 @@ def create_ai_problem(
         _cache_ai_problem(problem)
         if "id" in problem:
             _record_solve_start(actor_key, problem["id"])
-        if verified_uid and "id" in problem:
+        if "id" in problem:
             background_tasks.add_task(_bg_mark_seen, verified_uid, int(problem["id"]), access_token)
         background_tasks.add_task(_bg_refill_ai_pool, safe_cat, target_diff)
         return {**_sanitize_problem_for_client(problem), "source": "live_ai"}
+    except GeminiQuotaExhaustedError as exc:
+        _rollback_live_ai_quota(quota_key, quota_global_ts)
+        logger.warning("Gemini 429 during live AI generation; checking seeded AI pool fallback: %s", exc)
+        fallback_prob, _ = fetch_unseen_ai_problem(
+            user_id=verified_uid,
+            exclude_ids=parsed_excludes,
+            access_token=access_token,
+        )
+        if fallback_prob:
+            _cache_ai_problem(fallback_prob)
+            _record_solve_start(actor_key, fallback_prob["id"])
+            background_tasks.add_task(_bg_mark_seen, verified_uid, int(fallback_prob["id"]), access_token)
+            return {**_sanitize_problem_for_client(fallback_prob), "source": "ai_pool_fallback"}
+        raise HTTPException(
+            status_code=429,
+            detail="AI generator is temporarily busy on Gemini Free Tier. Please retry in a moment or solve from the main catalog.",
+        )
     except Exception as exc:
+        _rollback_live_ai_quota(quota_key, quota_global_ts)
         logger.exception("Live AI challenge generation failed")
         capture_service_exception(exc, service="gemini_problem_gen")
+        if "429" in str(exc) or "resource_exhausted" in str(exc).lower():
+            raise HTTPException(
+                status_code=429,
+                detail="AI generator is temporarily busy on Gemini Free Tier. Please retry in a moment or solve from the main catalog.",
+            )
         raise HTTPException(
-            status_code=500,
+            status_code=503,
             detail="Could not generate AI challenge right now. Please try again shortly.",
         )
+
+
+def _resolve_problem_starter_and_cache(
+    problem_id: int,
+    mode: str,
+    canonical_lang: str,
+) -> Tuple[Optional[str], Optional[List[Dict[str, Any]]], Optional[str]]:
+    """Loads starter code, test cases, and cached non-Python translation off the event loop."""
+    cached = _get_cached_ai_problem(problem_id) if problem_id >= 100000 else None
+    starter = cached.get("buggy_code") if cached else None
+    eval_tests = cached.get("test_cases") if cached else None
+    if not eval_tests or starter is None:
+        db_tests, db_starter = fetch_problem_eval_data(problem_id, mode=mode)
+        if not eval_tests:
+            eval_tests = db_tests
+        if starter is None:
+            starter = db_starter
+    translated_cached: Optional[str] = None
+    if canonical_lang != "python":
+        translated_cached = get_cached_translation(mode, problem_id, canonical_lang)
+    return starter, eval_tests, translated_cached
 
 
 @app.post("/run-code")
@@ -1272,15 +1453,13 @@ async def run_code(payload: RunCodeRequest, request: Request):
         if payload.problem_id and isinstance(run_res, dict):
             try:
                 run_mode = normalize_mode(getattr(payload, "mode", None))
-                cached = _get_cached_ai_problem(payload.problem_id) if payload.problem_id >= 100000 else None
-                starter = cached.get("buggy_code") if cached else None
-                eval_tests = cached.get("test_cases") if cached else None
-                if starter is None:
-                    db_tests, starter = fetch_problem_eval_data(payload.problem_id, mode=run_mode)
-                    if eval_tests is None:
-                        eval_tests = db_tests
+                starter, eval_tests, translated_starter = await run_in_threadpool(
+                    _resolve_problem_starter_and_cache,
+                    payload.problem_id,
+                    run_mode,
+                    canonical_lang,
+                )
                 if canonical_lang != "python":
-                    translated_starter = get_cached_translation(run_mode, payload.problem_id, canonical_lang)
                     if not translated_starter and isinstance(starter, str) and starter.strip():
                         translated_starter = await get_or_translate_problem_code_async(
                             mode=run_mode,
@@ -1295,8 +1474,8 @@ async def run_code(payload: RunCodeRequest, request: Request):
                     patch_check = validate_minimal_patch(starter, payload.user_code, language=canonical_lang)
                     if not patch_check["valid"]:
                         run_res["patch_warning"] = patch_check["message"]
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning("Run patch warning lookup failed (%s): %s", type(exc).__name__, exc)
         return run_res
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -1323,6 +1502,276 @@ def start_timed_session(
         mode=norm_mode,
         problem_id=payload.problem_id,
     )
+
+
+def _prepare_submit_context(
+    authorization: Optional[str],
+    problem_id: int,
+    submit_mode: str,
+    canonical_lang: str,
+) -> Tuple[str, str, str, Any, Optional[str], Optional[str]]:
+    """Verifies JWT and resolves problem tests/starter/cached translation in a worker thread."""
+    verified_user, verified_token = _require_verified_user(authorization)
+    verified_uid = verified_user["id"]
+    verified_name = verified_user.get("username") or "Engineer"
+
+    starter_code, test_cases, translated_starter = _resolve_problem_starter_and_cache(
+        problem_id=problem_id,
+        mode=submit_mode,
+        canonical_lang=canonical_lang,
+    )
+    if not test_cases:
+        raise HTTPException(status_code=404, detail="Problem test cases not found on server.")
+
+    return verified_uid, verified_name, verified_token, test_cases, starter_code, translated_starter
+
+
+def _safe_record_submission_log(**kwargs: Any) -> None:
+    """Persists submission audit telemetry without breaking client responses on failure."""
+    try:
+        record_submission_log(**kwargs)
+    except Exception as exc:
+        logger.warning("record_submission_log failed (%s): %s", type(exc).__name__, exc)
+
+
+def _pre_eval_submit_gates(
+    verified_uid: str,
+    submit_mode: str,
+    problem_id: int,
+    canonical_lang: str,
+    user_code: str,
+    starter_code: Optional[str],
+    session_id: Optional[str],
+) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]], Optional[datetime]]:
+    """Runs minimal-patch validation and interview session timing gates off the event loop."""
+    if isinstance(starter_code, str):
+        starter_code = strip_language_comments(starter_code, canonical_lang)
+
+    if isinstance(starter_code, str) and starter_code.strip():
+        patch_validation = validate_minimal_patch(
+            original_code=starter_code,
+            submitted_code=user_code,
+            language=canonical_lang,
+        )
+        if not patch_validation["valid"]:
+            _safe_record_submission_log(
+                user_id=verified_uid,
+                mode=submit_mode,
+                problem_id=problem_id,
+                language=canonical_lang,
+                status="rejected",
+                elapsed_seconds=0,
+                xp_awarded=0,
+                session_id=session_id,
+            )
+            return (
+                {
+                    "passed": False,
+                    "rejected_reason": patch_validation["reason"],
+                    "message": patch_validation["message"],
+                    "patch_validation": patch_validation,
+                },
+                None,
+                None,
+            )
+
+    if submit_mode != "interview":
+        return None, None, None
+
+    active_interview_session = get_interview_session_for_submit(
+        user_id=verified_uid,
+        mode="interview",
+        problem_id=problem_id,
+        session_id=session_id,
+    )
+    now_utc = datetime.now(timezone.utc)
+    start_dt = _parse_utc_dt(active_interview_session.get("started_at")) if active_interview_session else None
+    exp_dt = _parse_utc_dt(active_interview_session.get("expires_at")) if active_interview_session else None
+    sess_status = (active_interview_session or {}).get("status")
+
+    if not active_interview_session or sess_status != "active" or not start_dt or not exp_dt:
+        elapsed = max(0, int((now_utc - start_dt).total_seconds())) if start_dt else 0
+        _safe_record_submission_log(
+            user_id=verified_uid,
+            mode="interview",
+            problem_id=problem_id,
+            language=canonical_lang,
+            status="timed_out",
+            elapsed_seconds=elapsed,
+            xp_awarded=0,
+            session_id=active_interview_session.get("id") if active_interview_session else session_id,
+        )
+        return (
+            {
+                "passed": False,
+                "status": "timed_out",
+                "rejected_reason": "timed_out",
+                "elapsed_seconds": elapsed,
+                "xp_awarded": 0,
+                "message": "Time Expired: no active timed interview session found for this challenge.",
+            },
+            None,
+            None,
+        )
+
+    if now_utc > exp_dt + timedelta(seconds=INTERVIEW_GRACE_SECONDS):
+        elapsed = max(0, int((now_utc - start_dt).total_seconds()))
+        finalize_interview_session(
+            active_interview_session["id"],
+            "expired",
+            elapsed,
+            submitted_at=now_utc,
+        )
+        _safe_record_submission_log(
+            user_id=verified_uid,
+            mode="interview",
+            problem_id=problem_id,
+            language=canonical_lang,
+            status="timed_out",
+            elapsed_seconds=elapsed,
+            xp_awarded=0,
+            session_id=active_interview_session["id"],
+        )
+        return (
+            {
+                "passed": False,
+                "status": "timed_out",
+                "rejected_reason": "timed_out",
+                "elapsed_seconds": elapsed,
+                "xp_awarded": 0,
+                "message": f"Time Expired: submitted after your {int((exp_dt - start_dt).total_seconds())}s server window (+{INTERVIEW_GRACE_SECONDS}s grace).",
+            },
+            None,
+            None,
+        )
+
+    return None, active_interview_session, start_dt
+
+
+def _finalize_submit_result(
+    result: Dict[str, Any],
+    verified_uid: str,
+    verified_name: str,
+    verified_token: str,
+    client_ip: str,
+    submit_mode: str,
+    problem_id: int,
+    canonical_lang: str,
+    active_interview_session: Optional[Dict[str, Any]],
+    session_start_dt: Optional[datetime],
+) -> Dict[str, Any]:
+    """Persists solve, streak, daily bonus, and submission telemetry off the event loop."""
+    if submit_mode == "interview" and session_start_dt is not None:
+        authoritative_elapsed = max(0, int((datetime.now(timezone.utc) - session_start_dt).total_seconds()))
+    else:
+        authoritative_elapsed = _consume_solve_elapsed_seconds(
+            primary_key=f"u:{verified_uid}",
+            problem_id=problem_id,
+            fallback_key=f"ip:{client_ip}",
+            mode=submit_mode,
+        )
+
+    patch_metrics = result.get("patch_metrics") or {}
+
+    if result["passed"]:
+        with acquire_user_submit_lock(verified_uid):
+            if submit_mode == "interview" and active_interview_session:
+                finalize_interview_session(
+                    active_interview_session["id"],
+                    "completed",
+                    authoritative_elapsed,
+                    submitted_at=datetime.now(timezone.utc),
+                )
+
+            date_ist_str, _, _ = _get_daily_window_ist()
+            daily_prob: Optional[Dict[str, Any]] = None
+            if submit_mode == "practice":
+                try:
+                    daily_prob = fetch_daily_catalog_problem(date_ist_str, mode="practice")
+                except Exception:
+                    daily_prob = None
+
+            is_daily_target = bool(daily_prob and int(problem_id) == int(daily_prob["id"]))
+            already_claimed_daily = (
+                _has_solved_daily_today(
+                    user_id=verified_uid,
+                    daily_id=problem_id,
+                    ist_date_str=date_ist_str,
+                    access_token=verified_token,
+                )
+                if is_daily_target
+                else False
+            )
+            apply_daily_bonus = is_daily_target and not already_claimed_daily
+
+            awarded_xp = 0
+            try:
+                updated_profile = record_user_solve(
+                    user_id=verified_uid,
+                    username=verified_name,
+                    time_seconds=authoritative_elapsed,
+                    access_token=verified_token,
+                    multiplier=float(patch_metrics.get("multiplier", 1.0)),
+                    problem_id=problem_id,
+                    patch_grade=patch_metrics.get("grade"),
+                    daily_multiplier=2 if apply_daily_bonus else 1,
+                    mode=submit_mode,
+                )
+                if updated_profile:
+                    result["profile"] = updated_profile
+                    awarded_xp = int(updated_profile.get("points_earned") or 0)
+                    if apply_daily_bonus and awarded_xp > 0:
+                        result["daily_bonus"] = True
+                        result["xp_multiplier"] = 2
+                    else:
+                        result["daily_bonus"] = False
+                        result["xp_multiplier"] = 1
+            except Exception as exc:
+                logger.error("record_user_solve failed: %s", exc)
+
+        result["status"] = "passed"
+        result["elapsed_seconds"] = authoritative_elapsed
+        result["xp_awarded"] = awarded_xp
+
+        if submit_mode == "real_world":
+            rw_details = fetch_real_world_post_solve_details(problem_id)
+            if rw_details:
+                if rw_details.get("root_cause"):
+                    result["root_cause"] = rw_details["root_cause"]
+                if rw_details.get("followup_question"):
+                    result["followup_question"] = rw_details["followup_question"]
+                if rw_details.get("sector"):
+                    result["sector"] = rw_details["sector"]
+                if rw_details.get("bug_category"):
+                    result["bug_category"] = rw_details["bug_category"]
+
+        _safe_record_submission_log(
+            user_id=verified_uid,
+            mode=submit_mode,
+            problem_id=problem_id,
+            language=canonical_lang,
+            status="passed",
+            elapsed_seconds=authoritative_elapsed,
+            xp_awarded=awarded_xp,
+            patch_grade=patch_metrics.get("grade"),
+            session_id=active_interview_session["id"] if active_interview_session else None,
+        )
+    else:
+        result["status"] = "failed"
+        result["elapsed_seconds"] = authoritative_elapsed
+        result["xp_awarded"] = 0
+        _safe_record_submission_log(
+            user_id=verified_uid,
+            mode=submit_mode,
+            problem_id=problem_id,
+            language=canonical_lang,
+            status="failed",
+            elapsed_seconds=authoritative_elapsed,
+            xp_awarded=0,
+            session_id=active_interview_session["id"] if active_interview_session else None,
+        )
+
+    return result
 
 
 @app.post("/submit-patch")
@@ -1354,38 +1803,29 @@ async def submit_patch(
     if not payload.problem_id:
         raise HTTPException(status_code=400, detail="Missing problem_id.")
 
-    verified_user, verified_token = _require_verified_user(authorization)
-    verified_uid = verified_user["id"]
-    verified_name = verified_user.get("username") or "Engineer"
-
-    # Always fetch authoritative test cases & starter code from server-side cache/DB
     submit_mode = normalize_mode(getattr(payload, "mode", None))
-    test_cases = None
-    starter_code: Optional[str] = None
-
-    cached_prob = _get_cached_ai_problem(payload.problem_id) if payload.problem_id >= 100000 else None
-    if cached_prob:
-        test_cases = cached_prob.get("test_cases")
-        starter_code = cached_prob.get("buggy_code")
-
-    if not test_cases or starter_code is None:
-        db_tests, db_starter = fetch_problem_eval_data(payload.problem_id, mode=submit_mode)
-        if not test_cases:
-            test_cases = db_tests
-        if starter_code is None:
-            starter_code = db_starter
-
-    if not test_cases:
-        raise HTTPException(status_code=404, detail="Problem test cases not found on server.")
-
     submit_lang = getattr(payload, "language", "python") or "python"
     try:
         canonical_lang, _ = _resolve_language_config(submit_lang)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
+    (
+        verified_uid,
+        verified_name,
+        verified_token,
+        test_cases,
+        starter_code,
+        translated_starter,
+    ) = await run_in_threadpool(
+        _prepare_submit_context,
+        authorization,
+        payload.problem_id,
+        submit_mode,
+        canonical_lang,
+    )
+
     if canonical_lang != "python":
-        translated_starter = get_cached_translation(submit_mode, payload.problem_id, canonical_lang)
         if not translated_starter and isinstance(starter_code, str) and starter_code.strip():
             try:
                 translated_starter = await get_or_translate_problem_code_async(
@@ -1414,106 +1854,20 @@ async def submit_patch(
                 )
         starter_code = translated_starter or starter_code
 
-    if isinstance(starter_code, str):
-        starter_code = strip_language_comments(starter_code, canonical_lang)
+    early_response, active_interview_session, session_start_dt = await run_in_threadpool(
+        _pre_eval_submit_gates,
+        verified_uid,
+        submit_mode,
+        payload.problem_id,
+        canonical_lang,
+        payload.user_code,
+        starter_code,
+        getattr(payload, "session_id", None),
+    )
+    if early_response is not None:
+        return early_response
 
-    if isinstance(starter_code, str) and starter_code.strip():
-        patch_validation = validate_minimal_patch(
-            original_code=starter_code,
-            submitted_code=payload.user_code,
-            language=canonical_lang,
-        )
-        if not patch_validation["valid"]:
-            try:
-                record_submission_log(
-                    user_id=verified_uid,
-                    mode=submit_mode,
-                    problem_id=payload.problem_id,
-                    language=canonical_lang,
-                    status="rejected",
-                    elapsed_seconds=0,
-                    xp_awarded=0,
-                    session_id=getattr(payload, "session_id", None),
-                )
-            except Exception:
-                pass
-            return {
-                "passed": False,
-                "rejected_reason": patch_validation["reason"],
-                "message": patch_validation["message"],
-                "patch_validation": patch_validation,
-            }
-
-    # Priority 3: Server-side timer validation for Interview mode (with 10s grace buffer)
-    active_interview_session: Optional[Dict[str, Any]] = None
-    session_start_dt: Optional[datetime] = None
-    if submit_mode == "interview":
-        active_interview_session = get_interview_session_for_submit(
-            user_id=verified_uid,
-            mode="interview",
-            problem_id=payload.problem_id,
-            session_id=getattr(payload, "session_id", None),
-        )
-        now_utc = datetime.now(timezone.utc)
-        start_dt = _parse_utc_dt(active_interview_session.get("started_at")) if active_interview_session else None
-        exp_dt = _parse_utc_dt(active_interview_session.get("expires_at")) if active_interview_session else None
-        sess_status = (active_interview_session or {}).get("status")
-
-        if not active_interview_session or sess_status != "active" or not start_dt or not exp_dt:
-            elapsed = max(0, int((now_utc - start_dt).total_seconds())) if start_dt else 0
-            try:
-                record_submission_log(
-                    user_id=verified_uid,
-                    mode="interview",
-                    problem_id=payload.problem_id,
-                    language=canonical_lang,
-                    status="timed_out",
-                    elapsed_seconds=elapsed,
-                    xp_awarded=0,
-                    session_id=active_interview_session.get("id") if active_interview_session else getattr(payload, "session_id", None),
-                )
-            except Exception:
-                pass
-            return {
-                "passed": False,
-                "status": "timed_out",
-                "rejected_reason": "timed_out",
-                "elapsed_seconds": elapsed,
-                "xp_awarded": 0,
-                "message": "Time Expired: no active timed interview session found for this challenge.",
-            }
-
-        if now_utc > exp_dt + timedelta(seconds=INTERVIEW_GRACE_SECONDS):
-            elapsed = max(0, int((now_utc - start_dt).total_seconds()))
-            finalize_interview_session(
-                active_interview_session["id"],
-                "expired",
-                elapsed,
-                submitted_at=now_utc,
-            )
-            try:
-                record_submission_log(
-                    user_id=verified_uid,
-                    mode="interview",
-                    problem_id=payload.problem_id,
-                    language=canonical_lang,
-                    status="timed_out",
-                    elapsed_seconds=elapsed,
-                    xp_awarded=0,
-                    session_id=active_interview_session["id"],
-                )
-            except Exception:
-                pass
-            return {
-                "passed": False,
-                "status": "timed_out",
-                "rejected_reason": "timed_out",
-                "elapsed_seconds": elapsed,
-                "xp_awarded": 0,
-                "message": f"Time Expired: submitted after your {int((exp_dt - start_dt).total_seconds())}s server window (+{INTERVIEW_GRACE_SECONDS}s grace).",
-            }
-
-        session_start_dt = start_dt
+    cleaned_starter = strip_language_comments(starter_code, canonical_lang) if isinstance(starter_code, str) else starter_code
 
     try:
         result = await run_in_threadpool(
@@ -1521,136 +1875,32 @@ async def submit_patch(
             user_code=payload.user_code,
             test_cases=test_cases,
             language=canonical_lang,
-            starter_code=starter_code,
+            starter_code=cleaned_starter,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
-    if submit_mode == "interview" and session_start_dt is not None:
-        authoritative_elapsed = max(0, int((datetime.now(timezone.utc) - session_start_dt).total_seconds()))
-    else:
-        authoritative_elapsed = _consume_solve_elapsed_seconds(
-            primary_key=f"u:{verified_uid}",
-            problem_id=payload.problem_id,
-            fallback_key=f"ip:{client_ip}",
-            mode=submit_mode,
-        )
-
-    patch_metrics = result.get("patch_metrics") or {}
-
-    if result["passed"]:
-        if submit_mode == "interview" and active_interview_session:
-            finalize_interview_session(
-                active_interview_session["id"],
-                "completed",
-                authoritative_elapsed,
-                submitted_at=datetime.now(timezone.utc),
-            )
-
-        ist_date_str, _, _ = _get_daily_window_ist()
-        daily_prob: Optional[Dict[str, Any]] = None
-        if submit_mode == "practice":
-            daily_conn = None
-            try:
-                daily_conn = get_catalog_connection("practice")
-                daily_prob = _get_daily_problem(daily_conn)
-            except Exception:
-                daily_prob = None
-            finally:
-                if daily_conn:
-                    daily_conn.close()
-
-        is_daily_target = bool(daily_prob and int(payload.problem_id) == int(daily_prob["id"]))
-        already_claimed_daily = (
-            _has_solved_daily_today(
-                user_id=verified_uid,
-                daily_id=payload.problem_id,
-                ist_date_str=ist_date_str,
-                access_token=verified_token,
-            )
-            if is_daily_target
-            else False
-        )
-        apply_daily_bonus = is_daily_target and not already_claimed_daily
-
-        awarded_xp = 0
-        try:
-            updated_profile = record_user_solve(
-                user_id=verified_uid,
-                username=verified_name,
-                time_seconds=authoritative_elapsed,
-                access_token=verified_token,
-                multiplier=float(patch_metrics.get("multiplier", 1.0)),
-                problem_id=payload.problem_id,
-                patch_grade=patch_metrics.get("grade"),
-                daily_multiplier=2 if apply_daily_bonus else 1,
-                mode=submit_mode,
-            )
-            if updated_profile:
-                result["profile"] = updated_profile
-                awarded_xp = int(updated_profile.get("points_earned") or 0)
-                if apply_daily_bonus and awarded_xp > 0:
-                    result["daily_bonus"] = True
-                    result["xp_multiplier"] = 2
-                else:
-                    result["daily_bonus"] = False
-                    result["xp_multiplier"] = 1
-        except Exception as exc:
-            logger.error("record_user_solve failed: %s", exc)
-
-        result["status"] = "passed"
-        result["elapsed_seconds"] = authoritative_elapsed
-        result["xp_awarded"] = awarded_xp
-
-        if submit_mode == "real_world":
-            rw_details = fetch_real_world_post_solve_details(payload.problem_id)
-            if rw_details:
-                if rw_details.get("root_cause"):
-                    result["root_cause"] = rw_details["root_cause"]
-                if rw_details.get("followup_question"):
-                    result["followup_question"] = rw_details["followup_question"]
-                if rw_details.get("sector"):
-                    result["sector"] = rw_details["sector"]
-                if rw_details.get("bug_category"):
-                    result["bug_category"] = rw_details["bug_category"]
-
-        try:
-            record_submission_log(
-                user_id=verified_uid,
-                mode=submit_mode,
-                problem_id=payload.problem_id,
-                language=canonical_lang,
-                status="passed",
-                elapsed_seconds=authoritative_elapsed,
-                xp_awarded=awarded_xp,
-                patch_grade=patch_metrics.get("grade"),
-                session_id=active_interview_session["id"] if active_interview_session else None,
-            )
-        except Exception:
-            pass
-    else:
-        result["status"] = "failed"
-        result["elapsed_seconds"] = authoritative_elapsed
-        result["xp_awarded"] = 0
-        try:
-            record_submission_log(
-                user_id=verified_uid,
-                mode=submit_mode,
-                problem_id=payload.problem_id,
-                language=canonical_lang,
-                status="failed",
-                elapsed_seconds=authoritative_elapsed,
-                xp_awarded=0,
-                session_id=active_interview_session["id"] if active_interview_session else None,
-            )
-        except Exception:
-            pass
-
-    return result
+    return await run_in_threadpool(
+        _finalize_submit_result,
+        result,
+        verified_uid,
+        verified_name,
+        verified_token,
+        client_ip,
+        submit_mode,
+        payload.problem_id,
+        canonical_lang,
+        active_interview_session,
+        session_start_dt,
+    )
 
 
 @app.post("/get-hint")
-def get_hint(payload: HintRequest, request: Request):
+def get_hint(
+    payload: HintRequest,
+    request: Request,
+    authorization: Optional[str] = Header(None, alias="Authorization"),
+):
     _check_bucket_rate_limit(
         lock=_HINT_RATE_LOCK,
         buckets=_HINT_RATE_BUCKETS,
@@ -1662,6 +1912,17 @@ def get_hint(payload: HintRequest, request: Request):
     )
     if payload.problem_id:
         hint_mode = normalize_mode(getattr(payload, "mode", None))
+        if hint_mode == "interview":
+            verified_user, _ = _get_optional_verified_user(authorization)
+            if not verified_user or not get_valid_active_interview_session(
+                verified_user["id"],
+                "interview",
+                int(payload.problem_id),
+            ):
+                raise HTTPException(
+                    status_code=403,
+                    detail="Start your timed interview session before viewing hints.",
+                )
         cached_prob = _get_cached_ai_problem(payload.problem_id) if payload.problem_id >= 100000 else None
         if cached_prob and cached_prob.get("hint"):
             return {"hint": cached_prob["hint"]}
@@ -1674,12 +1935,30 @@ def get_hint(payload: HintRequest, request: Request):
 
 
 @app.post("/review-patch")
-def review_patch(payload: ReviewPatchRequest, request: Request):
-    """Rate-limited Senior Engineer code review comparing buggy_code against the user's passing patch."""
+def review_patch(
+    payload: ReviewPatchRequest,
+    request: Request,
+    authorization: Optional[str] = Header(None, alias="Authorization"),
+):
+    """Rate-limited, authenticated Senior Engineer code review comparing buggy_code against the user's passing patch."""
+    verified_user, _ = _require_verified_user(
+        authorization,
+        missing_detail="Sign in required to use AI patch review.",
+    )
+    user_rate_key = f"u:{verified_user['id']}"
     _check_bucket_rate_limit(
         lock=_REVIEW_RATE_LOCK,
         buckets=_REVIEW_RATE_BUCKETS,
-        client_ip=_get_client_ip(request),
+        client_ip=user_rate_key,
+        min_interval=_REVIEW_MIN_INTERVAL_SEC,
+        max_per_min=_REVIEW_MAX_PER_MIN,
+        wait_msg="Please wait a moment before requesting another code review.",
+        cap_msg="Review rate limit reached (15/min). Try again in a minute.",
+    )
+    _check_bucket_rate_limit(
+        lock=_REVIEW_RATE_LOCK,
+        buckets=_REVIEW_RATE_BUCKETS,
+        client_ip=f"ip:{_get_client_ip(request)}",
         min_interval=_REVIEW_MIN_INTERVAL_SEC,
         max_per_min=_REVIEW_MAX_PER_MIN,
         wait_msg="Please wait a moment before requesting another code review.",
@@ -1688,23 +1967,15 @@ def review_patch(payload: ReviewPatchRequest, request: Request):
 
     rev_mode = normalize_mode(getattr(payload, "mode", None))
     problem_meta: Optional[Dict[str, Any]] = None
-    conn = get_catalog_connection(rev_mode)
-    conn.row_factory = sqlite3.Row
-    try:
-        row = conn.execute(
-            "SELECT title, difficulty, category, description, buggy_code FROM problems WHERE id = ?",
-            (payload.problem_id,),
-        ).fetchone()
-        if row:
-            problem_meta = {
-                "title": row["title"],
-                "difficulty": row["difficulty"] or "Medium",
-                "category": row["category"] or "General",
-                "description": row["description"] or "",
-                "buggy_code": row["buggy_code"] or "",
-            }
-    finally:
-        conn.close()
+    row = fetch_catalog_problem_by_id(payload.problem_id, mode=rev_mode)
+    if row:
+        problem_meta = {
+            "title": row["title"],
+            "difficulty": row["difficulty"] or "Medium",
+            "category": row["category"] or "General",
+            "description": row["description"] or "",
+            "buggy_code": row["buggy_code"] or "",
+        }
 
     if not problem_meta:
         cached_prob = _get_cached_ai_problem(payload.problem_id)

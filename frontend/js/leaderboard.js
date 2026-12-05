@@ -112,6 +112,17 @@ async function loadLeaderboardPage() {
     }
   }
 
+  function buildLeaderboardAvatarHtml(isMe, name) {
+    const rawAvatar = isMe && typeof getSavedCustomAvatar === "function" ? getSavedCustomAvatar() : "";
+    const safeUrl = typeof sanitizeAvatarUrl === "function" ? sanitizeAvatarUrl(rawAvatar) : "";
+    if (safeUrl) {
+      const escSrc = typeof escapeHtmlAttr === "function" ? escapeHtmlAttr(safeUrl) : escapeHtml(safeUrl);
+      const escAlt = typeof escapeHtmlAttr === "function" ? escapeHtmlAttr(name) : escapeHtml(name);
+      return `<img src="${escSrc}" alt="${escAlt}" class="w-full h-full object-cover" />`;
+    }
+    return escapeHtml(getInitials(name));
+  }
+
   // Render Top 3 Podium
   if (podiumEl) {
     const podiumColors = [
@@ -134,10 +145,7 @@ async function loadLeaderboardPage() {
       const xpVal = Number(player.total_xp ?? player.score ?? 0);
       const streakVal = Number(player.current_streak ?? player.streak ?? 0);
 
-      const myAvatar = isMe && typeof getSavedCustomAvatar === "function" ? getSavedCustomAvatar() : "";
-      const avatarHtml = myAvatar
-        ? `<img src="${myAvatar}" alt="${escapeHtml(name)}" class="w-full h-full object-cover" />`
-        : escapeHtml(getInitials(name));
+      const avatarHtml = buildLeaderboardAvatarHtml(isMe, name);
 
       return `
         <a href="${escapeHtml(profileHref)}" class="group bg-surface border ${isMe ? "border-emerald-500/45" : "border-white/[0.08]"} hover:border-white/20 rounded-xl p-6 flex flex-col justify-between gap-4 transition cursor-pointer">
@@ -184,10 +192,7 @@ async function loadLeaderboardPage() {
       const intSolved = Number(player.interview_solved ?? 0);
       const rwSolved = Number(player.real_world_solved ?? 0);
 
-      const myAvatar = isMe && typeof getSavedCustomAvatar === "function" ? getSavedCustomAvatar() : "";
-      const rowAvatarHtml = myAvatar
-        ? `<img src="${myAvatar}" alt="${escapeHtml(name)}" class="w-full h-full object-cover" />`
-        : escapeHtml(getInitials(name));
+      const rowAvatarHtml = buildLeaderboardAvatarHtml(isMe, name);
 
       return `
         <tr data-href="${escapeHtml(profileHref)}" onclick="window.location.href=this.getAttribute('data-href')" class="${rowBg} transition cursor-pointer group">
