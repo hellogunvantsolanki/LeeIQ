@@ -26,8 +26,7 @@ Thumbs.db
 backend/.env
 *.log
 *.jsonl
-backend/prewarm.log
-backend/prewarm_failed.jsonl
+backend/prewarm*
 backend/*.bak
 *.db-wal
 *.db-shm

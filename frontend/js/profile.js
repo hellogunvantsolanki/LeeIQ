@@ -476,7 +476,7 @@ async function copyPublicProfileLink() {
 async function copyGitHubBadgeMarkdown() {
   if (!activeShareUsername) return;
   const encodedUser = encodeURIComponent(activeShareUsername);
-  const md = `[![Lee IQ Profile](https://lintiq.onrender.com/badge/${encodedUser}.svg)](https://leeiq.com/profile.html?u=${encodedUser})`;
+  const md = `[![Lee IQ Profile](https://api.leeiq.com/badge/${encodedUser}.svg)](https://leeiq.com/profile.html?u=${encodedUser})`;
   try {
     await copyTextWithFallback(md);
     if (typeof showToast === "function") showToast("Badge Markdown Copied!", "success");

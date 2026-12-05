@@ -10,7 +10,7 @@ const API =
   window.location.hostname === "127.0.0.1" ||
   window.location.hostname === "localhost"
     ? "http://127.0.0.1:8000"
-    : "https://lintiq.onrender.com";
+    : "https://api.leeiq.com";
 
 // ─── 1B. SENTRY ERROR TRACKING (AD-BLOCKER & LOCALHOST RESILIENT) ────────────
 const SENTRY_FRONTEND_DSN =

@@ -3,7 +3,7 @@
 An interactive, gamified developer arcade engineered to test and sharpen practical debugging skills under timed conditions.
 
 - **Live Frontend:** [https://leeiq.com](https://leeiq.com)
-- **API Documentation:** [https://lintiq.onrender.com/docs](https://lintiq.onrender.com/docs)
+- **API Documentation:** [https://api.leeiq.com/docs](https://api.leeiq.com/docs)
 
 ---
 
