@@ -12,6 +12,53 @@ let currentPage = 1;
 let pageSize = 25;
 let hasPlayedInitialRowCascade = false;
 
+let dirAuthListenerRegistered = false;
+let lastDirAuthUserId = undefined;
+const dirInFlightRequests = new Map();
+const dirLastLoadedKeys = {
+  categories: null,
+  stats: null,
+  daily: null,
+  problems: null,
+};
+const dirRequestSeq = {
+  categories: 0,
+  stats: 0,
+  daily: 0,
+  problems: 0,
+};
+
+function getDirStateKey(mode = getDirectoryMode(), userId = currentUser?.id || null) {
+  return `${mode}::${userId || "guest"}`;
+}
+
+function runCoalescedDirTask(slot, requestKey, options, taskFn) {
+  const force = Boolean(options && options.force);
+  const existing = dirInFlightRequests.get(slot);
+  if (!force && existing && existing.key === requestKey) {
+    return existing.promise;
+  }
+  if (!force && dirLastLoadedKeys[slot] === requestKey) {
+    return Promise.resolve();
+  }
+
+  const seq = (dirRequestSeq[slot] = (dirRequestSeq[slot] || 0) + 1);
+  const promise = (async () => {
+    const ok = await taskFn(() => seq === dirRequestSeq[slot]);
+    if (ok && seq === dirRequestSeq[slot]) {
+      dirLastLoadedKeys[slot] = requestKey;
+    }
+  })().finally(() => {
+    const active = dirInFlightRequests.get(slot);
+    if (active && active.promise === promise) {
+      dirInFlightRequests.delete(slot);
+    }
+  });
+
+  dirInFlightRequests.set(slot, { key: requestKey, promise });
+  return promise;
+}
+
 // --- 2. UTILITIES ---
 function syncDirModeSwitcher() {
   const active = getDirectoryMode();
@@ -99,100 +146,115 @@ function getLocalSolvedIds() {
 }
 
 // --- 3. USER STATS (Auth modals & navbar state handled by shared.js) ---
-async function syncDirUserStats() {
-  let streak =
-    typeof getEffectiveLocalStreak === "function"
-      ? getEffectiveLocalStreak()
-      : 0;
-  let score = parseInt(localStorage.getItem("lintiq_score") || "0", 10);
-  let solves = parseInt(localStorage.getItem("lintiq_solves") || "0", 10);
+async function syncDirUserStats(options = {}) {
+  const mode = getDirectoryMode();
+  const uid = currentUser?.id || null;
+  const requestKey = getDirStateKey(mode, uid);
 
-  if (currentUser?.id) {
-    let usedBackendProfile = false;
-    try {
-      if (currentSession?.access_token) {
-        const res = await fetch(
-          `${API}/profile/${encodeURIComponent(currentUser.id)}`,
-          {
-            headers: { Authorization: `Bearer ${currentSession.access_token}` },
-          },
-        );
-        if (res.ok) {
-          const backendProfile = await res.json();
-          score = Math.max(score, backendProfile.score || 0);
-          streak = Number(
-            backendProfile.current_streak ?? backendProfile.streak ?? 0,
+  return runCoalescedDirTask("stats", requestKey, options, async (isCurrent) => {
+    let streak =
+      typeof getEffectiveLocalStreak === "function"
+        ? getEffectiveLocalStreak()
+        : 0;
+    let score = parseInt(localStorage.getItem("lintiq_score") || "0", 10);
+    let solves = parseInt(localStorage.getItem("lintiq_solves") || "0", 10);
+    let loadedCleanly = true;
+
+    if (uid) {
+      let usedBackendProfile = false;
+      try {
+        if (currentSession?.access_token) {
+          const res = await fetch(
+            `${API}/profile/${encodeURIComponent(uid)}`,
+            {
+              headers: { Authorization: `Bearer ${currentSession.access_token}` },
+            },
           );
-          solves = Math.max(solves, backendProfile.solves || 0);
-          usedBackendProfile = true;
+          if (!isCurrent()) return false;
+          if (res.ok) {
+            const backendProfile = await res.json();
+            if (!isCurrent()) return false;
+            score = Math.max(score, backendProfile.score || 0);
+            streak = Number(
+              backendProfile.current_streak ?? backendProfile.streak ?? 0,
+            );
+            solves = Math.max(solves, backendProfile.solves || 0);
+            usedBackendProfile = true;
+          }
         }
-      }
 
-      if (!usedBackendProfile) {
-        const { data: profile } = await supabaseClient
-          .from("user_profiles")
-          .select("score, streak, solves")
-          .eq("id", currentUser.id)
-          .maybeSingle();
+        if (!usedBackendProfile) {
+          const { data: profile } = await supabaseClient
+            .from("user_profiles")
+            .select("score, streak, solves")
+            .eq("id", uid)
+            .maybeSingle();
+          if (!isCurrent()) return false;
 
-        if (profile) {
-          score = Math.max(score, profile.score || 0);
-          solves = Math.max(solves, profile.solves || 0);
+          if (profile) {
+            score = Math.max(score, profile.score || 0);
+            solves = Math.max(solves, profile.solves || 0);
+          }
         }
-      }
 
-      // Also pull cloud solved problem IDs & fallback IST streak if backend wasn't reached
-      let cloudSolves = null;
-      const cloudResWithMode = await supabaseClient
-        .from("user_solves")
-        .select("problem_id, mode, solved_at")
-        .eq("user_id", currentUser.id);
-      if (!cloudResWithMode.error && Array.isArray(cloudResWithMode.data)) {
-        cloudSolves = cloudResWithMode.data;
-      } else {
-        const legacyRes = await supabaseClient
+        // Also pull cloud solved problem IDs & fallback IST streak if backend wasn't reached
+        let cloudSolves = null;
+        const cloudResWithMode = await supabaseClient
           .from("user_solves")
-          .select("problem_id, solved_at")
-          .eq("user_id", currentUser.id);
-        cloudSolves = legacyRes.data;
-      }
+          .select("problem_id, mode, solved_at")
+          .eq("user_id", uid);
+        if (!isCurrent()) return false;
+        if (!cloudResWithMode.error && Array.isArray(cloudResWithMode.data)) {
+          cloudSolves = cloudResWithMode.data;
+        } else {
+          const legacyRes = await supabaseClient
+            .from("user_solves")
+            .select("problem_id, solved_at")
+            .eq("user_id", uid);
+          if (!isCurrent()) return false;
+          cloudSolves = legacyRes.data;
+        }
 
-      if (Array.isArray(cloudSolves)) {
-        const dirMode = getDirectoryMode();
-        if (dirMode === "practice" || dirMode === "real_world") {
-          _filterCloudSolvesForMode(cloudSolves, dirMode).forEach((row) => {
-            const n = Number(row.problem_id);
-            if (Number.isFinite(n)) solvedIdSet.add(n);
-          });
+        if (Array.isArray(cloudSolves)) {
+          if (mode === "practice" || mode === "real_world") {
+            _filterCloudSolvesForMode(cloudSolves, mode).forEach((row) => {
+              const n = Number(row.problem_id);
+              if (Number.isFinite(n)) solvedIdSet.add(n);
+            });
+          }
+          if (
+            !usedBackendProfile &&
+            typeof computeIstStreakFromSolveDates === "function"
+          ) {
+            streak = computeIstStreakFromSolveDates(
+              cloudSolves.map((r) => r.solved_at),
+            ).currentStreak;
+          }
         }
-        if (
-          !usedBackendProfile &&
-          typeof computeIstStreakFromSolveDates === "function"
-        ) {
-          streak = computeIstStreakFromSolveDates(
-            cloudSolves.map((r) => r.solved_at),
-          ).currentStreak;
-        }
+      } catch (err) {
+        loadedCleanly = false;
+        console.warn("Cloud stats read fallback:", err);
       }
-    } catch (err) {
-      console.warn("Cloud stats read fallback:", err);
     }
-  }
 
-  const dirStreakEl = document.getElementById("dir-streak");
-  if (dirStreakEl) dirStreakEl.textContent = streak;
-  const statStreakEl = document.getElementById("stat-streak");
-  if (statStreakEl) {
-    statStreakEl.textContent = `${streak} ${streak === 1 ? "Day" : "Days"}`;
-  }
-  const statScoreEl = document.getElementById("stat-score");
-  if (statScoreEl) {
-    statScoreEl.textContent = `${score.toLocaleString()} pts`;
-  }
-  const statSolvesEl = document.getElementById("stat-solves");
-  if (statSolvesEl) {
-    statSolvesEl.textContent = `${Math.max(solves, solvedIdSet.size)} Bugs`;
-  }
+    if (!isCurrent()) return false;
+
+    const dirStreakEl = document.getElementById("dir-streak");
+    if (dirStreakEl) dirStreakEl.textContent = streak;
+    const statStreakEl = document.getElementById("stat-streak");
+    if (statStreakEl) {
+      statStreakEl.textContent = `${streak} ${streak === 1 ? "Day" : "Days"}`;
+    }
+    const statScoreEl = document.getElementById("stat-score");
+    if (statScoreEl) {
+      statScoreEl.textContent = `${score.toLocaleString()} pts`;
+    }
+    const statSolvesEl = document.getElementById("stat-solves");
+    if (statSolvesEl) {
+      statSolvesEl.textContent = `${Math.max(solves, solvedIdSet.size)} Bugs`;
+    }
+    return loadedCleanly;
+  });
 }
 
 function setupRealWorldDirectoryControls() {
@@ -244,86 +306,99 @@ function _filterCloudSolvesForMode(cloudSolves, mode) {
     return rowMode === mode;
   });
 }
-async function loadCategories() {
+async function loadCategories(options = {}) {
   const mode = getDirectoryMode();
-  try {
-    const res = await fetch(
-      `${API}/categories?mode=${encodeURIComponent(mode)}`,
-    );
-    if (!res.ok) return;
-    const data = await res.json();
+  return runCoalescedDirTask("categories", mode, options, async (isCurrent) => {
+    try {
+      const res = await fetch(
+        `${API}/categories?mode=${encodeURIComponent(mode)}`,
+      );
+      if (!res.ok || !isCurrent()) return false;
+      const data = await res.json();
+      if (!isCurrent()) return false;
 
-    const allBadge = document.getElementById("cat-count-All");
-    if (allBadge)
-      allBadge.textContent = Number(data.total || 0).toLocaleString();
+      const allBadge = document.getElementById("cat-count-All");
+      if (allBadge)
+        allBadge.textContent = Number(data.total || 0).toLocaleString();
 
-    (data.categories || []).forEach((c) => {
-      const badge = document.getElementById(`cat-count-${c.name}`);
-      if (badge) badge.textContent = Number(c.count || 0).toLocaleString();
-    });
-  } catch (err) {
-    console.warn("Could not load category counts:", err);
-  }
+      (data.categories || []).forEach((c) => {
+        const badge = document.getElementById(`cat-count-${c.name}`);
+        if (badge) badge.textContent = Number(c.count || 0).toLocaleString();
+      });
+      return true;
+    } catch (err) {
+      console.warn("Could not load category counts:", err);
+      return false;
+    }
+  });
 }
 
-async function loadAllProblems() {
+async function loadAllProblems(options = {}) {
   const tbody = document.getElementById("directory-rows");
   const footerStatus = document.getElementById("dir-sync-footer");
   const mode = getDirectoryMode();
+  const uid = currentUser?.id || null;
+  const requestKey = getDirStateKey(mode, uid);
 
-  try {
-    const headers = {};
-    if (currentSession?.access_token) {
-      headers["Authorization"] = `Bearer ${currentSession.access_token}`;
-    }
+  return runCoalescedDirTask("problems", requestKey, options, async (isCurrent) => {
+    try {
+      const headers = {};
+      if (currentSession?.access_token) {
+        headers["Authorization"] = `Bearer ${currentSession.access_token}`;
+      }
 
-    const res = await fetch(
-      `${API}/problems?mode=${encodeURIComponent(mode)}&category=All&difficulty=All&limit=5000`,
-      { headers },
-    );
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
+      const res = await fetch(
+        `${API}/problems?mode=${encodeURIComponent(mode)}&category=All&difficulty=All&limit=5000`,
+        { headers },
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (!isCurrent()) return false;
 
-    const localSolved = getLocalSolvedIds();
-    localSolved.forEach((id) => solvedIdSet.add(id));
+      const localSolved = getLocalSolvedIds();
+      localSolved.forEach((id) => solvedIdSet.add(id));
 
-    allProblems = (data.problems || []).map((p) => {
-      if (p.solved) solvedIdSet.add(Number(p.id));
-      return {
-        ...p,
-        solved: Boolean(p.solved) || solvedIdSet.has(Number(p.id)),
-      };
-    });
+      allProblems = (data.problems || []).map((p) => {
+        if (p.solved) solvedIdSet.add(Number(p.id));
+        return {
+          ...p,
+          solved: Boolean(p.solved) || solvedIdSet.has(Number(p.id)),
+        };
+      });
 
-    // Update category badges from exact deduplicated catalog if /categories hasn't filled yet
-    const allCountEl = document.getElementById("cat-count-All");
-    if (allCountEl && allCountEl.textContent === "...") {
-      allCountEl.textContent = allProblems.length.toLocaleString();
-    }
+      // Update category badges from exact deduplicated catalog if /categories hasn't filled yet
+      const allCountEl = document.getElementById("cat-count-All");
+      if (allCountEl && allCountEl.textContent === "...") {
+        allCountEl.textContent = allProblems.length.toLocaleString();
+      }
 
-    if (footerStatus) {
-      footerStatus.textContent = `${allProblems.length.toLocaleString()} Catalog Bugs Loaded`;
-    }
+      if (footerStatus) {
+        footerStatus.textContent = `${allProblems.length.toLocaleString()} Catalog Bugs Loaded`;
+      }
 
-    renderActiveSessionCard();
-    applyFiltersAndRender();
-  } catch (err) {
-    console.error("Failed to fetch problems:", err);
-    if (footerStatus) footerStatus.textContent = "Backend unreachable";
-    if (tbody) {
-      tbody.innerHTML = `
+      renderActiveSessionCard();
+      applyFiltersAndRender();
+      return true;
+    } catch (err) {
+      if (!isCurrent()) return false;
+      console.error("Failed to fetch problems:", err);
+      if (footerStatus) footerStatus.textContent = "Backend unreachable";
+      if (tbody) {
+        tbody.innerHTML = `
         <tr>
           <td colspan="6" class="py-12 text-center space-y-3">
             <div class="text-rose-400 font-mono">Could not load problems from ${escapeHtml(API)}</div>
             <div class="text-xs text-gray-500">Make sure your FastAPI server is running (or Render has finished waking up).</div>
-            <button onclick="loadAllProblems()" class="px-4 py-1.5 bg-accent hover:bg-accent-hover text-black font-semibold rounded-lg text-xs cursor-pointer">
+            <button onclick="loadAllProblems({ force: true })" class="px-4 py-1.5 bg-accent hover:bg-accent-hover text-black font-semibold rounded-lg text-xs cursor-pointer">
               Retry Connection
             </button>
           </td>
         </tr>
       `;
+      }
+      return false;
     }
-  }
+  });
 }
 
 // --- 5. FILTERING, PROGRESS STATS & ACTIVE SESSION ---
@@ -808,7 +883,7 @@ function startDailyCountdown(resetsAt) {
       stopDailyCountdown();
       if (!refreshed) {
         refreshed = true;
-        setTimeout(() => loadDailyChallenge(), 1200);
+        setTimeout(() => loadDailyChallenge({ force: true }), 1200);
       }
       return;
     }
@@ -822,78 +897,92 @@ function startDailyCountdown(resetsAt) {
   dailyCountdownInterval = setInterval(tick, 1000);
 }
 
-async function loadDailyChallenge() {
+async function loadDailyChallenge(options = {}) {
   const banner = document.getElementById("daily-bug-banner");
   if (!banner) return;
   const mode = getDirectoryMode();
+  const uid = currentUser?.id || null;
+  const requestKey = getDirStateKey(mode, uid);
 
-  try {
-    const headers = {};
-    if (currentSession?.access_token) {
-      headers["Authorization"] = `Bearer ${currentSession.access_token}`;
-    }
-    const res = await fetch(
-      `${API}/daily-challenge?mode=${encodeURIComponent(mode)}`,
-      { headers },
-    );
-    if (!res.ok) return;
-    const rawText = await res.text();
-    const data = rawText ? JSON.parse(rawText) : null;
-    if (!data || !data.problem) {
-      banner.classList.add("hidden");
-      return;
-    }
-
-    const prob = data.problem;
-    const pid = Number(prob.id);
-    const problemHref = buildWorkspaceProblemUrl(pid);
-    const titleLink = document.getElementById("daily-bug-title-link");
-    const diffEl = document.getElementById("daily-bug-diff");
-    const catEl = document.getElementById("daily-bug-category");
-    const actionEl = document.getElementById("daily-bug-action");
-
-    if (titleLink) {
-      titleLink.href = problemHref;
-      titleLink.innerHTML = `<span class="text-amber-300 tabular-nums mr-1.5">${escapeHtml(pid)}.</span>${escapeHtml(prob.title || "Daily Challenge")}`;
-    }
-
-    const dailyDiffMeta = getDirDifficultyMeta(prob.difficulty || "Hard");
-    if (diffEl) {
-      diffEl.textContent = dailyDiffMeta.label;
-      diffEl.className = `px-2 py-0.5 text-xs font-medium rounded border ${dailyDiffMeta.pillClass}`;
-    }
-
-    if (catEl) {
-      catEl.textContent = prob.category || "General";
-    }
-
-    const dailyDateKey = data.date_ist || data.date_utc;
-    const localDone = dailyDateKey
-      ? localStorage.getItem(`lintiq_daily_done_${mode}_${dailyDateKey}`) ===
-        String(pid)
-      : false;
-    const isCompletedToday = Boolean(data.completed_today) || localDone;
-
-    if (actionEl) {
-      if (isCompletedToday) {
-        actionEl.innerHTML = `
-          <div class="flex items-center gap-2">
-            <span class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 text-xs font-medium whitespace-nowrap">✓ Completed Today</span>
-            <a href="${problemHref}" class="px-3 py-2 rounded-lg bg-white/[0.06] hover:bg-white/[0.1] border border-white/[0.08] text-xs text-zinc-200 hover:text-white transition whitespace-nowrap">Review →</a>
-          </div>
-        `;
-      } else {
-        actionEl.innerHTML = `
-          <a id="daily-bug-cta" href="${problemHref}" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-white/[0.08] hover:bg-white/[0.12] border border-white/[0.1] text-white text-xs font-medium transition whitespace-nowrap">Solve Daily Bug →</a>
-        `;
-      }
-    }
-
-    banner.classList.remove("hidden");
-    startDailyCountdown(data.resets_at_utc || data.resets_at);
-  } catch (err) {
-    console.warn("Could not load daily challenge banner:", err);
+  if (mode === "real_world") {
+    stopDailyCountdown();
+    banner.classList.add("hidden");
+    dirLastLoadedKeys.daily = requestKey;
+    return;
   }
+
+  return runCoalescedDirTask("daily", requestKey, options, async (isCurrent) => {
+    try {
+      const headers = {};
+      if (currentSession?.access_token) {
+        headers["Authorization"] = `Bearer ${currentSession.access_token}`;
+      }
+      const res = await fetch(
+        `${API}/daily-challenge?mode=${encodeURIComponent(mode)}`,
+        { headers },
+      );
+      if (!res.ok || !isCurrent()) return false;
+      const rawText = await res.text();
+      if (!isCurrent()) return false;
+      const data = rawText ? JSON.parse(rawText) : null;
+      if (!data || !data.problem) {
+        banner.classList.add("hidden");
+        return true;
+      }
+
+      const prob = data.problem;
+      const pid = Number(prob.id);
+      const problemHref = buildWorkspaceProblemUrl(pid);
+      const titleLink = document.getElementById("daily-bug-title-link");
+      const diffEl = document.getElementById("daily-bug-diff");
+      const catEl = document.getElementById("daily-bug-category");
+      const actionEl = document.getElementById("daily-bug-action");
+
+      if (titleLink) {
+        titleLink.href = problemHref;
+        titleLink.innerHTML = `<span class="text-amber-300 tabular-nums mr-1.5">${escapeHtml(pid)}.</span>${escapeHtml(prob.title || "Daily Challenge")}`;
+      }
+
+      const dailyDiffMeta = getDirDifficultyMeta(prob.difficulty || "Hard");
+      if (diffEl) {
+        diffEl.textContent = dailyDiffMeta.label;
+        diffEl.className = `px-2 py-0.5 text-xs font-medium rounded border ${dailyDiffMeta.pillClass}`;
+      }
+
+      if (catEl) {
+        catEl.textContent = prob.category || "General";
+      }
+
+      const dailyDateKey = data.date_ist || data.date_utc;
+      const localDone = dailyDateKey
+        ? localStorage.getItem(`lintiq_daily_done_${mode}_${dailyDateKey}`) ===
+          String(pid)
+        : false;
+      const isCompletedToday = Boolean(data.completed_today) || localDone;
+
+      if (actionEl) {
+        if (isCompletedToday) {
+          actionEl.innerHTML = `
+            <div class="flex items-center gap-2">
+              <span class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 text-xs font-medium whitespace-nowrap">✓ Completed Today</span>
+              <a href="${problemHref}" class="px-3 py-2 rounded-lg bg-white/[0.06] hover:bg-white/[0.1] border border-white/[0.08] text-xs text-zinc-200 hover:text-white transition whitespace-nowrap">Review →</a>
+            </div>
+          `;
+        } else {
+          actionEl.innerHTML = `
+            <a id="daily-bug-cta" href="${problemHref}" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-white/[0.08] hover:bg-white/[0.12] border border-white/[0.1] text-white text-xs font-medium transition whitespace-nowrap">Solve Daily Bug →</a>
+          `;
+        }
+      }
+
+      banner.classList.remove("hidden");
+      startDailyCountdown(data.resets_at_utc || data.resets_at);
+      return true;
+    } catch (err) {
+      console.warn("Could not load daily challenge banner:", err);
+      return false;
+    }
+  });
 }
 
 // --- 8. BOOTSTRAP ---
@@ -902,10 +991,39 @@ async function initDirectory() {
   setupRealWorldDirectoryControls();
   await initAuth();
 
-  supabaseClient.auth.onAuthStateChange(async () => {
-    await Promise.all([syncDirUserStats(), loadDailyChallenge()]);
-    applyFiltersAndRender();
-  });
+  lastDirAuthUserId = currentUser?.id || null;
+
+  if (!dirAuthListenerRegistered && window.supabaseClient?.auth) {
+    dirAuthListenerRegistered = true;
+    supabaseClient.auth.onAuthStateChange(async (event, newSession) => {
+      const incomingSession = newSession || null;
+      const incomingUser = incomingSession?.user || null;
+      const incomingUid = incomingUser?.id || null;
+
+      currentSession = incomingSession;
+      currentUser = incomingUser;
+
+      // Skip INITIAL_SESSION replay and redundant events (TOKEN_REFRESHED, USER_UPDATED, duplicate SIGNED_IN) for the same user
+      if (event === "INITIAL_SESSION" && incomingUid === lastDirAuthUserId) {
+        return;
+      }
+      if (incomingUid === lastDirAuthUserId) {
+        return;
+      }
+
+      lastDirAuthUserId = incomingUid;
+      solvedIdSet = new Set();
+      dirLastLoadedKeys.stats = null;
+      dirLastLoadedKeys.daily = null;
+      dirLastLoadedKeys.problems = null;
+
+      await Promise.all([
+        syncDirUserStats({ force: true }),
+        loadDailyChallenge({ force: true }),
+      ]);
+      await loadAllProblems({ force: true });
+    });
+  }
 
   await Promise.all([
     loadCategories(),

@@ -2572,58 +2572,83 @@ function _syncPendingTermsAcceptance(user) {
 }
 
 let _authListenerRegistered = false;
+let _initAuthInFlight = null;
+let _lastAuthStateUid = undefined;
 
 async function initAuth() {
-  const {
-    data: { session },
-  } = await supabaseClient.auth.getSession();
-  currentSession = session || null;
-  currentUser = session?.user || null;
-
-  const prevUid = localStorage.getItem("lintiq_active_user_id");
-  const nextUid = currentUser?.id || null;
-  if (prevUid && prevUid !== nextUid) {
-    clearUserScopedStorage();
-  }
-  if (nextUid) {
-    localStorage.setItem("lintiq_active_user_id", nextUid);
-    _syncPendingTermsAcceptance(currentUser);
+  if (_initAuthInFlight) {
+    return _initAuthInFlight;
   }
 
-  updateAuthUI(currentUser);
+  _initAuthInFlight = (async () => {
+    const {
+      data: { session },
+    } = await supabaseClient.auth.getSession();
+    currentSession = session || null;
+    currentUser = session?.user || null;
 
-  if (!_authListenerRegistered) {
-    _authListenerRegistered = true;
-    supabaseClient.auth.onAuthStateChange((event, newSession) => {
-      const previousStored = localStorage.getItem("lintiq_active_user_id");
-      currentSession = newSession || null;
-      currentUser = newSession?.user || null;
-      const incomingUid = currentUser?.id || null;
-
-      if (
-        event === "SIGNED_OUT" ||
-        (previousStored && previousStored !== incomingUid)
-      ) {
-        clearUserScopedStorage();
-        _posthogIdentifiedUserId = null;
-        try {
-          window.posthog?.reset();
-        } catch (_) {}
-      }
-      if (incomingUid) {
-        localStorage.setItem("lintiq_active_user_id", incomingUid);
+    const prevUid = localStorage.getItem("lintiq_active_user_id");
+    const nextUid = currentUser?.id || null;
+    if (prevUid && prevUid !== nextUid) {
+      clearUserScopedStorage();
+    }
+    if (nextUid) {
+      localStorage.setItem("lintiq_active_user_id", nextUid);
+      if (_lastAuthStateUid !== nextUid) {
         _syncPendingTermsAcceptance(currentUser);
       }
+    }
+    _lastAuthStateUid = nextUid;
 
-      updateAuthUI(currentUser);
+    updateAuthUI(currentUser);
 
-      if (event === "SIGNED_IN" && currentUser && isLandingPage()) {
-        window.location.replace("problem-directory.html");
-      }
-    });
+    if (!_authListenerRegistered) {
+      _authListenerRegistered = true;
+      supabaseClient.auth.onAuthStateChange((event, newSession) => {
+        const previousStored = localStorage.getItem("lintiq_active_user_id");
+        const previousObservedUid = _lastAuthStateUid;
+        currentSession = newSession || null;
+        currentUser = newSession?.user || null;
+        const incomingUid = currentUser?.id || null;
+
+        if (event === "INITIAL_SESSION" && incomingUid === previousObservedUid) {
+          return;
+        }
+
+        if (
+          event === "SIGNED_OUT" ||
+          (previousStored && previousStored !== incomingUid)
+        ) {
+          clearUserScopedStorage();
+          _posthogIdentifiedUserId = null;
+          try {
+            window.posthog?.reset();
+          } catch (_) {}
+        }
+        if (incomingUid && incomingUid !== previousObservedUid) {
+          localStorage.setItem("lintiq_active_user_id", incomingUid);
+          _syncPendingTermsAcceptance(currentUser);
+        }
+        _lastAuthStateUid = incomingUid;
+
+        if (incomingUid !== previousObservedUid || event === "USER_UPDATED") {
+          updateAuthUI(currentUser);
+        }
+
+        if (event === "SIGNED_IN" && currentUser && isLandingPage()) {
+          window.location.replace("problem-directory.html");
+        }
+      });
+    }
+
+    return { user: currentUser, session: currentSession };
+  })();
+
+  try {
+    return await _initAuthInFlight;
+  } finally {
+    _initAuthInFlight = null;
   }
-
-  return { user: currentUser, session: currentSession };
 }
 
 // ─── 11. SETTINGS POPOVER DROPDOWN & JSON EXPORT (ALL PAGES) ─────────────────
