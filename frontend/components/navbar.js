@@ -1,5 +1,5 @@
 /**
- * Lee IQ — navbar.js
+ * LeeIQ — navbar.js
  * Injects the shared top navigation bar + auth section into every page.
  *
  * Usage: Add <nav id="lintiq-navbar" data-page="workspace|directory|leaderboard|profile"></nav>
@@ -40,7 +40,7 @@
       ? "p-1.5 sm:px-2.5 sm:py-1 rounded-md text-[13px] font-medium bg-white/[0.08] text-white border border-white/[0.1] flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
       : "p-1.5 sm:px-2.5 sm:py-1 rounded-md text-[13px] font-medium text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.05] flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0";
 
-  // Clicking the Lee IQ logo always returns to index.html (landing page); Modes switches catalogs
+  // Clicking the LeeIQ logo always returns to index.html (landing page); Modes switches catalogs
   const brandHref = "index.html";
   const activeMode =
     typeof getActiveMode === "function"
@@ -251,9 +251,9 @@
   <header id="lintiq-top-header" class="${page === "landing" ? "lintiq-landing-header h-16 bg-transparent border-b-0 px-5 sm:px-8 flex items-center justify-between gap-2 shrink-0 relative z-40 select-none" : `h-12 bg-surface border-b border-white/[0.07] px-3 sm:px-5 flex items-center justify-between gap-2 shrink-0 ${page === "workspace" ? "relative z-40" : "sticky top-0 z-40"} select-none`}">
     <!-- Left: Brand + Page Tabs -->
     <div class="lintiq-nav-left flex items-center gap-2 sm:gap-3 shrink-0">
-      <a href="${brandHref}" class="flex items-center gap-3 text-white font-semibold tracking-[-0.02em] shrink-0" title="Lee IQ Home">
+      <a href="${brandHref}" class="flex items-center gap-3 text-white font-semibold tracking-[-0.02em] shrink-0" title="LeeIQ Home">
         <span class="lintiq-brand-dot ${page === "landing" ? "w-3 h-3" : "w-2 h-2"} rounded-full bg-accent inline-block"></span>
-        <span class="lintiq-brand-name ${page === "landing" ? "text-2xl sm:text-[26px]" : "text-[15px] sm:text-base"}">Lee <span class="brand-iq text-accent">IQ</span></span>
+        <span class="lintiq-brand-name ${page === "landing" ? "text-2xl sm:text-[26px]" : "text-[15px] sm:text-base"}">Lee<span class="brand-iq text-accent">IQ</span></span>
       </a>
 
       <div class="flex items-center gap-1 ml-0.5 sm:ml-1 shrink-0">

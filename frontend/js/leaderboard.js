@@ -1,5 +1,5 @@
 /**
- * Lee IQ — leaderboard.js
+ * LeeIQ — leaderboard.js
  * Fetches authoritative paginated global rankings from GET /api/leaderboard
  * and personal standing from GET /api/profile/me (zero static mockups, zero client localStorage trust).
  */
@@ -12,7 +12,7 @@ async function loadLeaderboardPage() {
   const refreshBtn = document.getElementById("lb-refresh-btn");
 
   if (refreshBtn) refreshBtn.textContent = "Refreshing...";
-  if (seasonInfo) seasonInfo.textContent = "Loading live rankings from Lee IQ backend...";
+  if (seasonInfo) seasonInfo.textContent = "Loading live rankings from LeeIQ backend...";
 
   let leaders = [];
   let totalRanked = 0;

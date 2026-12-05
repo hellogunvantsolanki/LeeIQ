@@ -1,5 +1,5 @@
 /**
- * Lee IQ — shared.js
+ * LeeIQ — shared.js
  * Single source of truth for: API base URL, Supabase client, Auth state,
  * login/logout handlers, display-name helpers, escapeHtml, and theme toggle.
  * Loaded on EVERY page right after compiled Tailwind CSS + Supabase CDN.
@@ -1395,8 +1395,8 @@ function switchAuthTab(tab) {
 
   if (titleEl) {
     titleEl.textContent = isSignup
-      ? "Create your Lee IQ account"
-      : "Sign in to Lee IQ";
+      ? "Create your LeeIQ account"
+      : "Sign in to LeeIQ";
   }
   if (subtitleEl) {
     subtitleEl.textContent = isSignup
@@ -2011,7 +2011,7 @@ async function handleOtpVerifySubmit(event) {
   if (otpMsgEl) {
     otpMsgEl.className =
       "text-[11px] text-center text-emerald-400 font-medium leading-relaxed min-h-[1rem]";
-    otpMsgEl.textContent = "Email verified! Signing you into Lee IQ...";
+    otpMsgEl.textContent = "Email verified! Signing you into LeeIQ...";
   }
 
   if (data?.session) {
@@ -2036,7 +2036,7 @@ async function handleOtpVerifySubmit(event) {
     const verifiedUser = data?.user || data?.session?.user || currentUser;
     if (verifiedUser) {
       updateAuthUI(verifiedUser);
-      showToast("Email verified! Welcome to Lee IQ.", "success");
+      showToast("Email verified! Welcome to LeeIQ.", "success");
     } else {
       closeAuthModal();
     }
@@ -2703,7 +2703,7 @@ function exportLintIQData() {
     github: currentUser?.user_metadata?.user_name || "",
     email: currentUser?.email || "",
     location: "",
-    bio: "Lee IQ Bug Hunter",
+    bio: "LeeIQ Bug Hunter",
     website: "",
     language: "python",
   };

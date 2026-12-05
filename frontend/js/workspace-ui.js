@@ -1,5 +1,5 @@
 /**
- * Lee IQ — workspace-ui.js
+ * LeeIQ — workspace-ui.js
  * All UI controller logic for the workspace page (workspace.html):
  *   - Left-pane tab switching (Description / Scratchpad)
  *   - Tray tab switching (Testcase / Sandbox Output) & collapse
@@ -315,7 +315,7 @@ function getDefaultProfileFromAuth() {
     github,
     email,
     location: "India",
-    bio: "Lee IQ Bug Hunter",
+    bio: "LeeIQ Bug Hunter",
     website: github ? `https://github.com/${github}` : "",
     language: "python"
   };
@@ -337,7 +337,7 @@ function updateProfileSummaryUI(p) {
   const cleanName = (p.full_name || "Guest Engineer").trim();
   const el = (id) => document.getElementById(id);
   el("profile-display-name") && (el("profile-display-name").textContent = cleanName);
-  el("profile-display-role") && (el("profile-display-role").textContent = (p.bio || "Lee IQ Bug Hunter").trim());
+  el("profile-display-role") && (el("profile-display-role").textContent = (p.bio || "LeeIQ Bug Hunter").trim());
   el("profile-display-github") && (el("profile-display-github").textContent = p.github ? `@${p.github.replace(/^@/, "")}` : "");
   el("summary-location") && (el("summary-location").textContent = p.location || "India");
 

@@ -1,5 +1,5 @@
 /**
- * Lee IQ — profile.js
+ * LeeIQ — profile.js
  * Loads real user profile stats, 53x7 GitHub-style Debugging Activity Heatmap,
  * Recent Patch Activity Feed, and Chart.js telemetry/difficulty charts.
  * Depends on: shared.js (API, supabaseClient, currentUser, currentSession, initAuth, escapeHtml, getDisplayUsername, getInitials)
@@ -476,7 +476,7 @@ async function copyPublicProfileLink() {
 async function copyGitHubBadgeMarkdown() {
   if (!activeShareUsername) return;
   const encodedUser = encodeURIComponent(activeShareUsername);
-  const md = `[![Lee IQ Profile](https://api.leeiq.com/badge/${encodedUser}.svg)](https://leeiq.com/profile.html?u=${encodedUser})`;
+  const md = `[![LeeIQ Profile](https://api.leeiq.com/badge/${encodedUser}.svg)](https://leeiq.com/profile.html?u=${encodedUser})`;
   try {
     await copyTextWithFallback(md);
     if (typeof showToast === "function") showToast("Badge Markdown Copied!", "success");
@@ -526,14 +526,14 @@ async function loadPublicProfileMode(publicUsername, catalogMap) {
 
     const uname = prof.display_name || prof.username || publicUsername;
     activeShareUsername = uname;
-    document.title = `${uname} — Lee IQ Public Profile`;
+    document.title = `${uname} — LeeIQ Public Profile`;
 
     if (nameEl) nameEl.textContent = uname;
     if (avatarBox) avatarBox.textContent = getInitials(uname);
     document.getElementById("prof-avatar-controls")?.classList.add("hidden");
     document.getElementById("prof-avatar-overlay-btn")?.classList.add("hidden");
     if (tierBadge) tierBadge.textContent = `★ ${prof.tier || computeClientRankTier(prof.score || 0)}`;
-    if (bioEl) bioEl.textContent = `Public Lee IQ Developer Profile • ${Number(prof.total_active_days || 0)} active debugging days`;
+    if (bioEl) bioEl.textContent = `Public LeeIQ Developer Profile • ${Number(prof.total_active_days || 0)} active debugging days`;
 
     const unifiedStreak = Number(prof.current_streak ?? prof.streak ?? 0);
     if (rankEl) rankEl.textContent = prof.rank ? `#${prof.rank}` : "Unranked";
@@ -688,7 +688,7 @@ async function loadProfilePage() {
   shareActions?.classList.remove("hidden");
   if (nameEl) nameEl.textContent = fallbackDisplayName;
   if (avatarBox) renderAvatarElement(avatarBox, getInitials(fallbackDisplayName));
-  if (bioEl) bioEl.textContent = userSettingsProfile.bio || "Verified Lee IQ Engineer";
+  if (bioEl) bioEl.textContent = userSettingsProfile.bio || "Verified LeeIQ Engineer";
 
   if (joinedEl && currentUser.created_at) {
     const dt = new Date(currentUser.created_at);
