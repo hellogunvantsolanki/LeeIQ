@@ -197,6 +197,99 @@ let lastPassingPatchCode = "";
 const patchReviewCache = new Map();
 let dailyChallengeId = null;
 let dailyChallengeDateUtc = null;
+const cloudSolvedIdsByMode = {
+  practice: new Set(),
+  interview: new Set(),
+  real_world: new Set(),
+};
+
+function applySolvedIdsByMode(solvedByMode) {
+  if (!solvedByMode || typeof solvedByMode !== "object") return;
+  const uid = currentUser?.id;
+  for (const modeName of ["practice", "interview", "real_world"]) {
+    const ids = Array.isArray(solvedByMode[modeName]) ? solvedByMode[modeName] : [];
+    const set = (cloudSolvedIdsByMode[modeName] = new Set());
+    const mapKey = `lintiq_solved_map_${modeName}_${uid || "guest"}`;
+    let existingMap = {};
+    try {
+      existingMap = JSON.parse(localStorage.getItem(mapKey) || "{}") || {};
+    } catch (_) {
+      existingMap = {};
+    }
+    const nextMap = {};
+    ids.forEach((rawId) => {
+      const n = Number(rawId);
+      if (Number.isFinite(n) && n > 0) {
+        set.add(n);
+        nextMap[String(n)] = existingMap[String(n)] || { bestPoints: 0, bestGrade: "Refactor" };
+      }
+    });
+    if (uid) {
+      try {
+        localStorage.setItem(mapKey, JSON.stringify(nextMap));
+      } catch (_) {}
+    }
+  }
+
+  const activeMode = getWorkspaceMode();
+  const activeSet = cloudSolvedIdsByMode[activeMode] || new Set();
+  if (Array.isArray(problemSequence) && problemSequence.length > 0) {
+    problemSequence.forEach((p) => {
+      const pid = Number(p.id);
+      if (activeSet.has(pid)) p.solved = true;
+    });
+    renderDrawerRows(getFilteredDrawerList());
+    renderProblemSequence();
+  }
+  if (currentProblem) {
+    updateProblemSolvedBadge(currentProblem);
+  }
+}
+
+function isProblemSolved(problem = currentProblem) {
+  if (!problem || problem.id === undefined || problem.id === null) return false;
+  const pid = Number(problem.id);
+  if (!Number.isFinite(pid)) return false;
+  const mode = getWorkspaceMode();
+  if (Boolean(problem.solved)) return true;
+  if (cloudSolvedIdsByMode[mode]?.has(pid)) return true;
+  if (
+    Array.isArray(problemSequence) &&
+    problemSequence.some((p) => Number(p.id) === pid && Boolean(p.solved))
+  ) {
+    return true;
+  }
+  const solvedMap = typeof getSolvedMap === "function" ? getSolvedMap() : {};
+  return Boolean(solvedMap[String(problem.id)]);
+}
+
+function updateProblemSolvedBadge(problem = currentProblem) {
+  const badgeEl = document.getElementById("problem-solved-badge");
+  const isSolved = isProblemSolved(problem);
+  currentProblemSolved = isSolved;
+  if (badgeEl) {
+    badgeEl.classList.toggle("hidden", !isSolved);
+  }
+  return isSolved;
+}
+
+function getSavedLastActiveProblemId(mode = null) {
+  const activeMode = typeof normalizeAppMode === "function"
+    ? normalizeAppMode(mode || getWorkspaceMode())
+    : String(mode || getWorkspaceMode() || "practice");
+  try {
+    const raw =
+      localStorage.getItem(`lintiq_last_active_problem_${activeMode}`) ||
+      (activeMode === "practice" ? localStorage.getItem("lintiq_last_active_problem") : null);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    const idNum = Number(parsed?.id);
+    if (Number.isFinite(idNum) && idNum > 0 && idNum < 100000) {
+      return idNum;
+    }
+  } catch (_) {}
+  return null;
+}
 
 // --- 2. CLOUD PROFILE SYNC (Auth UI/modals/state provided by shared.js) ---
 async function syncUserProfileWithCloud(user) {
@@ -210,18 +303,24 @@ async function syncUserProfileWithCloud(user) {
   }
 
   try {
-    // 1. Prefer authoritative FastAPI profile endpoint (handles server-side IST streak + profile creation)
+    // 1. Prefer authoritative FastAPI profile endpoint (handles server-side IST streak + reconciled XP)
     if (currentSession?.access_token) {
       const res = await fetch(`${API}/profile/${encodeURIComponent(user.id)}`, {
+        cache: "no-store",
         headers: { Authorization: `Bearer ${currentSession.access_token}` },
       });
       if (res.ok) {
         const backendProfile = await res.json();
-        score = backendProfile.score || 0;
+        score = Number(backendProfile.total_xp ?? backendProfile.score ?? 0);
         streak = Number(
           backendProfile.current_streak ?? backendProfile.streak ?? 0,
         );
-        solves = backendProfile.solves || 0;
+        solves = Number(
+          backendProfile.total_solved ?? backendProfile.solves ?? 0,
+        );
+        if (backendProfile.solved_ids_by_mode) {
+          applySolvedIdsByMode(backendProfile.solved_ids_by_mode);
+        }
         if (backendProfile.last_streak_date) {
           localStorage.setItem(
             "lintiq_last_streak_date",
@@ -238,7 +337,7 @@ async function syncUserProfileWithCloud(user) {
       }
     }
 
-    // 2. Fallback to read-only Supabase SELECT (derive IST active streak from user_solves)
+    // 2. Fallback to read-only Supabase SELECT (derive IST active streak & deduplicated XP from user_solves)
     const [{ data: cloudProfile, error }, { data: cloudSolves }] =
       await Promise.all([
         supabaseClient
@@ -248,15 +347,38 @@ async function syncUserProfileWithCloud(user) {
           .maybeSingle(),
         supabaseClient
           .from("user_solves")
-          .select("solved_at")
+          .select("mode, problem_id, best_points, solved_at")
           .eq("user_id", user.id)
           .order("solved_at", { ascending: false })
           .limit(500),
       ]);
 
     if (!error && cloudProfile) {
-      score = cloudProfile.score || 0;
-      solves = cloudProfile.solves || 0;
+      let dedupXp = 0;
+      let dedupCount = 0;
+      const fallbackSolvedByMode = { practice: [], interview: [], real_world: [] };
+      if (Array.isArray(cloudSolves)) {
+        const pairBest = new Map();
+        cloudSolves.forEach((r) => {
+          if (r.problem_id === null || r.problem_id === undefined) return;
+          const normMode = String(r.mode || "practice").toLowerCase();
+          if (fallbackSolvedByMode[normMode]) {
+            fallbackSolvedByMode[normMode].push(Number(r.problem_id));
+          }
+          const key = `${normMode}:${r.problem_id}`;
+          const pts = Math.max(0, Number(r.best_points || 0));
+          if (!pairBest.has(key) || pts > pairBest.get(key)) {
+            pairBest.set(key, pts);
+          }
+        });
+        dedupCount = pairBest.size;
+        pairBest.forEach((pts) => {
+          dedupXp += pts;
+        });
+        applySolvedIdsByMode(fallbackSolvedByMode);
+      }
+      score = Math.max(Number(cloudProfile.score || 0), dedupXp);
+      solves = Math.max(Number(cloudProfile.solves || 0), dedupCount);
       if (
         Array.isArray(cloudSolves) &&
         typeof computeIstStreakFromSolveDates === "function"
@@ -556,11 +678,33 @@ function getWorkspaceDifficultyMeta(rawDiff) {
   };
 }
 
+function getResolvedSequenceIndex(list = problemSequence) {
+  if (!Array.isArray(list) || list.length === 0) {
+    return currentProblemIndex;
+  }
+  if (
+    currentProblem &&
+    currentProblem.id !== undefined &&
+    currentProblem.id !== null
+  ) {
+    const matchedIdx = list.findIndex(
+      (p) => Number(p.id) === Number(currentProblem.id),
+    );
+    if (matchedIdx !== -1) {
+      currentSeqIndex = matchedIdx;
+      return matchedIdx;
+    }
+  }
+  return Math.max(0, Math.min(currentSeqIndex, list.length - 1));
+}
+
 function renderProblemSequence() {
   const container = document.getElementById("problem-sequence-list");
   const list = problemSequence.length > 0 ? problemSequence : PROBLEMS;
   const activeIdx =
-    problemSequence.length > 0 ? currentSeqIndex : currentProblemIndex;
+    problemSequence.length > 0
+      ? getResolvedSequenceIndex(problemSequence)
+      : currentProblemIndex;
 
   if (container && !container.classList.contains("hidden")) {
     container.innerHTML = list
@@ -600,8 +744,7 @@ function renderProblemSequence() {
   }
 
   const progEl = document.getElementById("seq-progress");
-  const idx =
-    problemSequence.length > 0 ? currentSeqIndex : currentProblemIndex;
+  const idx = activeIdx;
   const total = list.length;
   if (progEl) {
     progEl.textContent = total > 0 ? `${idx + 1} / ${total}` : "0 / 0";
@@ -1005,17 +1148,31 @@ async function fetchProblemSequence(
     const data = await res.json();
 
     const localSolvedMap = getSolvedMap();
-    problemSequence = (data.problems || []).map((p) => ({
-      ...p,
-      solved: Boolean(p.solved) || Boolean(localSolvedMap[String(p.id)]),
-    }));
+    const cloudModeSet = cloudSolvedIdsByMode[mode] || new Set();
+    problemSequence = (data.problems || []).map((p) => {
+      const pid = Number(p.id);
+      const isSolved =
+        Boolean(p.solved) ||
+        cloudModeSet.has(pid) ||
+        Boolean(localSolvedMap[String(p.id)]);
+      if (isSolved && Number.isFinite(pid)) {
+        cloudModeSet.add(pid);
+      }
+      return {
+        ...p,
+        solved: isSolved,
+      };
+    });
 
     const drawerCount = document.getElementById("drawer-count");
     if (drawerCount)
       drawerCount.textContent = `${data.total} Challenges (Sequential)`;
 
-    renderDrawerRows(problemSequence);
+    renderDrawerRows(getFilteredDrawerList());
     renderProblemSequence();
+    if (currentProblem) {
+      updateProblemSolvedBadge(currentProblem);
+    }
 
     if (autoLoadFirst && problemSequence.length > 0) {
       const firstUnsolvedIdx = problemSequence.findIndex((p) => !p.solved);
@@ -1214,8 +1371,9 @@ window.jumpToProblemById = jumpToProblemById;
 
 function loadNextProblem() {
   if (problemSequence.length > 0) {
-    if (currentSeqIndex + 1 < problemSequence.length) {
-      loadSequentialProblem(currentSeqIndex + 1);
+    const idx = getResolvedSequenceIndex(problemSequence);
+    if (idx + 1 < problemSequence.length) {
+      loadSequentialProblem(idx + 1);
     }
     return;
   }
@@ -1227,8 +1385,9 @@ window.loadNextProblem = loadNextProblem;
 
 function loadPrevProblem() {
   if (problemSequence.length > 0) {
-    if (currentSeqIndex - 1 >= 0) {
-      loadSequentialProblem(currentSeqIndex - 1);
+    const idx = getResolvedSequenceIndex(problemSequence);
+    if (idx - 1 >= 0) {
+      loadSequentialProblem(idx - 1);
     }
     return;
   }
@@ -1465,9 +1624,15 @@ function updateMetrics() {
   const scoreEl = document.getElementById("score-count");
   if (streakEl) streakEl.textContent = streak;
   if (scoreEl) scoreEl.textContent = score;
-  localStorage.setItem("lintiq_streak", streak);
-  localStorage.setItem("lintiq_score", score);
-  localStorage.setItem("lintiq_solves", solves);
+  try {
+    localStorage.setItem("lintiq_streak", streak);
+    localStorage.setItem("lintiq_score", score);
+    localStorage.setItem("lintiq_solves", solves);
+    if (currentUser?.id) {
+      localStorage.setItem("lintiq_active_user_id", String(currentUser.id));
+    }
+    localStorage.setItem("lintiq_stats_updated_at", String(Date.now()));
+  } catch (_) {}
 }
 
 function saveLastActiveProblem(problem) {
@@ -1545,8 +1710,35 @@ function getSampleInput() {
 
 function normalizeOutput(text) {
   return String(text ?? "")
-    .replace(/\r\n/g, "\n")
+    .replace(/\r\n?/g, "\n")
     .trim();
+}
+
+function normalizeStdinForSampleMatch(text) {
+  return String(text ?? "")
+    .replace(/\r\n?/g, "\n")
+    .trim()
+    .replace(/\s+/g, " ");
+}
+
+function findMatchingSampleTestCase(stdinText) {
+  const normInput = normalizeStdinForSampleMatch(stdinText);
+  if (!normInput) return null;
+  const cases = Array.isArray(currentProblem?.test_cases)
+    ? currentProblem.test_cases
+    : [];
+  for (let i = 0; i < cases.length; i++) {
+    const tc = cases[i];
+    if (!tc) continue;
+    if (
+      normalizeStdinForSampleMatch(tc.input) === normInput &&
+      tc.expected_output !== undefined &&
+      tc.expected_output !== null
+    ) {
+      return { index: i + 1, testCase: tc };
+    }
+  }
+  return null;
 }
 
 function updateStdinBadge() {
@@ -1555,14 +1747,13 @@ function updateStdinBadge() {
   if (!inputEl || !badgeEl) return;
 
   const val = inputEl.value;
-  const sampleTc = getSampleTestCase();
-  const sample = sampleTc ? String(sampleTc.input ?? "") : "";
+  const match = findMatchingSampleTestCase(val);
 
-  if (sampleTc && val === sample) {
-    badgeEl.textContent = "Sample #1";
+  if (match) {
+    badgeEl.textContent = `Sample #${match.index}`;
     badgeEl.className =
       "px-1.5 py-0.2 rounded bg-zinc-800 text-sky-400 border border-zinc-700 text-[10px]";
-  } else if (val === "") {
+  } else if (val.trim() === "") {
     badgeEl.textContent = "Empty";
     badgeEl.className =
       "px-1.5 py-0.2 rounded bg-zinc-800 text-zinc-400 border border-zinc-700 text-[10px]";
@@ -1588,6 +1779,8 @@ function fillSampleInput() {
   const inputEl = document.getElementById("custom-stdin");
   if (!inputEl) return;
   inputEl.value = getSampleInput();
+  const expectedEl = document.getElementById("custom-expected-output");
+  if (expectedEl) expectedEl.value = "";
   updateStdinBadge();
   toggleCustomInput(true);
 }
@@ -1596,6 +1789,8 @@ function clearCustomInput() {
   const inputEl = document.getElementById("custom-stdin");
   if (!inputEl) return;
   inputEl.value = "";
+  const expectedEl = document.getElementById("custom-expected-output");
+  if (expectedEl) expectedEl.value = "";
   updateStdinBadge();
   toggleCustomInput(true);
   inputEl.focus();
@@ -1668,17 +1863,179 @@ function isProblemCurrentlySolved(problem) {
   return Boolean(solvedMap[String(problem.id)]);
 }
 
-function normalizeCodeForPatchCheck(code) {
-  return String(code ?? "")
-    .replace(/\r\n/g, "\n")
-    .split("\n")
-    .map((line) => line.replace(/\s+$/, ""))
-    .filter((line) => line.trim() !== "" && !line.trimStart().startsWith("#"));
+function stripLanguageCommentsForPatch(code, language = "python") {
+  const working = String(code ?? "").replace(/\r\n?/g, "\n");
+  const lang = String(language || "python").trim().toLowerCase();
+  if (lang === "python" || lang === "python3") {
+    let out = "";
+    let i = 0;
+    const n = working.length;
+    let tripleDelim = null;
+    let singleDelim = null;
+    let inComment = false;
+    while (i < n) {
+      const ch = working[i];
+      if (inComment) {
+        if (ch === "\n") {
+          inComment = false;
+          out += "\n";
+        }
+        i++;
+        continue;
+      }
+      if (tripleDelim !== null) {
+        if (ch === "\\" && i + 1 < n) {
+          out += ch + working[i + 1];
+          i += 2;
+          continue;
+        }
+        if (working.startsWith(tripleDelim, i)) {
+          out += tripleDelim;
+          tripleDelim = null;
+          i += 3;
+          continue;
+        }
+        out += ch;
+        i++;
+        continue;
+      }
+      if (singleDelim !== null) {
+        if (ch === "\\" && i + 1 < n) {
+          out += ch + working[i + 1];
+          i += 2;
+          continue;
+        }
+        if (ch === singleDelim) {
+          singleDelim = null;
+        } else if (ch === "\n") {
+          singleDelim = null;
+        }
+        out += ch;
+        i++;
+        continue;
+      }
+      if (working.startsWith("'''", i) || working.startsWith('"""', i)) {
+        tripleDelim = working.slice(i, i + 3);
+        out += tripleDelim;
+        i += 3;
+        continue;
+      }
+      if (ch === "'" || ch === '"') {
+        singleDelim = ch;
+        out += ch;
+        i++;
+        continue;
+      }
+      if (ch === "#") {
+        inComment = true;
+        i++;
+        continue;
+      }
+      out += ch;
+      i++;
+    }
+    return out;
+  }
+
+  if (["java", "cpp", "c++", "javascript", "js", "typescript", "ts", "go", "golang"].includes(lang)) {
+    let out = "";
+    let state = null;
+    let i = 0;
+    const n = working.length;
+    while (i < n) {
+      const ch = working[i];
+      const nxt = i + 1 < n ? working[i + 1] : "";
+      if (state === "line") {
+        if (ch === "\n") {
+          state = null;
+          out += "\n";
+        }
+        i++;
+        continue;
+      }
+      if (state === "block") {
+        if (ch === "*" && nxt === "/") {
+          state = null;
+          i += 2;
+        } else {
+          if (ch === "\n") out += "\n";
+          i++;
+        }
+        continue;
+      }
+      if (state === "'" || state === '"' || state === "`") {
+        out += ch;
+        if (ch === "\\" && i + 1 < n) {
+          out += nxt;
+          i += 2;
+          continue;
+        }
+        if (ch === state) {
+          state = null;
+        }
+        i++;
+        continue;
+      }
+      if (ch === "/" && nxt === "/") {
+        state = "line";
+        i += 2;
+        continue;
+      }
+      if (ch === "/" && nxt === "*") {
+        state = "block";
+        i += 2;
+        continue;
+      }
+      if (ch === "'" || ch === '"' || ch === "`") {
+        state = ch;
+        out += ch;
+        i++;
+        continue;
+      }
+      out += ch;
+      i++;
+    }
+    return out;
+  }
+
+  return working;
 }
 
-function computeMinimalPatchDiffStats(originalCode, submittedCode) {
-  const origLines = normalizeCodeForPatchCheck(originalCode);
-  const subLines = normalizeCodeForPatchCheck(submittedCode);
+function normalizeCodeForPatchCheck(code, language = "python") {
+  const commentFree = stripLanguageCommentsForPatch(code, language);
+  return commentFree
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((line) => line.replace(/\s+$/, ""))
+    .filter((line) => line.trim() !== "");
+}
+
+function _findLongestMatchingBlock(a, b, alo, ahi, blo, bhi) {
+  let bestI = alo;
+  let bestJ = blo;
+  let bestSize = 0;
+  let j2len = new Map();
+  for (let i = alo; i < ahi; i++) {
+    const newj2len = new Map();
+    for (let j = blo; j < bhi; j++) {
+      if (a[i] === b[j]) {
+        const k = (j2len.get(j - 1) || 0) + 1;
+        newj2len.set(j, k);
+        if (k > bestSize) {
+          bestI = i - k + 1;
+          bestJ = j - k + 1;
+          bestSize = k;
+        }
+      }
+    }
+    j2len = newj2len;
+  }
+  return [bestI, bestJ, bestSize];
+}
+
+function computeMinimalPatchDiffStats(originalCode, submittedCode, language = "python") {
+  const origLines = normalizeCodeForPatchCheck(originalCode, language);
+  const subLines = normalizeCodeForPatchCheck(submittedCode, language);
   const maxAllowed = Math.max(3, Math.ceil(origLines.length * 0.4));
 
   if (origLines.length === 0) {
@@ -1690,37 +2047,28 @@ function computeMinimalPatchDiffStats(originalCode, submittedCode) {
 
   const n = origLines.length;
   const m = subLines.length;
-  const dp = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
-  for (let i = n - 1; i >= 0; i--) {
-    for (let j = m - 1; j >= 0; j--) {
-      if (origLines[i] === subLines[j]) {
-        dp[i][j] = 1 + dp[i + 1][j + 1];
-      } else {
-        dp[i][j] = dp[i + 1][j] >= dp[i][j + 1] ? dp[i + 1][j] : dp[i][j + 1];
-      }
+  const queue = [[0, n, 0, m]];
+  const matchingBlocks = [];
+  while (queue.length > 0) {
+    const [alo, ahi, blo, bhi] = queue.pop();
+    const [i, j, k] = _findLongestMatchingBlock(origLines, subLines, alo, ahi, blo, bhi);
+    if (k > 0) {
+      matchingBlocks.push([i, j, k]);
+      if (alo < i && blo < j) queue.push([alo, i, blo, j]);
+      if (i + k < ahi && j + k < bhi) queue.push([i + k, ahi, j + k, bhi]);
     }
   }
+  matchingBlocks.sort((x, y) => x[0] - y[0] || x[1] - y[1]);
 
-  let i = 0;
-  let j = 0;
-  let prevI = -1;
-  let prevJ = -1;
+  let prevI = 0;
+  let prevJ = 0;
   let changedLines = 0;
-
-  while (i < n && j < m) {
-    if (origLines[i] === subLines[j]) {
-      changedLines += Math.max(i - prevI - 1, j - prevJ - 1);
-      prevI = i;
-      prevJ = j;
-      i++;
-      j++;
-    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
-      i++;
-    } else {
-      j++;
-    }
+  for (const [mi, mj, size] of matchingBlocks) {
+    changedLines += Math.max(mi - prevI, mj - prevJ);
+    prevI = mi + size;
+    prevJ = mj + size;
   }
-  changedLines += Math.max(n - prevI - 1, m - prevJ - 1);
+  changedLines += Math.max(n - prevI, m - prevJ);
 
   return { changedLines, maxAllowed, isEmpty: false };
 }
@@ -1740,6 +2088,7 @@ function updatePatchBudgetBadge() {
   const { changedLines, maxAllowed, isEmpty } = computeMinimalPatchDiffStats(
     starter,
     currentCode,
+    lang,
   );
 
   pill.textContent = `Patch: ${changedLines}/${maxAllowed} lines`;
@@ -2734,7 +3083,7 @@ function renderProblemExamples(problem) {
         : '<span class="text-zinc-500 italic">(empty)</span>';
 
       return `
-        <div class="rounded-lg bg-[#0d1118] border border-white/[0.07] border-l-2 border-l-emerald-500/60 p-3 space-y-2">
+        <div class="rounded-lg bg-[#0d1118] border border-white/[0.07] border-l-2 border-l-emerald-500/60 p-2.5 space-y-1">
           <div class="flex items-center justify-between gap-2">
             <span class="text-xs font-semibold text-zinc-200">Example ${idx + 1}</span>
             <button
@@ -2746,7 +3095,7 @@ function renderProblemExamples(problem) {
               Use Input
             </button>
           </div>
-          <div class="font-mono text-xs space-y-1.5 leading-relaxed">
+          <div class="font-mono text-xs space-y-1 leading-snug">
             <div class="flex items-start gap-2">
               <span class="text-zinc-500 font-semibold shrink-0 select-none">Input:</span>
               <pre class="text-zinc-200 whitespace-pre-wrap break-all m-0">${displayIn}</pre>
@@ -2773,6 +3122,8 @@ window.useExampleTestCase = function (idx) {
     stdinEl.value = String(tc.input ?? "");
     updateStdinBadge();
   }
+  const expectedEl = document.getElementById("custom-expected-output");
+  if (expectedEl) expectedEl.value = "";
   if (typeof switchTrayTab === "function") switchTrayTab("testcase");
 };
 
@@ -2796,6 +3147,9 @@ function renderProblem(problem, customConsoleMsg = null) {
 
   currentProblem = problem;
   window.currentProblem = problem;
+  if (typeof window.loadWorkspaceNotesForProblem === "function") {
+    window.loadWorkspaceNotesForProblem(problem);
+  }
   hideCopyDiffButton();
 
   // Persist active session for problem-directory.html & update browser URL
@@ -2809,6 +3163,8 @@ function renderProblem(problem, customConsoleMsg = null) {
   if (problemIdEl) problemIdEl.textContent = `${problem.id}`;
   document.getElementById("problem-title").textContent =
     `${problem.id}. ${problem.title}`;
+  updateProblemSolvedBadge(problem);
+  renderProblemSequence();
   document.getElementById("problem-desc").innerHTML = isLocked
     ? '<span class="text-amber-300/90">Start your timed interview session to reveal the challenge prompt, source code, and test cases.</span>'
     : formatProblemDescriptionHtml(problem.description);
@@ -2878,6 +3234,8 @@ function renderProblem(problem, customConsoleMsg = null) {
     stdinEl.value = "";
     updateStdinBadge();
   }
+  const expectedEl = document.getElementById("custom-expected-output");
+  if (expectedEl) expectedEl.value = "";
 
   const targetLang = (problem.language || "python").toLowerCase();
   currentLanguage = targetLang;
@@ -3060,6 +3418,31 @@ async function runTestCode() {
   const now = Date.now();
   if (now < testRunCooldownUntil) return;
 
+  const stdinEl = document.getElementById("custom-stdin");
+  const expectedOutputEl = document.getElementById("custom-expected-output");
+  const sampleTc = getSampleTestCase();
+  const sampleInput = sampleTc ? String(sampleTc.input ?? "") : "";
+  const stdinVal = stdinEl ? stdinEl.value : sampleInput;
+  const consoleEl = document.getElementById("console-output");
+
+  if (stdinVal.trim() === "") {
+    hideCopyDiffButton();
+    document.getElementById("console-action-bar")?.classList.add("hidden");
+    setSandboxStatusTag(
+      "Empty Testcase",
+      "text-[10px] font-mono bg-amber-500/15 text-amber-400 px-1.5 py-0.2 rounded",
+    );
+    if (consoleEl) {
+      consoleEl.innerHTML =
+        '<strong class="font-semibold text-rose-400">Testcase is empty.</strong>\n' +
+        '<span class="block text-xs text-zinc-400 mt-1">Enter custom input or click "Use Sample" to load Example 1.</span>';
+    }
+    if (typeof window.switchTrayTab === "function") {
+      window.switchTrayTab("output");
+    }
+    return;
+  }
+
   const prefs =
     JSON.parse(localStorage.getItem("lintiq_editor_prefs_v1") || "null") || {};
   const timerStatusText = (
@@ -3074,24 +3457,13 @@ async function runTestCode() {
   }
 
   const userCode = monacoEditor.getValue();
-  const stdinEl = document.getElementById("custom-stdin");
-  const sampleTc = getSampleTestCase();
-  const sampleInput = sampleTc ? String(sampleTc.input ?? "") : "";
-  const stdinVal = stdinEl ? stdinEl.value : sampleInput;
+  const sampleMatch = findMatchingSampleTestCase(stdinVal);
+  const matchedSampleTc = sampleMatch ? sampleMatch.testCase : null;
+  const isSampleMode = Boolean(sampleMatch);
+  const modeLabel = sampleMatch ? `Sample #${sampleMatch.index}` : "Custom";
+  const customExpectedRaw = expectedOutputEl ? expectedOutputEl.value : "";
+  const hasCustomExpected = !isSampleMode && customExpectedRaw.trim() !== "";
 
-  const isSampleMode = Boolean(
-    sampleTc &&
-    stdinVal === sampleInput &&
-    sampleTc.expected_output !== undefined &&
-    sampleTc.expected_output !== null,
-  );
-  const modeLabel = isSampleMode
-    ? "Sample #1"
-    : stdinVal === ""
-      ? "Empty"
-      : "Custom";
-
-  const consoleEl = document.getElementById("console-output");
   const testBtn = document.getElementById("btn-test-run");
   const submitBtn = document.getElementById("btn-submit");
 
@@ -3148,14 +3520,14 @@ async function runTestCode() {
 
     const msText = data.runtime_ms ? `${data.runtime_ms}ms` : "<1ms";
     const stdoutRaw = String(data.stdout || "")
-      .replace(/\r\n/g, "\n")
+      .replace(/\r\n?/g, "\n")
       .replace(/\s+$/, "");
     const stderrTrimmed = String(data.stderr || "").trim();
 
     if (data.ok) {
-      if (isSampleMode) {
+      if (isSampleMode && matchedSampleTc) {
         const actualNorm = normalizeOutput(data.stdout);
-        const expectedNorm = normalizeOutput(sampleTc.expected_output);
+        const expectedNorm = normalizeOutput(matchedSampleTc.expected_output);
 
         if (actualNorm === expectedNorm) {
           setSandboxStatusTag(
@@ -3164,7 +3536,7 @@ async function runTestCode() {
           );
 
           const lines = [
-            `✓ SAMPLE #1 PASSED (⚡ ${msText} | Streak safe)`,
+            `✓ SAMPLE #${sampleMatch.index} PASSED (⚡ ${msText} | Streak safe)`,
             `Output:\n${actualNorm || "(Empty output)"}`,
           ];
           if (stderrTrimmed) {
@@ -3184,7 +3556,7 @@ async function runTestCode() {
           );
 
           const lines = [
-            `SAMPLE #1 FAILED (⚡ ${msText} | Streak safe)`,
+            `SAMPLE #${sampleMatch.index} FAILED (⚡ ${msText} | Streak safe)`,
             `Input:\n${stdinVal || "(Empty)"}`,
             `Expected:\n${expectedNorm || "(Empty)"}`,
             `Your Output:\n${actualNorm || "(No stdout printed)"}`,
@@ -3194,6 +3566,48 @@ async function runTestCode() {
           }
           if (data.patch_warning) {
             lines.push(`${data.patch_warning}`);
+          }
+          if (consoleEl) consoleEl.textContent = lines.join("\n\n");
+        }
+      } else if (hasCustomExpected) {
+        const actualNorm = normalizeOutput(data.stdout);
+        const expectedNorm = normalizeOutput(customExpectedRaw);
+
+        if (actualNorm === expectedNorm) {
+          setSandboxStatusTag(
+            "Custom Passed",
+            "text-[10px] font-mono bg-emerald-500/15 text-emerald-400 px-1.5 py-0.2 rounded",
+          );
+
+          const lines = [
+            `✓ CUSTOM TEST PASSED (⚡ ${msText} | Streak safe)`,
+            `Output:\n${actualNorm || "(Empty output)"}`,
+            `Expected:\n${expectedNorm}`,
+          ];
+          if (stderrTrimmed) {
+            lines.push(`STDERR:\n${stderrTrimmed}`);
+          }
+          if (data.patch_warning) {
+            lines.push(`⚠ ${data.patch_warning}`);
+          }
+          if (consoleEl) consoleEl.textContent = lines.join("\n\n");
+        } else {
+          setSandboxStatusTag(
+            "Custom Failed",
+            "text-[10px] font-mono bg-rose-500/15 text-rose-400 px-1.5 py-0.2 rounded",
+          );
+
+          const lines = [
+            `✖ CUSTOM TEST FAILED (⚡ ${msText} | Streak safe)`,
+            `Input:\n${stdinVal}`,
+            `Expected:\n${expectedNorm}`,
+            `Your Output:\n${actualNorm || "(No stdout printed)"}`,
+          ];
+          if (stderrTrimmed) {
+            lines.push(`STDERR:\n${stderrTrimmed}`);
+          }
+          if (data.patch_warning) {
+            lines.push(`⚠ ${data.patch_warning}`);
           }
           if (consoleEl) consoleEl.textContent = lines.join("\n\n");
         }
@@ -3211,7 +3625,12 @@ async function runTestCode() {
         if (data.patch_warning) {
           lines.push(`\n⚠ ${data.patch_warning}`);
         }
-        if (consoleEl) consoleEl.textContent = lines.join("\n");
+        if (consoleEl) {
+          const safeMain = typeof escapeHtml === "function" ? escapeHtml(lines.join("\n")) : lines.join("\n");
+          consoleEl.innerHTML =
+            `${safeMain}\n` +
+            '<span class="block text-xs text-zinc-400 mt-2">Custom input mode — no expected output provided for comparison.</span>';
+        }
       }
     } else {
       setSandboxStatusTag(
@@ -3382,10 +3801,23 @@ async function submitPatch() {
       lastSolveDurationSeconds =
         solveDurationSnapshot > 0 ? solveDurationSnapshot : null;
       currentProblemSolved = true;
+      currentProblem.solved = true;
       canAnalyzeCurrentPatch = true;
       lastPassingPatchCode = userCode;
+      updateProblemSolvedBadge(currentProblem);
       updateSharePatchButtonState();
       updateAnalyzePatchButtonState();
+      const activeModeForSolved = getWorkspaceMode();
+      const solvedPidNum = Number(currentProblem.id);
+      if (Number.isFinite(solvedPidNum)) {
+        cloudSolvedIdsByMode[activeModeForSolved]?.add(solvedPidNum);
+        const seqEntry = Array.isArray(problemSequence)
+          ? problemSequence.find((p) => Number(p.id) === solvedPidNum)
+          : null;
+        if (seqEntry) seqEntry.solved = true;
+        renderDrawerRows(getFilteredDrawerList());
+        renderProblemSequence();
+      }
       const grade = pm ? pm.grade : "Refactor";
       const runtimeMs = pm ? pm.runtime_ms : result.runtime_ms || null;
 
@@ -3404,8 +3836,12 @@ async function submitPatch() {
         streak = Number(
           result.profile.current_streak ?? result.profile.streak ?? 0,
         );
-        score = Number(result.profile.score || 0);
-        solves = Number(result.profile.solves || 0);
+        score = Number(
+          result.profile.total_xp ?? result.profile.score ?? score ?? 0,
+        );
+        solves = Number(
+          result.profile.total_solved ?? result.profile.solves ?? solves ?? 0,
+        );
         const { todayStr } =
           typeof getIstDateKeys === "function"
             ? getIstDateKeys()
@@ -3486,6 +3922,9 @@ async function submitPatch() {
 
       updateMetrics();
       recordLintIQSolve(serverElapsed, true, runtimeMs);
+      if (typeof window.syncSettingsModalAuth === "function") {
+        window.syncSettingsModalAuth();
+      }
       window.showSolveComplexityPop?.({
         code: userCode,
         language: currentLanguage || currentProblem?.language || "python",
@@ -3567,11 +4006,20 @@ async function submitPatch() {
   const urlParams = new URLSearchParams(window.location.search);
   getWorkspaceMode();
 
-  const rawId = urlParams.get("id") || "";
-  const requestedId = /^\d+$/.test(rawId.trim())
+  const rawId = urlParams.get("id") || urlParams.get("problem") || "";
+  const parsedRequestedId = /^\d+$/.test(rawId.trim())
     ? parseInt(rawId.trim(), 10)
     : NaN;
   const requestedAi = urlParams.get("ai") === "1";
+  const resumeProblemId =
+    !requestedAi && !Number.isFinite(parsedRequestedId)
+      ? getSavedLastActiveProblemId()
+      : null;
+  const requestedId = Number.isFinite(parsedRequestedId)
+    ? parsedRequestedId
+    : Number.isFinite(resumeProblemId)
+      ? resumeProblemId
+      : NaN;
   const allowedCats = new Set(
     Array.from(document.querySelectorAll(".cat-pill"))
       .map((b) => b.getAttribute("data-cat"))
@@ -3633,6 +4081,7 @@ async function submitPatch() {
         {};
 
       try {
+        const editorFontSize = savedPrefs.fontSize || 13;
         monacoEditor = monaco.editor.create(
           document.getElementById("editor-container"),
           {
@@ -3641,7 +4090,8 @@ async function submitPatch() {
             theme: document.documentElement.classList.contains("lintiq-day")
               ? "vs"
               : "vs-dark",
-            fontSize: savedPrefs.fontSize || 14,
+            fontSize: editorFontSize,
+            lineHeight: Math.round(editorFontSize * 1.46),
             tabSize: savedPrefs.tabSize || 4,
             insertSpaces: true,
             minimap: { enabled: Boolean(savedPrefs.minimap) },
@@ -3656,7 +4106,7 @@ async function submitPatch() {
               verticalScrollbarSize: 0,
               useShadows: false,
             },
-            padding: { top: 12, bottom: 12 },
+            padding: { top: 8, bottom: 8 },
           },
         );
       } catch (err) {

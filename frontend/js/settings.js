@@ -21,6 +21,7 @@ const RUNTIME_LABELS = {
 };
 
 let settingsChartInstance = null;
+let lastLoadedCloudStats = null;
 
 function getSettingsProfileKey() {
   const uid = currentUser?.id || "guest";
@@ -32,19 +33,66 @@ function getSettingsMetricsKey() {
 }
 
 function getDefaultProfile() {
+  if (typeof window.buildDefaultProfileSettings === "function") {
+    return window.buildDefaultProfileSettings(currentUser || null);
+  }
   const user = currentUser || null;
-  const fullName = user ? getDisplayUsername(user) : "Guest Engineer";
-  const email = user?.email || "";
-  const github = user?.user_metadata?.user_name || "";
   return {
-    full_name: fullName,
-    github,
-    email,
+    full_name: user && typeof getDisplayUsername === "function" ? getDisplayUsername(user) : "Guest Engineer",
+    github: "",
+    email: user?.email || "",
     location: "",
     bio: "LeeIQ Bug Hunter",
-    website: github ? `https://github.com/${github}` : "",
+    website: "",
     language: "python",
   };
+}
+
+function clearSettingsValidationErrors() {
+  const fieldMap = {
+    full_name: ["input-fullname", "err-fullname"],
+    github: ["input-github", "err-github"],
+    location: ["input-location", "err-location"],
+    bio: ["input-bio", "err-bio"],
+    website: ["input-website", "err-website"],
+  };
+  Object.values(fieldMap).forEach(([inputId, errId]) => {
+    const inputEl = document.getElementById(inputId);
+    const errEl = document.getElementById(errId);
+    if (inputEl) inputEl.classList.remove("border-rose-500/70", "focus:border-rose-400");
+    if (errEl) {
+      errEl.textContent = "";
+      errEl.classList.add("hidden");
+    }
+  });
+}
+
+function showSettingsValidationErrors(errors) {
+  const fieldMap = {
+    full_name: ["input-fullname", "err-fullname"],
+    github: ["input-github", "err-github"],
+    location: ["input-location", "err-location"],
+    bio: ["input-bio", "err-bio"],
+    website: ["input-website", "err-website"],
+  };
+  let firstInvalid = null;
+  Object.entries(errors || {}).forEach(([field, message]) => {
+    const pair = fieldMap[field];
+    if (!pair) return;
+    const inputEl = document.getElementById(pair[0]);
+    const errEl = document.getElementById(pair[1]);
+    if (inputEl) {
+      inputEl.classList.add("border-rose-500/70", "focus:border-rose-400");
+      if (!firstInvalid) firstInvalid = inputEl;
+    }
+    if (errEl) {
+      errEl.textContent = message;
+      errEl.classList.remove("hidden");
+    }
+  });
+  if (firstInvalid && typeof firstInvalid.focus === "function") {
+    firstInvalid.focus();
+  }
 }
 
 function getDefaultMetrics() {
@@ -88,9 +136,12 @@ function updateProfileCardUI(profile, cloudStats = null) {
   if (el("card-primary-stack")) el("card-primary-stack").textContent = RUNTIME_LABELS[profile.language] || "Python 3.11";
   if (el("card-location")) el("card-location").textContent = profile.location || "Not set";
 
-  const score = cloudStats?.score ?? parseInt(localStorage.getItem("lintiq_score") || "0", 10);
-  const solves = cloudStats?.solves ?? parseInt(localStorage.getItem("lintiq_solves") || "0", 10);
-  const streak = cloudStats?.streak ?? parseInt(localStorage.getItem("lintiq_streak") || "0", 10);
+  const rawScore = cloudStats?.total_xp ?? cloudStats?.score ?? localStorage.getItem("lintiq_score") ?? 0;
+  const rawSolves = cloudStats?.total_solved ?? cloudStats?.solves ?? localStorage.getItem("lintiq_solves") ?? 0;
+  const rawStreak = cloudStats?.current_streak ?? cloudStats?.streak ?? localStorage.getItem("lintiq_streak") ?? 0;
+  const score = Number.isFinite(Number(rawScore)) ? Number(rawScore) : 0;
+  const solves = Number.isFinite(Number(rawSolves)) ? Number(rawSolves) : 0;
+  const streak = Number.isFinite(Number(rawStreak)) ? Number(rawStreak) : 0;
 
   if (el("card-rank-tier")) el("card-rank-tier").textContent = `★ ${computeRankTier(score)}`;
   if (el("card-solved-count")) el("card-solved-count").textContent = `${Number(solves)} bugs`;
@@ -125,26 +176,53 @@ async function initProfileSettingsPage() {
 
   const defaults = getDefaultProfile();
   const saved = readLocalJson(getSettingsProfileKey(), null);
-  const profile = saved ? { ...defaults, ...saved } : defaults;
+  const profile = saved ? { ...defaults, ...saved, email: defaults.email || saved.email || "" } : defaults;
 
-  if (el("input-fullname")) el("input-fullname").value = profile.full_name || "";
-  if (el("input-github")) el("input-github").value = profile.github || "";
-  if (el("input-email")) el("input-email").value = profile.email || "";
-  if (el("input-location")) el("input-location").value = profile.location || "";
-  if (el("input-bio")) el("input-bio").value = profile.bio || "";
-  if (el("input-website")) el("input-website").value = profile.website || "";
-  if (el("input-lang")) el("input-lang").value = RUNTIME_LABELS[profile.language] ? profile.language : "python";
+  const populateInputs = (p) => {
+    if (el("input-fullname")) el("input-fullname").value = p.full_name || "";
+    if (el("input-github")) el("input-github").value = p.github || "";
+    if (el("input-email")) {
+      el("input-email").value = defaults.email || p.email || "";
+      el("input-email").readOnly = true;
+      el("input-email").disabled = true;
+    }
+    if (el("input-location")) el("input-location").value = p.location || "";
+    if (el("input-bio")) el("input-bio").value = p.bio || "";
+    if (el("input-website")) el("input-website").value = p.website || "";
+    if (el("input-lang")) el("input-lang").value = RUNTIME_LABELS[p.language] ? p.language : "python";
+  };
 
+  clearSettingsValidationErrors();
+  populateInputs(profile);
   updateProfileCardUI(profile);
 
   if (currentUser?.id && currentSession?.access_token) {
     try {
       const res = await fetch(`${API}/api/profile/me`, {
+        cache: "no-store",
         headers: { Authorization: `Bearer ${currentSession.access_token}` },
       });
       if (res.ok) {
         const cloudProfile = await res.json();
-        updateProfileCardUI(profile, cloudProfile);
+        lastLoadedCloudStats = cloudProfile;
+        try {
+          localStorage.setItem("lintiq_score", String(Number(cloudProfile.total_xp ?? cloudProfile.score ?? 0)));
+          localStorage.setItem("lintiq_solves", String(Number(cloudProfile.total_solved ?? cloudProfile.solves ?? 0)));
+          localStorage.setItem("lintiq_streak", String(Number(cloudProfile.current_streak ?? cloudProfile.streak ?? 0)));
+          localStorage.setItem("lintiq_active_user_id", String(currentUser.id));
+        } catch (_) {}
+        const mergedProfile = {
+          ...profile,
+          full_name: cloudProfile.full_name || profile.full_name,
+          email: cloudProfile.email || defaults.email || "",
+          github: cloudProfile.github_username ?? profile.github ?? "",
+          location: cloudProfile.location ?? profile.location ?? "",
+          bio: cloudProfile.bio || profile.bio || "LeeIQ Bug Hunter",
+          website: cloudProfile.portfolio_url ?? profile.website ?? "",
+          language: cloudProfile.preferred_language || profile.language || "python",
+        };
+        populateInputs(mergedProfile);
+        updateProfileCardUI(mergedProfile, cloudProfile);
       }
     } catch (err) {
       console.warn("Profile cloud stats lookup skipped:", err);
@@ -152,26 +230,90 @@ async function initProfileSettingsPage() {
   }
 }
 
-function saveSettingsProfile(event) {
+async function saveSettingsProfile(event) {
   if (event) event.preventDefault();
   const el = (id) => document.getElementById(id);
-  const payload = {
-    full_name: el("input-fullname")?.value.trim() || "Guest Engineer",
-    github: el("input-github")?.value.trim() || "",
-    email: el("input-email")?.value.trim() || "",
-    location: el("input-location")?.value.trim() || "",
-    bio: el("input-bio")?.value.trim() || "LeeIQ Bug Hunter",
-    website: el("input-website")?.value.trim() || "",
+  const statusEl = el("profile-save-status");
+  clearSettingsValidationErrors();
+
+  const rawInput = {
+    full_name: el("input-fullname")?.value,
+    github: el("input-github")?.value,
+    location: el("input-location")?.value,
+    bio: el("input-bio")?.value,
+    website: el("input-website")?.value,
     language: el("input-lang")?.value || "python",
   };
 
-  localStorage.setItem(getSettingsProfileKey(), JSON.stringify(payload));
-  updateProfileCardUI(payload);
+  const validation =
+    typeof window.validateProfileSettingsInput === "function"
+      ? window.validateProfileSettingsInput(rawInput)
+      : { valid: true, errors: {}, cleaned: rawInput };
 
-  const statusEl = el("profile-save-status");
+  if (!validation.valid) {
+    showSettingsValidationErrors(validation.errors);
+    if (statusEl) {
+      statusEl.textContent = Object.values(validation.errors)[0] || "Please check highlighted fields.";
+      statusEl.className = "text-xs text-rose-400";
+    }
+    return;
+  }
+
+  const verifiedEmail = currentUser?.email || "";
+  const payload = {
+    ...validation.cleaned,
+    email: verifiedEmail,
+  };
+
+  // Sync trimmed inputs back into controls while keeping Email locked
+  if (el("input-fullname")) el("input-fullname").value = payload.full_name;
+  if (el("input-github")) el("input-github").value = payload.github;
+  if (el("input-email")) el("input-email").value = verifiedEmail;
+  if (el("input-location")) el("input-location").value = payload.location;
+  if (el("input-bio")) el("input-bio").value = payload.bio;
+  if (el("input-website")) el("input-website").value = payload.website;
+
+  if (currentUser?.id && currentSession?.access_token) {
+    try {
+      const res = await fetch(`${API}/api/profile/me`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${currentSession.access_token}`,
+        },
+        body: JSON.stringify({
+          full_name: payload.full_name,
+          github_username: payload.github,
+          location: payload.location,
+          bio: payload.bio,
+          portfolio_url: payload.website,
+          preferred_language: payload.language,
+        }),
+      });
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => null);
+        const msg = errBody?.detail || `Could not save profile (HTTP ${res.status})`;
+        if (statusEl) {
+          statusEl.textContent = msg;
+          statusEl.className = "text-xs text-rose-400";
+        }
+        return;
+      }
+      const savedData = await res.json().catch(() => null);
+      if (savedData?.profile?.email) {
+        payload.email = savedData.profile.email;
+      }
+    } catch (err) {
+      console.warn("Cloud profile save skipped:", err);
+    }
+  }
+
+  localStorage.setItem(getSettingsProfileKey(), JSON.stringify(payload));
+  updateProfileCardUI(payload, lastLoadedCloudStats);
+
   if (statusEl) {
     statusEl.textContent = "Saved!";
-    statusEl.classList.remove("hidden");
+    statusEl.className = "text-xs text-emerald-400";
     setTimeout(() => {
       statusEl.textContent = "";
     }, 2500);
@@ -360,13 +502,20 @@ async function initDashboardSettingsPage() {
   if (currentSession?.access_token) {
     try {
       const res = await fetch(`${API}/api/profile/me`, {
+        cache: "no-store",
         headers: { Authorization: `Bearer ${currentSession.access_token}` },
       });
       if (res.ok) {
         const cloudProfile = await res.json();
+        lastLoadedCloudStats = cloudProfile;
         cloudSolves = Number(cloudProfile.total_solved ?? cloudProfile.solves ?? 0);
         cloudStreak = Number(cloudProfile.current_streak ?? cloudProfile.streak ?? 0);
         cloudScore = Number(cloudProfile.total_xp ?? cloudProfile.score ?? 0);
+        try {
+          localStorage.setItem("lintiq_score", String(cloudScore));
+          localStorage.setItem("lintiq_solves", String(cloudSolves));
+          localStorage.setItem("lintiq_streak", String(cloudStreak));
+        } catch (_) {}
       }
     } catch (err) {
       console.warn("Dashboard cloud profile read failed:", err);
@@ -438,7 +587,16 @@ function resetSettingsTelemetry() {
 }
 
 // ─── PAGE ROUTER / BOOTSTRAP ─────────────────────────────────────────────────
+function syncSettingsResumeIdeLinks() {
+  if (typeof getResumeWorkspaceHref !== "function") return;
+  const resumeHref = getResumeWorkspaceHref();
+  document.querySelectorAll('a[href="workspace.html"]').forEach((anchor) => {
+    anchor.setAttribute("href", resumeHref);
+  });
+}
+
 async function bootstrapSettingsPage() {
+  syncSettingsResumeIdeLinks();
   const pageType = document.body.getAttribute("data-settings-page");
   await initAuth();
 

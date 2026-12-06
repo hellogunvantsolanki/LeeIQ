@@ -62,13 +62,39 @@
 
         <div class="md:col-span-7 bg-surface-dim border border-surface-border rounded-xl p-5 min-w-0">
           <h3 class="text-xs font-mono uppercase tracking-wider text-gray-400 mb-4">Edit Personal Details</h3>
-          <form id="profile-form" onsubmit="saveUserProfile(event)" class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-            <div><label class="block text-[11px] font-mono text-gray-400 mb-1">Full Name</label><input type="text" id="input-fullname" placeholder="Your full name" required class="w-full px-3 py-1.5 bg-surface border border-surface-border rounded-lg text-xs text-white focus:outline-none focus:border-accent" /></div>
-            <div><label class="block text-[11px] font-mono text-gray-400 mb-1">GitHub Username</label><input type="text" id="input-github" placeholder="github-username" class="w-full px-3 py-1.5 bg-surface border border-surface-border rounded-lg text-xs text-white focus:outline-none focus:border-accent" /></div>
-            <div><label class="block text-[11px] font-mono text-gray-400 mb-1">Email Address</label><input type="email" id="input-email" placeholder="you@example.com" class="w-full px-3 py-1.5 bg-surface border border-surface-border rounded-lg text-xs text-white focus:outline-none focus:border-accent" /></div>
-            <div><label class="block text-[11px] font-mono text-gray-400 mb-1">Location / University</label><input type="text" id="input-location" placeholder="India" class="w-full px-3 py-1.5 bg-surface border border-surface-border rounded-lg text-xs text-white focus:outline-none focus:border-accent" /></div>
-            <div class="sm:col-span-2"><label class="block text-[11px] font-mono text-gray-400 mb-1">Headline / Bio</label><input type="text" id="input-bio" placeholder="Full-Stack Developer | Python & FastAPI" class="w-full px-3 py-1.5 bg-surface border border-surface-border rounded-lg text-xs text-white focus:outline-none focus:border-accent" /></div>
-            <div><label class="block text-[11px] font-mono text-gray-400 mb-1">Portfolio / LinkedIn URL</label><input type="url" id="input-website" placeholder="https://github.com/username" class="w-full px-3 py-1.5 bg-surface border border-surface-border rounded-lg text-xs text-white focus:outline-none focus:border-accent" /></div>
+          <form id="profile-form" onsubmit="saveUserProfile(event)" novalidate class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
+              <label for="input-fullname" class="block text-[11px] font-mono text-gray-400 mb-1">Full Name</label>
+              <input type="text" id="input-fullname" maxlength="60" placeholder="Your full name" required class="w-full px-3 py-1.5 bg-surface border border-surface-border rounded-lg text-xs text-white focus:outline-none focus:border-accent" />
+              <p id="err-fullname" class="hidden text-[10px] text-rose-400 mt-1"></p>
+            </div>
+            <div>
+              <label for="input-github" class="block text-[11px] font-mono text-gray-400 mb-1">GitHub Username</label>
+              <input type="text" id="input-github" maxlength="39" placeholder="e.g. octocat" class="w-full px-3 py-1.5 bg-surface border border-surface-border rounded-lg text-xs text-white focus:outline-none focus:border-accent" />
+              <p id="err-github" class="hidden text-[10px] text-rose-400 mt-1"></p>
+            </div>
+            <div>
+              <div class="flex items-center justify-between gap-2 mb-1">
+                <label for="input-email" class="block text-[11px] font-mono text-gray-400">Email Address</label>
+                <span id="email-verified-badge" class="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/25">Verified</span>
+              </div>
+              <input type="email" id="input-email" readonly disabled placeholder="Verified on sign-in" title="Account email is managed by your sign-in provider and cannot be edited" class="w-full px-3 py-1.5 bg-white/[0.03] border border-white/[0.06] rounded-lg text-xs text-zinc-400 cursor-not-allowed opacity-75 focus:outline-none" />
+            </div>
+            <div>
+              <label for="input-location" class="block text-[11px] font-mono text-gray-400 mb-1">Location / University</label>
+              <input type="text" id="input-location" maxlength="80" placeholder="City, Country or University" class="w-full px-3 py-1.5 bg-surface border border-surface-border rounded-lg text-xs text-white focus:outline-none focus:border-accent" />
+              <p id="err-location" class="hidden text-[10px] text-rose-400 mt-1"></p>
+            </div>
+            <div class="sm:col-span-2">
+              <label for="input-bio" class="block text-[11px] font-mono text-gray-400 mb-1">Headline / Bio</label>
+              <input type="text" id="input-bio" maxlength="120" placeholder="LeeIQ Bug Hunter" class="w-full px-3 py-1.5 bg-surface border border-surface-border rounded-lg text-xs text-white focus:outline-none focus:border-accent" />
+              <p id="err-bio" class="hidden text-[10px] text-rose-400 mt-1"></p>
+            </div>
+            <div>
+              <label for="input-website" class="block text-[11px] font-mono text-gray-400 mb-1">Portfolio / LinkedIn URL</label>
+              <input type="url" id="input-website" maxlength="300" placeholder="https://linkedin.com/in/your-profile" class="w-full px-3 py-1.5 bg-surface border border-surface-border rounded-lg text-xs text-white focus:outline-none focus:border-accent" />
+              <p id="err-website" class="hidden text-[10px] text-rose-400 mt-1"></p>
+            </div>
             <div><label class="block text-[11px] font-mono text-gray-400 mb-1">Preferred Runtime</label><select id="input-lang" class="w-full px-3 py-1.5 bg-surface border border-surface-border rounded-lg text-xs text-white font-mono focus:outline-none focus:border-accent"><option value="python" selected>Python 3.11</option><option value="javascript">JavaScript (Node.js)</option><option value="cpp">C++20</option></select></div>
             <div class="sm:col-span-2 pt-2 flex items-center justify-between gap-2">
               <button type="submit" class="px-4 py-2 bg-accent hover:bg-accent-hover text-black text-xs font-semibold rounded-lg transition cursor-pointer">Save Personal Profile</button>

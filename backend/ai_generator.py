@@ -48,6 +48,83 @@ _SPOILER_INLINE_RE = re.compile(
     r"\s+#\s*(?:bug|fix|hint|spoiler|issue|error|broken)\b.*$",
     re.IGNORECASE,
 )
+_THINK_BLOCK_RE = re.compile(
+    r"<\s*(?:think|thought)\b[^>]*>[\s\S]*?<\s*/\s*(?:think|thought)\s*>",
+    re.IGNORECASE,
+)
+_THINK_UNCLOSED_RE = re.compile(
+    r"<\s*(?:think|thought)\b[^>]*>[\s\S]*$",
+    re.IGNORECASE,
+)
+_LEAKED_REASONING_RE = re.compile(
+    r"(?:<\s*/?\s*(?:think|thought)\s*>|"
+    r"\b(?:let['’]?s\s+(?:make\s+the\s+bug|create|simplify|rephrase|stick|try|define|refine|go\s+with|change|adjust|restart|look\s+closer|write|assume)|"
+    r"actually,\s*let['’]?s|"
+    r"wait,\s*(?:let['’]?s|the\s+problem|looking\s+closely|standard\s+problem)|"
+    r"re-?evaluating|"
+    r"revised\s+description\s*:|"
+    r"let\s+me\s+think|"
+    r"i\s+will\s+generate|"
+    r"in\s+the\s+snippet\s+i\s+wrote\s+in\s+my\s+head|"
+    r"the\s+prompt\s+asks)\b)",
+    re.IGNORECASE,
+)
+
+_AI_PROBLEM_RESPONSE_SCHEMA: Dict[str, Any] = {
+    "type": "OBJECT",
+    "properties": {
+        "title": {"type": "STRING"},
+        "difficulty": {"type": "STRING"},
+        "category": {"type": "STRING"},
+        "tags": {"type": "ARRAY", "items": {"type": "STRING"}},
+        "description": {"type": "STRING"},
+        "buggy_code": {"type": "STRING"},
+        "fixed_code": {"type": "STRING"},
+        "hint": {"type": "STRING"},
+        "test_cases": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "input": {"type": "STRING"},
+                    "expected_output": {"type": "STRING"},
+                },
+                "required": ["input", "expected_output"],
+            },
+        },
+    },
+    "required": [
+        "title",
+        "difficulty",
+        "category",
+        "tags",
+        "description",
+        "buggy_code",
+        "fixed_code",
+        "hint",
+        "test_cases",
+    ],
+}
+
+
+def strip_thinking_text(text: Any) -> str:
+    """Removes <think>...</think> / <thought>...</thought> blocks and stray closing tags."""
+    raw = str(text or "")
+    cleaned = _THINK_BLOCK_RE.sub("", raw)
+    # Strip leading/unclosed think block only up to a JSON object if present, else to end
+    if "<think" in cleaned.lower() or "<thought" in cleaned.lower():
+        json_start = cleaned.find("{")
+        if json_start > 0 and re.search(r"<\s*(?:think|thought)\b", cleaned[:json_start], re.IGNORECASE):
+            cleaned = cleaned[json_start:]
+        else:
+            cleaned = _THINK_UNCLOSED_RE.sub("", cleaned)
+    cleaned = re.sub(r"<\s*/?\s*(?:think|thought)\s*>", "", cleaned, flags=re.IGNORECASE)
+    return cleaned.strip()
+
+
+def contains_leaked_reasoning(text: Any) -> bool:
+    """Returns True when text contains LLM chain-of-thought or meta-planning monologue."""
+    return bool(_LEAKED_REASONING_RE.search(str(text or "")))
 
 
 def _load_env_key() -> str:
@@ -132,6 +209,7 @@ def _call_gemini_api(
     api_key: str,
     prompt: str,
     temperature: float = 0.85,
+    response_schema: Optional[Dict[str, Any]] = None,
 ) -> Optional[Dict[str, Any]]:
     """
     Fast Gemini call (~2-4s) using x-goog-api-key header (avoids logging keys in URLs).
@@ -152,6 +230,8 @@ def _call_gemini_api(
             "temperature": temperature,
             "responseMimeType": "application/json",
         }
+        if response_schema:
+            gen_config["responseSchema"] = response_schema
         # Disabling thinking cuts gemini-2.5-flash latency from ~25s down to ~2-4s
         if model_name.startswith("gemini-2.5"):
             gen_config["thinkingConfig"] = {"thinkingBudget": 0}
@@ -197,6 +277,7 @@ def _call_gemini_api(
             text_content = "".join(
                 part["text"] for part in parts if "text" in part and not part.get("thought")
             ).strip()
+            text_content = strip_thinking_text(text_content)
 
             cleaned_text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text_content, flags=re.IGNORECASE).strip()
             match = re.search(r"\{[\s\S]*\}", cleaned_text)
@@ -525,7 +606,7 @@ def _extract_review_fields(raw_obj: Any) -> Optional[Dict[str, str]]:
         raw_obj = raw_obj[0]
 
     if isinstance(raw_obj, str):
-        cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_obj.strip(), flags=re.IGNORECASE)
+        cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", strip_thinking_text(raw_obj), flags=re.IGNORECASE)
         match = re.search(r"\{[\s\S]*\}", cleaned)
         if match:
             try:
@@ -540,9 +621,9 @@ def _extract_review_fields(raw_obj: Any) -> Optional[Dict[str, str]]:
     if not isinstance(raw_obj, dict):
         return None
 
-    root_cause = str(raw_obj.get("root_cause") or "").strip()
-    patch_quality = str(raw_obj.get("patch_quality") or "").strip()
-    production_tip = str(raw_obj.get("production_tip") or "").strip()
+    root_cause = strip_thinking_text(raw_obj.get("root_cause") or "")
+    patch_quality = strip_thinking_text(raw_obj.get("patch_quality") or "")
+    production_tip = strip_thinking_text(raw_obj.get("production_tip") or "")
     if not (root_cause and patch_quality and production_tip):
         logger.warning("Senior review JSON missing required keys: %s", list(raw_obj.keys()))
         return None
@@ -704,23 +785,44 @@ def generate_ai_bug_challenge(
                 "Use simple, clean `camelCase` or short variable/function names (NEVER `snake_case` with `_` and never `for _ in ...`), and keep stdin parsing simple.\n"
                 "2. `buggy_code` must contain a subtle, realistic 1-to-2 line bug that fails at least one test case. "
                 "NEVER add any comments explaining, hinting at, or marking the bug (NO `# Bug:` comments!).\n"
-                "3. `description` must clearly specify input/output format without spoiling the exact bug. When listing numbered items (1., 2., 3.), place each item on its own line.\n"
+                "3. `description` must clearly specify input/output format without spoiling the exact bug. "
+                "When listing numbered items (1., 2., 3.), place each item on its own line. "
+                "NEVER include chain-of-thought reasoning, self-corrections, 'Let's...', 'Actually,...', or `<think>` tags in any field.\n"
                 "4. `tags` must be a list of 3 short lowercase strings WITHOUT '#' prefixes.\n"
                 "5. Return ONLY valid JSON with keys: title, difficulty, category, tags, description, "
                 "buggy_code, fixed_code, hint, and test_cases (4 objects with 'input' and 'expected_output')."
             )
-            raw = _call_gemini_api(api_key, prompt)
-            if not raw or not raw.get("buggy_code") or not raw.get("fixed_code"):
+            raw = _call_gemini_api(api_key, prompt, response_schema=_AI_PROBLEM_RESPONSE_SCHEMA)
+            if not raw or not isinstance(raw, dict) or not raw.get("buggy_code") or not raw.get("fixed_code"):
+                continue
+
+            clean_title = strip_thinking_text(raw.get("title", "AI Bug Challenge")) or "AI Bug Challenge"
+            clean_desc = strip_thinking_text(raw.get("description", ""))
+            clean_hint = strip_thinking_text(raw.get("hint", "")) or "Inspect loop bounds and edge cases."
+            raw_buggy_text = strip_thinking_text(raw.get("buggy_code", ""))
+            raw_fixed_text = strip_thinking_text(raw.get("fixed_code", ""))
+            if not clean_desc or any(
+                contains_leaked_reasoning(val)
+                for val in (clean_title, clean_desc, clean_hint, raw_buggy_text, raw_fixed_text)
+            ):
+                logger.info("AI generator rejected candidate with empty or leaked reasoning text")
                 continue
 
             from translator import _simplify_loop_underscores, _snake_to_camel
 
             buggy_clean = _simplify_loop_underscores(
-                _snake_to_camel(_strip_spoiler_comments(str(raw["buggy_code"])), "python"), "python"
+                _snake_to_camel(_strip_spoiler_comments(raw_buggy_text), "python"), "python"
             )
             fixed_clean = _simplify_loop_underscores(
-                _snake_to_camel(_strip_spoiler_comments(str(raw["fixed_code"])), "python"), "python"
+                _snake_to_camel(_strip_spoiler_comments(raw_fixed_text), "python"), "python"
             )
+            try:
+                compile(buggy_clean, "buggy.py", "exec")
+                compile(fixed_clean, "fixed.py", "exec")
+            except SyntaxError:
+                logger.info("AI generator rejected candidate with invalid Python syntax")
+                continue
+
             raw_tcs = raw.get("test_cases") or []
             inputs = [str(tc.get("input", "")) for tc in raw_tcs[:4] if isinstance(tc, dict)]
             if not inputs:
@@ -730,14 +832,14 @@ def generate_ai_bug_challenge(
             check = verify_ai_problem_in_sandbox(buggy_clean, fixed_clean, inputs)
             if check.get("valid") and check.get("test_cases"):
                 verified_problem = {
-                    "title": str(raw.get("title", "AI Bug Challenge")).strip(),
+                    "title": clean_title,
                     "difficulty": chosen_diff,
                     "category": chosen_cat,
                     "tags": _clean_tags(raw.get("tags", [])),
-                    "description": str(raw.get("description", "")).strip(),
+                    "description": clean_desc,
                     "language": "python",
                     "buggy_code": buggy_clean,
-                    "hint": str(raw.get("hint", "Inspect loop bounds and edge cases.")).strip(),
+                    "hint": clean_hint,
                     "test_cases": check["test_cases"],
                 }
                 break

@@ -309,7 +309,7 @@ def test_validate_minimal_patch_allows_bug_fix_and_rejects_rewrite():
     assert bad_res["valid"] is False
     assert bad_res["reason"] == "rewrite_detected"
     assert "Rewrite detected (" in bad_res["message"]
-    assert "Lee IQ requires patching the existing buggy code rather than rewriting from scratch." in bad_res["message"]
+    assert "LeeIQ requires patching the existing buggy code rather than rewriting from scratch." in bad_res["message"]
 
     # Deleting all starter code must be rejected immediately
     empty_res = runner.validate_minimal_patch(starter, "")
@@ -465,6 +465,166 @@ def test_practice_and_interview_dual_catalogs(monkeypatch):
     assert wrong_catalog.json()["passed"] is False
     assert wrong_catalog.json()["rejected_reason"] == "rewrite_detected"
     assert eval_calls["count"] == 0
+
+
+def test_validate_minimal_patch_exact_max_budget_allowed_and_over_rejected():
+    import runner
+
+    orig_lines = [
+        "import sys",
+        "def solve():",
+        *[f"    v{i} = {i}" for i in range(1, 14)],
+        "    print(v1)",
+    ]
+    assert len(orig_lines) == 16  # ceil(16 * 0.40) = 7
+    starter = "\n".join(orig_lines)
+
+    # Change exactly 7 lines (max_allowed = 7) with long lines, CRLF endings, and trailing spaces
+    exact_7_lines = list(orig_lines)
+    for idx in range(2, 9):
+        exact_7_lines[idx] = f"    v{idx - 1} = int(sys.stdin.readline().strip() or '{idx * 1000}') + {idx}   "
+    exact_7_patch = "\r\n".join(exact_7_lines) + "\r\n"
+
+    ok_7 = runner.validate_minimal_patch(starter, exact_7_patch, language="python")
+    assert ok_7["max_allowed_changes"] == 7
+    assert ok_7["changed_lines"] == 7
+    assert ok_7["valid"] is True
+
+    # Exceeding budget by 1 line (8/7) must trigger Rewrite detected
+    over_8_lines = list(exact_7_lines)
+    over_8_lines[9] = "    v8 = 999"
+    over_8_patch = "\n".join(over_8_lines)
+
+    bad_8 = runner.validate_minimal_patch(starter, over_8_patch, language="python")
+    assert bad_8["max_allowed_changes"] == 7
+    assert bad_8["changed_lines"] == 8
+    assert bad_8["valid"] is False
+    assert bad_8["reason"] == "rewrite_detected"
+    assert "Rewrite detected (8 lines changed, max 7 allowed)." in bad_8["message"]
+
+
+def test_ai_generator_strips_think_blocks_and_rejects_leaked_reasoning(monkeypatch):
+    import ai_generator
+
+    raw_with_think = "<think>\nLet's design a bug carefully...\n</think>\n{\"title\": \"Clean\"}"
+    assert ai_generator.strip_thinking_text(raw_with_think) == '{"title": "Clean"}'
+    assert ai_generator.contains_leaked_reasoning("Actually, let's simplify the problem.") is True
+    assert ai_generator.contains_leaked_reasoning("Let's make the bug an off-by-one check.") is True
+    assert ai_generator.contains_leaked_reasoning("Compute the sum of array integers from stdin.") is False
+
+    monkeypatch.setattr(ai_generator, "_load_env_key", lambda: "fake-key")
+    monkeypatch.setattr(ai_generator, "insert_ai_problem_to_supabase", lambda p: 100555)
+
+    leaked_candidate = {
+        "title": "Monologue Leak",
+        "description": "Compute sum. Actually, let's make the bug truncate floats.",
+        "tags": ["math"],
+        "buggy_code": "import sys\nprint(sys.stdin.read())\n",
+        "fixed_code": "import sys\nprint(sys.stdin.read().strip())\n",
+        "hint": "Check loop bounds.",
+        "test_cases": [{"input": "1", "expected_output": "1"}],
+    }
+    monkeypatch.setattr(ai_generator, "_call_gemini_api", lambda *a, **kw: leaked_candidate)
+
+    result = ai_generator.generate_ai_bug_challenge(category="Algorithms", difficulty="Easy")
+    assert result["id"] == 100555
+    assert ai_generator.contains_leaked_reasoning(result["description"]) is False
+    assert ai_generator.contains_leaked_reasoning(result["hint"]) is False
+    assert ai_generator.contains_leaked_reasoning(result["buggy_code"]) is False
+
+
+def test_profile_me_update_validation_and_email_lock(monkeypatch, tmp_path):
+    import database as db
+
+    temp_runtime = tmp_path / "runtime_profile_test.db"
+    monkeypatch.setattr(db, "RUNTIME_DB_PATH", temp_runtime)
+    monkeypatch.setattr(db, "_RUNTIME_WAL_INITIALIZED_PATHS", set())
+    monkeypatch.setattr(db, "has_supabase_service_key", lambda: False)
+    monkeypatch.setattr(db, "_supabase_get_profile_rows", lambda *a, **kw: None)
+
+    uid = "00000000-0000-0000-0000-000000000123"
+    verified_email = "google.user@gmail.com"
+    monkeypatch.setattr(
+        main,
+        "verify_supabase_token",
+        lambda token: {"id": uid, "username": "Google User", "email": verified_email},
+    )
+    auth_headers = {"Authorization": "Bearer valid-google-token"}
+
+    # Unauthenticated update is rejected
+    unauth = client.put("/api/profile/me", json={"full_name": "Anon"})
+    assert unauth.status_code == 401
+
+    # Email tampering is rejected cleanly
+    email_tamper = client.put(
+        "/api/profile/me",
+        json={"full_name": "Ada Lovelace", "email": "evil@hacker.com"},
+        headers=auth_headers,
+    )
+    assert email_tamper.status_code == 400
+    assert "cannot be modified" in email_tamper.json()["detail"].lower()
+
+    # Invalid GitHub usernames must be rejected
+    for bad_gh in ("-bad--name", "leading-", "trailing-", "a" * 40, "bad_underscore"):
+        resp = client.put(
+            "/api/profile/me",
+            json={"full_name": "Ada Lovelace", "github_username": bad_gh},
+            headers=auth_headers,
+        )
+        assert resp.status_code == 400, f"Expected 400 for GitHub handle {bad_gh!r}"
+
+    # Invalid/dangerous URLs must be rejected
+    for bad_url in ("not-a-url", "javascript:alert(1)", "ftp://example.com", "https://no spaces.com"):
+        resp = client.put(
+            "/api/profile/me",
+            json={"full_name": "Ada Lovelace", "portfolio_url": bad_url},
+            headers=auth_headers,
+        )
+        assert resp.status_code == 400, f"Expected 400 for URL {bad_url!r}"
+
+    # Over-length Location (> 80 chars) rejected
+    too_long_loc = client.put(
+        "/api/profile/me",
+        json={"full_name": "Ada Lovelace", "location": "X" * 81},
+        headers=auth_headers,
+    )
+    assert too_long_loc.status_code == 400
+
+    # Valid update with trimmed Location (80 chars), valid GitHub, and https URL succeeds
+    valid_loc_80 = "Stanford / CS Dept & Lab " + ("X" * 55)
+    assert len(valid_loc_80) == 80
+    ok_resp = client.put(
+        "/api/profile/me",
+        json={
+            "full_name": "  Ada Lovelace  ",
+            "github_username": "  ada-lovelace  ",
+            "location": f"  {valid_loc_80}  ",
+            "bio": "  Systems & Compiler Engineer  ",
+            "portfolio_url": "  https://linkedin.com/in/ada-lovelace  ",
+            "preferred_language": "cpp",
+        },
+        headers=auth_headers,
+    )
+    assert ok_resp.status_code == 200
+    saved = ok_resp.json()["profile"]
+    assert saved["full_name"] == "Ada Lovelace"
+    assert saved["email"] == verified_email
+    assert saved["github_username"] == "ada-lovelace"
+    assert saved["location"] == valid_loc_80
+    assert saved["bio"] == "Systems & Compiler Engineer"
+    assert saved["portfolio_url"] == "https://linkedin.com/in/ada-lovelace"
+    assert saved["preferred_language"] == "cpp"
+
+    # Reload via GET /api/profile/me returns persisted fields without exposing PII email
+    me_resp = client.get("/api/profile/me", headers=auth_headers)
+    assert me_resp.status_code == 200
+    me_data = me_resp.json()
+    assert "email" not in me_data
+    assert me_data["github_username"] == "ada-lovelace"
+    assert me_data["location"] == valid_loc_80
+    assert me_data["portfolio_url"] == "https://linkedin.com/in/ada-lovelace"
+
+
 
 
 

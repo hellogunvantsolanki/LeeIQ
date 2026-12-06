@@ -1,4 +1,4 @@
-# Lee IQ — Project Brain & Engineering Guardrails
+# LeeIQ — Project Brain & Engineering Guardrails
 
 Authoritative rules for all AI coding sessions in `c:\Users\gunvant\LeeIQ`.
 

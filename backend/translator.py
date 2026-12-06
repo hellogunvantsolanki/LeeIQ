@@ -451,6 +451,12 @@ def _call_translation_gemini_api(
             text_content = "".join(
                 part["text"] for part in parts if "text" in part and not part.get("thought")
             ).strip()
+            text_content = re.sub(
+                r"<\s*(?:think|thought)\b[^>]*>[\s\S]*?(?:<\s*/\s*(?:think|thought)\s*>|$)",
+                "",
+                text_content,
+                flags=re.IGNORECASE,
+            ).strip()
 
             cleaned_text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text_content, flags=re.IGNORECASE).strip()
             match = re.search(r"\{[\s\S]*\}", cleaned_text)

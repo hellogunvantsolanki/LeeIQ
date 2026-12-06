@@ -532,13 +532,14 @@ async function loadPublicProfileMode(publicUsername, catalogMap) {
     if (avatarBox) avatarBox.textContent = getInitials(uname);
     document.getElementById("prof-avatar-controls")?.classList.add("hidden");
     document.getElementById("prof-avatar-overlay-btn")?.classList.add("hidden");
-    if (tierBadge) tierBadge.textContent = `★ ${prof.tier || computeClientRankTier(prof.score || 0)}`;
+    const unifiedXp = Number(prof.total_xp ?? prof.score ?? 0);
+    if (tierBadge) tierBadge.textContent = `★ ${prof.tier || computeClientRankTier(unifiedXp)}`;
     if (bioEl) bioEl.textContent = `Public LeeIQ Developer Profile • ${Number(prof.total_active_days || 0)} active debugging days`;
 
     const unifiedStreak = Number(prof.current_streak ?? prof.streak ?? 0);
     if (rankEl) rankEl.textContent = prof.rank ? `#${prof.rank}` : "Unranked";
-    if (scoreEl) scoreEl.textContent = Number(prof.score || 0).toLocaleString();
-    if (solvesEl) solvesEl.textContent = String(Number(prof.solved_count ?? prof.solves ?? 0));
+    if (scoreEl) scoreEl.textContent = unifiedXp.toLocaleString();
+    if (solvesEl) solvesEl.textContent = String(Number(prof.solved_count ?? prof.total_solved ?? prof.solves ?? 0));
     if (modeSplitEl) modeSplitEl.textContent = "Verified Public Stats";
     if (passRateEl) passRateEl.textContent = "-";
     if (streakEl) streakEl.textContent = String(unifiedStreak);
@@ -711,6 +712,7 @@ async function loadProfilePage() {
   cachedSolveDates = [];
 
   const profilePromise = fetch(`${API}/api/profile/me`, {
+    cache: "no-store",
     headers: { Authorization: `Bearer ${currentSession.access_token}` },
   })
     .then((r) => (r.ok ? r.json() : null))
@@ -743,6 +745,12 @@ async function loadProfilePage() {
     score = Number(data.total_xp ?? data.score ?? 0);
     streak = Number(data.current_streak ?? data.streak ?? 0);
     solves = Number(data.total_solved ?? data.solves ?? 0);
+    try {
+      localStorage.setItem("lintiq_score", String(score));
+      localStorage.setItem("lintiq_solves", String(solves));
+      localStorage.setItem("lintiq_streak", String(streak));
+      if (currentUser?.id) localStorage.setItem("lintiq_active_user_id", String(currentUser.id));
+    } catch (_) {}
     practiceSolved = Number(data.practice_solved ?? 0);
     interviewSolved = Number(data.interview_solved ?? 0);
     realWorldSolved = Number(data.real_world_solved ?? 0);

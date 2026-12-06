@@ -2681,6 +2681,112 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
+const PROFILE_GITHUB_USERNAME_REGEX = /^[a-zA-Z0-9](?:[a-zA-Z0-9]|-(?=[a-zA-Z0-9])){0,38}$/;
+const PROFILE_LIMITS = {
+  full_name: 60,
+  github: 39,
+  location: 80,
+  bio: 120,
+  website: 300,
+};
+
+function isGitHubOAuthUser(user) {
+  if (!user) return false;
+  const appMeta = user.app_metadata || {};
+  if (String(appMeta.provider || "").toLowerCase() === "github") return true;
+  if (Array.isArray(appMeta.providers) && appMeta.providers.some((p) => String(p).toLowerCase() === "github")) {
+    return true;
+  }
+  if (Array.isArray(user.identities) && user.identities.some((id) => String(id?.provider || "").toLowerCase() === "github")) {
+    return true;
+  }
+  return false;
+}
+
+function buildDefaultProfileSettings(user = currentUser) {
+  const activeUser = user || null;
+  const fullName = activeUser ? getDisplayUsername(activeUser) : "Guest Engineer";
+  const email = activeUser?.email || "";
+  const rawGithub = isGitHubOAuthUser(activeUser)
+    ? String(activeUser?.user_metadata?.user_name || "").trim()
+    : "";
+  const github = rawGithub && PROFILE_GITHUB_USERNAME_REGEX.test(rawGithub) ? rawGithub : "";
+  return {
+    full_name: fullName.slice(0, PROFILE_LIMITS.full_name),
+    github,
+    email,
+    location: "",
+    bio: "LeeIQ Bug Hunter",
+    website: "",
+    language: "python",
+  };
+}
+
+function validateProfileSettingsInput(raw = {}) {
+  const cleanStr = (v) => String(v ?? "").replace(/[\x00-\x1f\x7f]/g, "").trim();
+  const full_name = cleanStr(raw.full_name);
+  const github = cleanStr(raw.github);
+  const location = cleanStr(raw.location);
+  const bio = cleanStr(raw.bio);
+  const website = cleanStr(raw.website);
+  const rawLang = cleanStr(raw.language).toLowerCase();
+  const allowedLangs = ["python", "javascript", "typescript", "java", "cpp", "go"];
+  const language = allowedLangs.includes(rawLang) ? rawLang : "python";
+
+  const errors = {};
+  if (!full_name) {
+    errors.full_name = "Full Name is required.";
+  } else if (full_name.length > PROFILE_LIMITS.full_name) {
+    errors.full_name = `Full Name must be ${PROFILE_LIMITS.full_name} characters or fewer.`;
+  }
+
+  if (github) {
+    if (github.length > PROFILE_LIMITS.github || !PROFILE_GITHUB_USERNAME_REGEX.test(github)) {
+      errors.github = "GitHub username must be 1–39 letters, numbers, or single hyphens (no leading/trailing hyphen).";
+    }
+  }
+
+  if (website) {
+    if (website.length > PROFILE_LIMITS.website || /\s/.test(website)) {
+      errors.website = "Enter a valid URL starting with https:// or http:// (no spaces).";
+    } else {
+      try {
+        const parsed = new URL(website);
+        const host = String(parsed.hostname || "").toLowerCase();
+        if (
+          (parsed.protocol !== "https:" && parsed.protocol !== "http:") ||
+          (!host.includes(".") && host !== "localhost")
+        ) {
+          errors.website = "Portfolio / LinkedIn URL must start with https:// or http:// and include a valid domain.";
+        }
+      } catch (_) {
+        errors.website = "Portfolio / LinkedIn URL must be a valid https:// or http:// URL (e.g. https://linkedin.com/in/your-profile).";
+      }
+    }
+  }
+
+  if (location.length > PROFILE_LIMITS.location) {
+    errors.location = `Location / University must be ${PROFILE_LIMITS.location} characters or fewer.`;
+  }
+
+  if (bio.length > PROFILE_LIMITS.bio) {
+    errors.bio = `Headline / Bio must be ${PROFILE_LIMITS.bio} characters or fewer.`;
+  }
+
+  return {
+    valid: Object.keys(errors).length === 0,
+    errors,
+    cleaned: {
+      full_name,
+      github,
+      location,
+      bio: bio || "LeeIQ Bug Hunter",
+      website,
+      language,
+    },
+  };
+}
+
 function exportLintIQData() {
   const uid = currentUser?.id || "guest";
   const profileKey = `lintiq_user_profile_${uid}`;
@@ -2698,15 +2804,7 @@ function exportLintIQData() {
     }
   };
 
-  const defaultProfile = {
-    full_name: currentUser ? getDisplayUsername(currentUser) : "Guest Engineer",
-    github: currentUser?.user_metadata?.user_name || "",
-    email: currentUser?.email || "",
-    location: "",
-    bio: "LeeIQ Bug Hunter",
-    website: "",
-    language: "python",
-  };
+  const defaultProfile = buildDefaultProfileSettings(currentUser);
 
   const bundle = {
     exported_at: new Date().toISOString(),
@@ -2805,6 +2903,78 @@ window.toggleTheme = toggleTheme;
 window.toggleSettingsDropdown = toggleSettingsDropdown;
 window.closeSettingsDropdown = closeSettingsDropdown;
 window.exportLintIQData = exportLintIQData;
+window.isGitHubOAuthUser = isGitHubOAuthUser;
+window.buildDefaultProfileSettings = buildDefaultProfileSettings;
+window.validateProfileSettingsInput = validateProfileSettingsInput;
+
+// ─── TRACK CATALOG BADGE SINGLE SOURCE OF TRUTH ───────────────────────────────
+const LEEIQ_CATALOG_COUNTS = Object.freeze({
+  practice: 1652,
+  interview: 750,
+  real_world: 5,
+});
+
+function formatRoundedTrackBadge(count, suffix = "Bugs", step = 50) {
+  const n = Math.max(0, Number(count || 0));
+  const floored = n >= step ? Math.floor(n / step) * step : n;
+  return `${floored.toLocaleString()}+ ${suffix}`;
+}
+
+const LEEIQ_TRACK_BADGES = Object.freeze({
+  practice: formatRoundedTrackBadge(LEEIQ_CATALOG_COUNTS.practice, "Bugs", 50),
+  interview: `${LEEIQ_CATALOG_COUNTS.interview.toLocaleString()} Timed`,
+});
+
+function syncTrackCountBadges(overrides = null) {
+  const practiceLabel =
+    overrides && Number(overrides.practice) > 0
+      ? formatRoundedTrackBadge(overrides.practice, "Bugs", 50)
+      : LEEIQ_TRACK_BADGES.practice;
+  const interviewLabel =
+    overrides && Number(overrides.interview) > 0
+      ? `${Number(overrides.interview).toLocaleString()} Timed`
+      : LEEIQ_TRACK_BADGES.interview;
+
+  document.querySelectorAll('[data-track-badge="practice"]').forEach((el) => {
+    el.textContent = practiceLabel;
+  });
+  document.querySelectorAll('[data-track-badge="interview"]').forEach((el) => {
+    el.textContent = interviewLabel;
+  });
+}
+
+function getResumeWorkspaceHref(mode = null) {
+  const activeMode = normalizeAppMode(mode || getActiveMode());
+  let savedId = null;
+  try {
+    const raw =
+      localStorage.getItem(`lintiq_last_active_problem_${activeMode}`) ||
+      (activeMode === "practice" ? localStorage.getItem("lintiq_last_active_problem") : null);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      const numId = Number(parsed?.id);
+      if (Number.isFinite(numId) && numId > 0 && numId < 100000) {
+        savedId = numId;
+      }
+    }
+  } catch (_) {}
+  const base = `workspace.html?mode=${encodeURIComponent(activeMode)}`;
+  return savedId ? `${base}&id=${encodeURIComponent(savedId)}` : base;
+}
+
+window.LEEIQ_CATALOG_COUNTS = LEEIQ_CATALOG_COUNTS;
+window.LEEIQ_TRACK_BADGES = LEEIQ_TRACK_BADGES;
+window.formatRoundedTrackBadge = formatRoundedTrackBadge;
+window.syncTrackCountBadges = syncTrackCountBadges;
+window.getResumeWorkspaceHref = getResumeWorkspaceHref;
+
+if (typeof document !== "undefined") {
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", () => syncTrackCountBadges());
+  } else {
+    syncTrackCountBadges();
+  }
+}
 
 // Keep window refs in sync when auth changes
 Object.defineProperty(window, "currentUser", {

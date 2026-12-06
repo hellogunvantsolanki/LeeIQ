@@ -1651,7 +1651,7 @@ def _normalize_code_for_patch_check(code: str, language: str = "python") -> List
     """Strip comments for the given language and return non-empty lines with trailing whitespace removed."""
     comment_free = strip_language_comments(code or "", language=language)
     normalized: List[str] = []
-    for raw_line in comment_free.replace("\r\n", "\n").split("\n"):
+    for raw_line in comment_free.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
         trimmed = raw_line.rstrip()
         if not trimmed.strip():
             continue
@@ -1665,9 +1665,9 @@ def validate_minimal_patch(
     language: str = "python",
 ) -> Dict[str, Any]:
     """
-    Enforce Lee IQ's 'Debug & Patch, Don't Rewrite' rule across all supported languages.
-    Rejects full rewrites based on comment-stripped line diff budget, character similarity,
-    and (for Python) preservation of top-level starter function definitions.
+    Enforce LeeIQ's 'Debug & Patch, Don't Rewrite' rule across all supported languages.
+    Rejects full rewrites when changed lines strictly exceed the comment-stripped line diff budget,
+    and (for Python) verifies preservation of top-level starter function definitions.
     """
     norm_lang = normalize_language_key(language)
     orig_lines = _normalize_code_for_patch_check(original_code, language=norm_lang)
@@ -1698,7 +1698,7 @@ def validate_minimal_patch(
     norm_sub = "\n".join(sub_lines)
     similarity = round(difflib.SequenceMatcher(None, norm_orig, norm_sub).ratio(), 4)
 
-    if not sub_lines or changed_lines > max_allowed_changes or similarity < 0.55:
+    if not sub_lines or changed_lines > max_allowed_changes:
         return {
             "valid": False,
             "changed_lines": changed_lines,
@@ -1707,7 +1707,7 @@ def validate_minimal_patch(
             "reason": "rewrite_detected",
             "message": (
                 f"Rewrite detected ({changed_lines} lines changed, max {max_allowed_changes} allowed). "
-                "Lee IQ requires patching the existing buggy code rather than rewriting from scratch."
+                "LeeIQ requires patching the existing buggy code rather than rewriting from scratch."
             ),
         }
 
@@ -1741,7 +1741,7 @@ def validate_minimal_patch(
                         "message": (
                             f"Rewrite detected (missing starter function {', '.join(missing)}; "
                             f"{changed_lines} lines changed, max {max_allowed_changes} allowed). "
-                            "Lee IQ requires patching the existing buggy code rather than rewriting from scratch."
+                            "LeeIQ requires patching the existing buggy code rather than rewriting from scratch."
                         ),
                     }
             except SyntaxError:

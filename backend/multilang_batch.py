@@ -1,6 +1,6 @@
 """
 Single-trip batch compilation & execution wrappers for non-Python languages
-(JavaScript, TypeScript, Java, C++, Go) matching Lee IQ's hardened Python
+(JavaScript, TypeScript, Java, C++, Go) matching LeeIQ's hardened Python
 batch runner so multi-test submissions use 1 OnlineCompiler.io request.
 """
 

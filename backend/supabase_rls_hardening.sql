@@ -1,4 +1,4 @@
--- Lee IQ Master Supabase Schema & Idempotent RLS Hardening Migration
+-- LeeIQ Master Supabase Schema & Idempotent RLS Hardening Migration
 -- Paste directly into the Supabase SQL Editor. Safe to re-run repeatedly.
 -- Guarantees:
 --   1. All scores, XP, streaks, max_streak, solves, submissions, and timed interview sessions
@@ -26,6 +26,11 @@ CREATE TABLE IF NOT EXISTS public.user_profiles (
 ALTER TABLE IF EXISTS public.user_profiles ADD COLUMN IF NOT EXISTS max_streak INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE IF EXISTS public.user_profiles ADD COLUMN IF NOT EXISTS last_streak_date DATE;
 ALTER TABLE IF EXISTS public.user_profiles ADD COLUMN IF NOT EXISTS avatar_url TEXT;
+ALTER TABLE IF EXISTS public.user_profiles ADD COLUMN IF NOT EXISTS github_username TEXT NOT NULL DEFAULT '';
+ALTER TABLE IF EXISTS public.user_profiles ADD COLUMN IF NOT EXISTS location TEXT NOT NULL DEFAULT '';
+ALTER TABLE IF EXISTS public.user_profiles ADD COLUMN IF NOT EXISTS bio TEXT NOT NULL DEFAULT '';
+ALTER TABLE IF EXISTS public.user_profiles ADD COLUMN IF NOT EXISTS portfolio_url TEXT NOT NULL DEFAULT '';
+ALTER TABLE IF EXISTS public.user_profiles ADD COLUMN IF NOT EXISTS preferred_language TEXT NOT NULL DEFAULT 'python';
 
 CREATE INDEX IF NOT EXISTS idx_user_profiles_score ON public.user_profiles (score DESC);
 
@@ -56,7 +61,11 @@ SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 BEGIN
-  IF COALESCE(current_setting('request.jwt.claim.role', true), '') = 'service_role' THEN
+  IF (
+    COALESCE(current_setting('request.jwt.claim.role', true), '') = 'service_role'
+    OR COALESCE(current_setting('role', true), '') = 'service_role'
+    OR current_user IN ('service_role', 'postgres', 'supabase_admin')
+  ) THEN
     RETURN NEW;
   END IF;
   IF (
@@ -312,3 +321,86 @@ BEGIN
   END LOOP;
 END;
 $$;
+
+-- ─── 8. DUMMY TEST CLEANUP & IDEMPOTENT BACKFILL FOR USER_PROFILES ──────────────
+DELETE FROM public.user_submissions
+WHERE user_id::text LIKE '00000000-0000-0000-0000-%';
+
+DELETE FROM public.user_solves
+WHERE user_id::text LIKE '00000000-0000-0000-0000-%';
+
+DELETE FROM public.user_profiles
+WHERE id::text LIKE '00000000-0000-0000-0000-%'
+   OR LOWER(TRIM(username)) IN ('activitytester', 'consistencytester', 'streaktester');
+
+WITH dedup_pair_xp AS (
+  SELECT
+    user_id,
+    mode,
+    problem_id,
+    MAX(pts) AS pair_xp,
+    MAX(solved_ts) AS latest_ts
+  FROM (
+    SELECT
+      user_id,
+      COALESCE(mode, 'practice') AS mode,
+      problem_id,
+      GREATEST(0, COALESCE(best_points, 0)) AS pts,
+      solved_at AS solved_ts
+    FROM public.user_solves
+    UNION ALL
+    SELECT
+      user_id,
+      COALESCE(mode, 'practice') AS mode,
+      problem_id,
+      GREATEST(0, COALESCE(xp_awarded, 0)) AS pts,
+      created_at AS solved_ts
+    FROM public.user_submissions
+    WHERE status = 'passed'
+      AND COALESCE(xp_awarded, 0) > 0
+  ) raw_pts
+  GROUP BY user_id, mode, problem_id
+),
+user_totals AS (
+  SELECT
+    user_id,
+    COALESCE(SUM(pair_xp), 0)::INTEGER AS total_xp,
+    COUNT(*)::INTEGER AS total_solved,
+    MAX((latest_ts AT TIME ZONE 'Asia/Kolkata')::DATE) AS last_ist_date
+  FROM dedup_pair_xp
+  GROUP BY user_id
+),
+ist_active AS (
+  SELECT
+    ut.user_id,
+    ut.total_xp,
+    ut.total_solved,
+    ut.last_ist_date,
+    CASE
+      WHEN ut.last_ist_date IN (
+        (NOW() AT TIME ZONE 'Asia/Kolkata')::DATE,
+        ((NOW() AT TIME ZONE 'Asia/Kolkata')::DATE - 1)
+      ) THEN 1
+      ELSE 0
+    END AS min_active_streak
+  FROM user_totals ut
+)
+UPDATE public.user_profiles up
+SET
+  score = GREATEST(COALESCE(up.score, 0), ia.total_xp),
+  solves = GREATEST(COALESCE(up.solves, 0), ia.total_solved),
+  streak = CASE
+    WHEN ia.min_active_streak > 0 THEN GREATEST(COALESCE(up.streak, 0), ia.min_active_streak)
+    ELSE COALESCE(up.streak, 0)
+  END,
+  max_streak = GREATEST(COALESCE(up.max_streak, 0), COALESCE(up.streak, 0), ia.min_active_streak),
+  last_streak_date = COALESCE(up.last_streak_date, ia.last_ist_date),
+  last_active = NOW()
+FROM ist_active ia
+WHERE up.id = ia.user_id
+  AND (
+    COALESCE(up.score, 0) < ia.total_xp
+    OR COALESCE(up.solves, 0) < ia.total_solved
+    OR (ia.min_active_streak > 0 AND COALESCE(up.streak, 0) < ia.min_active_streak)
+    OR up.last_streak_date IS NULL
+  );

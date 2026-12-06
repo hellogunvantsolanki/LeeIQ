@@ -174,11 +174,11 @@ async function syncDirUserStats(options = {}) {
           if (res.ok) {
             const backendProfile = await res.json();
             if (!isCurrent()) return false;
-            score = Math.max(score, backendProfile.score || 0);
+            score = Math.max(score, Number(backendProfile.total_xp ?? backendProfile.score ?? 0));
             streak = Number(
               backendProfile.current_streak ?? backendProfile.streak ?? 0,
             );
-            solves = Math.max(solves, backendProfile.solves || 0);
+            solves = Math.max(solves, Number(backendProfile.total_solved ?? backendProfile.solves ?? 0));
             usedBackendProfile = true;
           }
         }
@@ -374,6 +374,9 @@ async function loadAllProblems(options = {}) {
 
       if (footerStatus) {
         footerStatus.textContent = `${allProblems.length.toLocaleString()} Catalog Bugs Loaded`;
+      }
+      if (typeof window.syncTrackCountBadges === "function" && allProblems.length > 0) {
+        window.syncTrackCountBadges({ [mode]: allProblems.length });
       }
 
       renderActiveSessionCard();

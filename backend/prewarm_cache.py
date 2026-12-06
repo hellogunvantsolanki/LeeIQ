@@ -1,5 +1,5 @@
 """
-Resumable background cache pre-warmer for Lee IQ multi-language starter translations.
+Resumable background cache pre-warmer for LeeIQ multi-language starter translations.
 
 Reads problems strictly read-only from `interview_problems.db` and `problems.db`,
 skips pairs already persisted in `language_variants.db`, translates remaining items
@@ -381,7 +381,7 @@ async def run_prewarm(args: argparse.Namespace) -> int:
 
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Pre-warm Lee IQ's permanent multi-language translation cache cleanly."
+        description="Pre-warm LeeIQ's permanent multi-language translation cache cleanly."
     )
     parser.add_argument(
         "--mode",

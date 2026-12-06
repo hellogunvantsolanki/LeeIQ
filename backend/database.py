@@ -14,6 +14,7 @@ import threading
 import contextlib
 from collections import OrderedDict
 from pathlib import Path
+from urllib.parse import urlsplit
 from datetime import datetime, timedelta, timezone
 from typing import Optional, List, Dict, Any, Tuple, Set
 
@@ -160,21 +161,21 @@ _USER_SUBMIT_LOCK_MAX_ENTRIES = 2048
 
 
 def _load_env_file() -> None:
-    env_path = Path(".env")
-    if not env_path.exists():
-        return
-    try:
-        for line in env_path.read_text(encoding="utf-8").splitlines():
-            line = line.strip()
-            if not line or line.startswith("#") or "=" not in line:
-                continue
-            key, val = line.split("=", 1)
-            key = key.strip()
-            val = val.strip().strip('"').strip("'")
-            if key and key not in os.environ:
-                os.environ[key] = val
-    except Exception as exc:
-        logger.warning("Could not parse .env file: %s", exc)
+    for env_path in (_BACKEND_DIR / ".env", Path(".env")):
+        if not env_path.exists():
+            continue
+        try:
+            for line in env_path.read_text(encoding="utf-8").splitlines():
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, val = line.split("=", 1)
+                key = key.strip()
+                val = val.strip().strip('"').strip("'")
+                if key and key not in os.environ:
+                    os.environ[key] = val
+        except Exception as exc:
+            logger.warning("Could not parse .env file %s: %s", env_path, exc)
 
 
 _load_env_file()
@@ -395,9 +396,24 @@ def ensure_runtime_db() -> None:
                     score INTEGER DEFAULT 0,
                     solves INTEGER DEFAULT 0,
                     tier TEXT DEFAULT 'free',
+                    github_username TEXT NOT NULL DEFAULT '',
+                    location TEXT NOT NULL DEFAULT '',
+                    bio TEXT NOT NULL DEFAULT '',
+                    portfolio_url TEXT NOT NULL DEFAULT '',
+                    preferred_language TEXT NOT NULL DEFAULT 'python',
                     last_active TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
             """)
+            prof_cols = {r[1] for r in conn.execute("PRAGMA table_info(user_profiles)").fetchall()}
+            for col_name, col_ddl in (
+                ("github_username", "TEXT NOT NULL DEFAULT ''"),
+                ("location", "TEXT NOT NULL DEFAULT ''"),
+                ("bio", "TEXT NOT NULL DEFAULT ''"),
+                ("portfolio_url", "TEXT NOT NULL DEFAULT ''"),
+                ("preferred_language", "TEXT NOT NULL DEFAULT 'python'"),
+            ):
+                if col_name not in prof_cols:
+                    conn.execute(f"ALTER TABLE user_profiles ADD COLUMN {col_name} {col_ddl}")
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS user_solves (
                     user_id TEXT NOT NULL,
@@ -452,7 +468,96 @@ def ensure_runtime_db() -> None:
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_runtime_sessions_lookup ON interview_sessions (user_id, mode, problem_id, status)"
             )
-            conn.execute("DELETE FROM user_profiles WHERE id LIKE 'mock_%' OR id LIKE 'test_%'")
+            for tbl, col in (
+                ("user_profiles", "id"),
+                ("user_solves", "user_id"),
+                ("user_submissions", "user_id"),
+            ):
+                conn.execute(
+                    f"""
+                    DELETE FROM {tbl}
+                    WHERE {col} LIKE 'mock\\_%' ESCAPE '\\'
+                       OR {col} LIKE 'test\\_%' ESCAPE '\\'
+                       OR {col} LIKE '00000000-0000-0000-0000-%'
+                    """
+                )
+            conn.execute(
+                """
+                DELETE FROM user_profiles
+                WHERE LOWER(TRIM(username)) IN ('activitytester', 'consistencytester')
+                """
+            )
+            # Backfill/reconcile local SQLite user_profiles score/solves/last_streak_date from solves/submissions
+            conn.execute("""
+                UPDATE user_profiles
+                SET
+                    score = MAX(
+                        COALESCE(score, 0),
+                        COALESCE((
+                            SELECT SUM(pair_xp) FROM (
+                                SELECT MAX(COALESCE(best_points, 0)) AS pair_xp
+                                FROM (
+                                    SELECT COALESCE(mode, 'practice') AS m, problem_id, best_points
+                                    FROM user_solves
+                                    WHERE user_solves.user_id = user_profiles.id
+                                    UNION ALL
+                                    SELECT COALESCE(mode, 'practice') AS m, problem_id, xp_awarded AS best_points
+                                    FROM user_submissions
+                                    WHERE user_submissions.user_id = user_profiles.id
+                                      AND status = 'passed'
+                                      AND COALESCE(xp_awarded, 0) > 0
+                                )
+                                GROUP BY m, problem_id
+                            )
+                        ), 0)
+                    ),
+                    solves = MAX(
+                        COALESCE(solves, 0),
+                        COALESCE((
+                            SELECT COUNT(*) FROM (
+                                SELECT DISTINCT COALESCE(mode, 'practice') AS m, problem_id
+                                FROM user_solves
+                                WHERE user_solves.user_id = user_profiles.id
+                            )
+                        ), 0)
+                    ),
+                    last_streak_date = COALESCE(
+                        last_streak_date,
+                        (
+                            SELECT SUBSTR(MAX(solved_at), 1, 10)
+                            FROM user_solves
+                            WHERE user_solves.user_id = user_profiles.id
+                        )
+                    )
+            """)
+            # Reconcile active IST streak & max_streak for any existing local SQLite rows where streak lagged
+            local_profiles = conn.execute(
+                "SELECT id, username, streak, max_streak, last_streak_date, score, solves, tier FROM user_profiles"
+            ).fetchall()
+            for row in local_profiles:
+                uid_val = str(row[0])
+                solve_ts_rows = conn.execute(
+                    "SELECT solved_at FROM user_solves WHERE user_id = ? ORDER BY solved_at DESC LIMIT 500",
+                    (uid_val,),
+                ).fetchall()
+                if not solve_ts_rows:
+                    continue
+                ist_summary = compute_ist_streak_summary(
+                    [{"solved_at": _normalize_iso_utc(ts[0])} for ts in solve_ts_rows]
+                )
+                eff_st = max(
+                    get_effective_streak(int(row[2] or 0), row[4]) if row[4] is not None else 0,
+                    int(ist_summary.get("current_streak") or 0),
+                )
+                max_st = max(int(row[3] or 0), int(ist_summary.get("max_streak") or 0), eff_st)
+                last_dt = row[4] or ist_summary.get("last_streak_date")
+                if ist_summary.get("last_streak_date"):
+                    last_dt = max(str(last_dt or ""), str(ist_summary["last_streak_date"]))
+                if eff_st != int(row[2] or 0) or max_st != int(row[3] or 0) or last_dt != row[4]:
+                    conn.execute(
+                        "UPDATE user_profiles SET streak = ?, max_streak = ?, last_streak_date = ? WHERE id = ?",
+                        (eff_st, max_st, last_dt, uid_val),
+                    )
             conn.commit()
             _RUNTIME_WAL_INITIALIZED_PATHS.add(resolved_key)
         finally:
@@ -1082,6 +1187,7 @@ def _supabase_get_profile_rows(
 ) -> Optional[List[Dict[str, Any]]]:
     """Queries Supabase user_profiles with automatic column fallback for older schemas."""
     select_variants = (
+        "id,username,score,streak,max_streak,last_streak_date,solves,tier,github_username,location,bio,portfolio_url,preferred_language",
         "id,username,score,streak,max_streak,last_streak_date,solves,tier",
         "id,username,score,streak,solves,tier",
     )
@@ -1108,9 +1214,11 @@ def fetch_user_profile(user_id: str, access_token: Optional[str] = None) -> Opti
         return None
 
     try:
+        use_srv = has_supabase_service_key()
         rows = _supabase_get_profile_rows(
             {"id": f"eq.{user_id}"},
-            access_token=access_token,
+            access_token=None if use_srv else access_token,
+            use_service_role=use_srv,
         )
         if rows:
             r = rows[0]
@@ -1124,6 +1232,11 @@ def fetch_user_profile(user_id: str, access_token: Optional[str] = None) -> Opti
                 "max_streak": max_streak_val,
                 "solves": int(r.get("solves") or 0),
                 "tier": r.get("tier") or "free",
+                "github_username": str(r.get("github_username") or ""),
+                "location": str(r.get("location") or ""),
+                "bio": str(r.get("bio") or ""),
+                "portfolio_url": str(r.get("portfolio_url") or ""),
+                "preferred_language": str(r.get("preferred_language") or "python"),
                 "source": "supabase",
             }
             if r.get("last_streak_date") is not None:
@@ -1137,7 +1250,11 @@ def fetch_user_profile(user_id: str, access_token: Optional[str] = None) -> Opti
         conn = get_connection()
         cursor = conn.cursor()
         cursor.execute(
-            "SELECT id, username, score, streak, max_streak, last_streak_date, solves, tier FROM user_profiles WHERE id = ?",
+            """
+            SELECT id, username, score, streak, max_streak, last_streak_date, solves, tier,
+                   github_username, location, bio, portfolio_url, preferred_language
+            FROM user_profiles WHERE id = ?
+            """,
             (user_id,),
         )
         row = cursor.fetchone()
@@ -1151,6 +1268,11 @@ def fetch_user_profile(user_id: str, access_token: Optional[str] = None) -> Opti
                 "max_streak": max(int(row[4] or 0), streak_val),
                 "solves": int(row[6] or 0),
                 "tier": row[7] or "free",
+                "github_username": str(row[8] or ""),
+                "location": str(row[9] or ""),
+                "bio": str(row[10] or ""),
+                "portfolio_url": str(row[11] or ""),
+                "preferred_language": str(row[12] or "python"),
                 "source": "sqlite",
             }
             if row[5] is not None:
@@ -1177,11 +1299,189 @@ def ensure_user_profile(user_id: str, username: Optional[str] = None) -> Dict[st
         "solves": 0,
         "tier": "free",
     }
-    if is_valid_user_id(user_id):
+    if is_valid_user_id(user_id) and not _is_dummy_test_account(user_id, clean_name):
         _upsert_supabase_profile(profile, access_token=None)
         _upsert_sqlite_profile(profile)
         invalidate_leaderboard_cache()
     return profile
+
+
+_GITHUB_USERNAME_RE = re.compile(r"^[a-zA-Z0-9](?:[a-zA-Z0-9]|-(?=[a-zA-Z0-9])){0,38}$")
+_PROFILE_CTRL_RE = re.compile(r"[\x00-\x1f\x7f]")
+_PROFILE_ALLOWED_LANGUAGES = ("python", "javascript", "typescript", "java", "cpp", "go")
+_FULL_NAME_MAX_LEN = 60
+_GITHUB_MAX_LEN = 39
+_LOCATION_MAX_LEN = 80
+_BIO_MAX_LEN = 120
+_PORTFOLIO_URL_MAX_LEN = 300
+
+
+def validate_profile_settings_payload(raw_payload: Dict[str, Any]) -> Dict[str, str]:
+    """Validates and normalizes user-editable profile settings strictly (never handles email)."""
+    def _clean_text(val: Any) -> str:
+        return _PROFILE_CTRL_RE.sub("", str(val or "")).strip()
+
+    raw_name = raw_payload.get("full_name") if raw_payload.get("full_name") is not None else raw_payload.get("username")
+    full_name = _clean_text(raw_name)
+    if not full_name:
+        raise ValueError("Full Name is required.")
+    if len(full_name) > _FULL_NAME_MAX_LEN:
+        raise ValueError(f"Full Name must be {_FULL_NAME_MAX_LEN} characters or fewer.")
+
+    raw_github = raw_payload.get("github_username") if raw_payload.get("github_username") is not None else raw_payload.get("github")
+    github_username = _clean_text(raw_github)
+    if github_username:
+        if len(github_username) > _GITHUB_MAX_LEN or not _GITHUB_USERNAME_RE.fullmatch(github_username):
+            raise ValueError(
+                "GitHub Username must be 1-39 characters (letters, numbers, or single hyphens, with no leading or trailing hyphen)."
+            )
+
+    raw_url = raw_payload.get("portfolio_url") if raw_payload.get("portfolio_url") is not None else raw_payload.get("website")
+    portfolio_url = _clean_text(raw_url)
+    if portfolio_url:
+        if len(portfolio_url) > _PORTFOLIO_URL_MAX_LEN:
+            raise ValueError(f"Portfolio / LinkedIn URL must be {_PORTFOLIO_URL_MAX_LEN} characters or fewer.")
+        if any(ch.isspace() for ch in portfolio_url):
+            raise ValueError("Portfolio / LinkedIn URL cannot contain whitespace.")
+        parsed = urlsplit(portfolio_url)
+        host = (parsed.hostname or "").lower()
+        if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc or (
+            "." not in host and host != "localhost"
+        ):
+            raise ValueError("Portfolio / LinkedIn URL must be a valid https:// or http:// URL.")
+
+    location = _clean_text(raw_payload.get("location"))
+    if len(location) > _LOCATION_MAX_LEN:
+        raise ValueError(f"Location / University must be {_LOCATION_MAX_LEN} characters or fewer.")
+
+    bio = _clean_text(raw_payload.get("bio"))
+    if len(bio) > _BIO_MAX_LEN:
+        raise ValueError(f"Headline / Bio must be {_BIO_MAX_LEN} characters or fewer.")
+
+    raw_lang = _clean_text(
+        raw_payload.get("preferred_language")
+        if raw_payload.get("preferred_language") is not None
+        else raw_payload.get("language")
+    ).lower()
+    preferred_language = raw_lang if raw_lang in _PROFILE_ALLOWED_LANGUAGES else "python"
+
+    return {
+        "full_name": full_name,
+        "username": full_name,
+        "github_username": github_username,
+        "location": location,
+        "bio": bio,
+        "portfolio_url": portfolio_url,
+        "preferred_language": preferred_language,
+    }
+
+
+def update_user_profile_settings(
+    user_id: str,
+    verified_email: str,
+    raw_payload: Dict[str, Any],
+) -> Dict[str, Any]:
+    """Validates and persists Profile & Bio settings without allowing email modification."""
+    if not is_valid_user_id(user_id):
+        raise ValueError("Invalid authenticated user identifier.")
+
+    cleaned = validate_profile_settings_payload(raw_payload)
+    existing = fetch_user_profile(user_id=user_id)
+    if not existing:
+        existing = ensure_user_profile(user_id=user_id, username=cleaned["username"])
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    if has_supabase_service_key():
+        headers = _supabase_headers(
+            prefer="return=minimal",
+            use_service_role=True,
+        )
+        full_patch = {
+            "username": cleaned["username"],
+            "github_username": cleaned["github_username"],
+            "location": cleaned["location"],
+            "bio": cleaned["bio"],
+            "portfolio_url": cleaned["portfolio_url"],
+            "preferred_language": cleaned["preferred_language"],
+            "last_active": now_iso,
+        }
+        for patch_body in (
+            full_patch,
+            {"username": cleaned["username"], "last_active": now_iso},
+        ):
+            try:
+                resp = _SUPABASE_HTTP.patch(
+                    "/rest/v1/user_profiles",
+                    params={"id": f"eq.{user_id}"},
+                    json=patch_body,
+                    headers=headers,
+                )
+                if resp.status_code in (200, 204):
+                    break
+                if resp.status_code != 400:
+                    logger.warning("Supabase profile settings PATCH returned HTTP %s", resp.status_code)
+                    break
+            except Exception as exc:
+                logger.warning("Supabase profile settings PATCH failed: %s", exc)
+                break
+
+    conn = None
+    try:
+        conn = get_runtime_connection()
+        conn.execute(
+            """
+            INSERT INTO user_profiles (
+                id, username, streak, max_streak, last_streak_date, score, solves, tier,
+                github_username, location, bio, portfolio_url, preferred_language, last_active
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+            ON CONFLICT(id) DO UPDATE SET
+                username = excluded.username,
+                github_username = excluded.github_username,
+                location = excluded.location,
+                bio = excluded.bio,
+                portfolio_url = excluded.portfolio_url,
+                preferred_language = excluded.preferred_language,
+                last_active = CURRENT_TIMESTAMP
+            """,
+            (
+                user_id,
+                cleaned["username"],
+                int(existing.get("streak") or 0),
+                int(existing.get("max_streak") or existing.get("streak") or 0),
+                existing.get("last_streak_date"),
+                int(existing.get("score") or 0),
+                int(existing.get("solves") or 0),
+                str(existing.get("tier") or "free"),
+                cleaned["github_username"],
+                cleaned["location"],
+                cleaned["bio"],
+                cleaned["portfolio_url"],
+                cleaned["preferred_language"],
+            ),
+        )
+        conn.commit()
+    except Exception as exc:
+        logger.warning("SQLite profile settings update error: %s", exc)
+    finally:
+        if conn:
+            conn.close()
+
+    invalidate_leaderboard_cache()
+    return {
+        "id": user_id,
+        "full_name": cleaned["username"],
+        "username": cleaned["username"],
+        "email": str(verified_email or "").strip(),
+        "github_username": cleaned["github_username"],
+        "github": cleaned["github_username"],
+        "location": cleaned["location"],
+        "bio": cleaned["bio"],
+        "portfolio_url": cleaned["portfolio_url"],
+        "website": cleaned["portfolio_url"],
+        "preferred_language": cleaned["preferred_language"],
+        "language": cleaned["preferred_language"],
+    }
 
 
 def _normalize_iso_utc(raw_ts: Any) -> Optional[str]:
@@ -1664,8 +1964,58 @@ def invalidate_leaderboard_cache() -> None:
         _LEADERBOARD_PAGE_CACHE.clear()
 
 
+_DUMMY_TEST_USERNAMES = frozenset({"activitytester", "consistencytester", "streaktester"})
+
+
+def _is_dummy_test_account(user_id: Optional[str], username: Optional[str] = None) -> bool:
+    """Returns True for seeded/test fixtures or nil-UUID records that must never rank on Leaderboard."""
+    uid = str(user_id or "").strip().lower()
+    if uid.startswith(("mock_", "test_", "00000000-0000-0000-0000-")):
+        return True
+    uname = str(username or "").strip().lower()
+    if uname in _DUMMY_TEST_USERNAMES:
+        return True
+    return False
+
+
+def compute_unified_streak(
+    profile: Optional[Dict[str, Any]],
+    solve_rows: Optional[List[Dict[str, Any]]],
+) -> Tuple[int, int, Optional[str]]:
+    """
+    Returns authoritative (effective_streak, max_streak, last_streak_date) using the exact same
+    IST daily streak rules across Profile Stats, Settings, and Leaderboard.
+    """
+    prof = profile or {}
+    rows = solve_rows or []
+    stored_streak = int(prof.get("streak") or 0)
+    last_date = prof.get("last_streak_date")
+    stored_eff = get_effective_streak(stored_streak, last_date) if last_date is not None else 0
+
+    ist_info = (
+        compute_ist_streak_summary(rows)
+        if rows
+        else {"current_streak": 0, "max_streak": 0, "last_streak_date": None}
+    )
+    ist_curr = int(ist_info.get("current_streak") or 0)
+    effective_streak = max(stored_eff, ist_curr) if rows else stored_eff
+
+    resolved_last = last_date or ist_info.get("last_streak_date")
+    if rows and ist_info.get("last_streak_date"):
+        resolved_last = max(str(last_date or ""), str(ist_info["last_streak_date"]))
+
+    activity = compute_activity_summary(rows) if rows else {"max_streak": 0}
+    max_streak = max(
+        int(activity.get("max_streak") or 0),
+        int(ist_info.get("max_streak") or 0),
+        int(prof.get("max_streak") or 0),
+        effective_streak,
+    )
+    return effective_streak, max_streak, resolved_last
+
+
 def _load_ranked_users_list() -> Tuple[List[Dict[str, Any]], bool]:
-    """Loads ordered user profiles from Supabase/SQLite with a bounded 45s TTL cache."""
+    """Loads ordered real user profiles from Supabase/SQLite with a bounded 45s TTL cache."""
     scope_key = _leaderboard_cache_scope_key()
     now = time.monotonic()
     with _LEADERBOARD_CACHE_LOCK:
@@ -1682,7 +2032,7 @@ def _load_ranked_users_list() -> Tuple[List[Dict[str, Any]], bool]:
             raw_rows = _supabase_get_profile_rows(
                 {
                     "id": "not.like.mock_*",
-                    "order": "score.desc,solves.desc",
+                    "order": "score.desc,solves.desc,streak.desc",
                     "limit": "1000",
                 },
                 use_service_role=use_srv,
@@ -1696,11 +2046,13 @@ def _load_ranked_users_list() -> Tuple[List[Dict[str, Any]], bool]:
                         "score": int(r.get("score") or 0),
                         "streak": int(r.get("streak") or 0),
                         "max_streak": max(int(r.get("max_streak") or 0), int(r.get("streak") or 0)),
+                        "last_streak_date": r.get("last_streak_date"),
                         "solves": int(r.get("solves") or 0),
+                        "raw_tier": r.get("tier"),
                         "tier": compute_rank_tier(int(r.get("score") or 0), r.get("tier")),
                     }
                     for r in raw_rows
-                    if r.get("id") and not str(r.get("id")).startswith(("mock_", "test_"))
+                    if r.get("id") and not _is_dummy_test_account(r.get("id"), r.get("username"))
                 ]
         except Exception as exc:
             logger.warning("Supabase _load_ranked_users_list failed, falling back to SQLite: %s", exc)
@@ -1711,10 +2063,13 @@ def _load_ranked_users_list() -> Tuple[List[Dict[str, Any]], bool]:
             conn = get_runtime_connection()
             rows = conn.execute(
                 """
-                SELECT id, username, score, streak, max_streak, solves, tier
+                SELECT id, username, score, streak, max_streak, last_streak_date, solves, tier
                 FROM user_profiles
-                WHERE id NOT LIKE 'mock_%' AND id NOT LIKE 'test_%'
-                ORDER BY score DESC, solves DESC
+                WHERE id NOT LIKE 'mock\\_%' ESCAPE '\\'
+                  AND id NOT LIKE 'test\\_%' ESCAPE '\\'
+                  AND id NOT LIKE '00000000-0000-0000-0000-%'
+                  AND LOWER(TRIM(username)) NOT IN ('activitytester', 'consistencytester', 'streaktester')
+                ORDER BY score DESC, solves DESC, streak DESC
                 LIMIT 1000
                 """
             ).fetchall()
@@ -1725,10 +2080,13 @@ def _load_ranked_users_list() -> Tuple[List[Dict[str, Any]], bool]:
                     "score": int(r[2] or 0),
                     "streak": int(r[3] or 0),
                     "max_streak": max(int(r[4] or 0), int(r[3] or 0)),
-                    "solves": int(r[5] or 0),
-                    "tier": compute_rank_tier(int(r[2] or 0), r[6]),
+                    "last_streak_date": r[5],
+                    "solves": int(r[6] or 0),
+                    "raw_tier": r[7],
+                    "tier": compute_rank_tier(int(r[2] or 0), r[7]),
                 }
                 for r in rows
+                if not _is_dummy_test_account(r[0], r[1])
             ]
         except Exception as exc:
             logger.warning("SQLite _load_ranked_users_list failed: %s", exc)
@@ -1736,7 +2094,53 @@ def _load_ranked_users_list() -> Tuple[List[Dict[str, Any]], bool]:
             if conn:
                 conn.close()
 
-    clean_rows.sort(key=lambda item: (-item["score"], -item["solves"], item["username"].lower()))
+    if clean_rows:
+        user_ids = [r["id"] for r in clean_rows]
+        agg_by_user = _aggregate_solve_metrics_by_user(user_ids)
+        zero_xp_ids = [
+            r["id"]
+            for r in clean_rows
+            if r["score"] == 0
+            and agg_by_user.get(r["id"], {}).get("xp", 0) == 0
+            and (r["solves"] > 0 or agg_by_user.get(r["id"], {}).get("total_solved", 0) > 0)
+        ]
+        if zero_xp_ids:
+            sub_xp_by_user = _aggregate_passed_submission_xp_by_users(zero_xp_ids)
+            for uid, sub_xp in sub_xp_by_user.items():
+                if uid in agg_by_user and sub_xp > agg_by_user[uid]["xp"]:
+                    agg_by_user[uid]["xp"] = sub_xp
+
+        for r in clean_rows:
+            uid = r["id"]
+            agg = agg_by_user.get(uid)
+            if agg:
+                r["mode_counts"] = dict(agg["modes"])
+                reconciled_xp = max(int(r["score"] or 0), int(agg.get("xp") or 0))
+                reconciled_solves = max(int(r["solves"] or 0), int(agg.get("total_solved") or 0))
+                r["score"] = reconciled_xp
+                r["total_xp"] = reconciled_xp
+                r["solves"] = reconciled_solves
+
+                solve_ts_rows = agg.get("solve_rows") or []
+                if solve_ts_rows or r.get("last_streak_date") is not None:
+                    eff_streak, unified_max, _ = compute_unified_streak(r, solve_ts_rows)
+                    r["streak"] = eff_streak
+                    r["max_streak"] = unified_max
+            else:
+                r["mode_counts"] = {m: 0 for m in VALID_MODES}
+                r["total_xp"] = int(r["score"] or 0)
+                if r.get("last_streak_date") is not None:
+                    r["streak"] = get_effective_streak(int(r["streak"] or 0), r.get("last_streak_date"))
+            r["tier"] = compute_rank_tier(r["score"], r.pop("raw_tier", None))
+
+    clean_rows.sort(
+        key=lambda item: (
+            -int(item.get("total_xp", item.get("score", 0)) or 0),
+            -int(item.get("solves", 0) or 0),
+            -int(item.get("streak", 0) or 0),
+            str(item.get("username") or "").lower(),
+        )
+    )
     with _LEADERBOARD_CACHE_LOCK:
         _LEADERBOARD_RANKINGS_CACHE[scope_key] = (time.monotonic(), [dict(r) for r in clean_rows])
     return clean_rows, False
@@ -1777,36 +2181,30 @@ def fetch_public_profile_by_username(username: str) -> Optional[Dict[str, Any]]:
         return None
 
     uid = str(matched_row.get("id") or "")
-    score_val = int(matched_row.get("score") or 0)
-    solves_val = int(matched_row.get("solves") or 0)
     streak_val = int(matched_row.get("streak") or 0)
-    tier_label = compute_rank_tier(score_val, matched_row.get("tier"))
 
     solve_rows = fetch_user_solve_history(uid, limit=1000) if is_valid_user_id(uid) else []
+    score_val, total_solved = reconcile_user_xp_and_solves(
+        user_id=uid,
+        profile=matched_row,
+        solve_rows=solve_rows,
+        persist_if_drifted=True,
+    )
+    tier_label = compute_rank_tier(score_val, matched_row.get("tier"))
     activity = compute_activity_summary(solve_rows)
     ist_streak = compute_ist_streak_summary(solve_rows)
     recent_enriched = _enrich_recent_solves_metadata(solve_rows[:20])
 
-    if matched_row.get("last_streak_date") is not None:
-        effective_streak = get_effective_streak(streak_val, matched_row.get("last_streak_date"))
-    elif solve_rows:
-        effective_streak = int(ist_streak["current_streak"] or 0)
-    else:
-        effective_streak = 0
-
-    unified_max = max(
-        int(activity["max_streak"] or 0),
-        int(ist_streak["max_streak"] or 0),
-        int(matched_row.get("max_streak") or 0),
-        effective_streak,
-    )
+    effective_streak, unified_max, _ = compute_unified_streak(matched_row, solve_rows)
 
     # Strictly return non-PII public fields (NEVER id, user_id, or email)
     return {
         "username": str(matched_row.get("username") or clean_name),
         "tier": tier_label,
         "score": score_val,
-        "solves": max(solves_val, len(solve_rows)),
+        "total_xp": score_val,
+        "solves": total_solved,
+        "total_solved": total_solved,
         "streak": effective_streak,
         "current_streak": effective_streak,
         "max_streak": unified_max,
@@ -1828,30 +2226,22 @@ def fetch_public_profile_dossier(identifier: str) -> Optional[Dict[str, Any]]:
 
     uid = str(matched_row.get("id") or "")
     display_name = str(matched_row.get("username") or "Engineer").strip() or "Engineer"
-    score_val = int(matched_row.get("score") or 0)
-    solves_val = int(matched_row.get("solves") or 0)
     streak_val = int(matched_row.get("streak") or 0)
+
+    solve_rows = fetch_user_solve_history(uid, limit=2000) if is_valid_user_id(uid) else []
+    score_val, reconciled_solves = reconcile_user_xp_and_solves(
+        user_id=uid,
+        profile=matched_row,
+        solve_rows=solve_rows,
+        persist_if_drifted=True,
+    )
     tier_label = compute_rank_tier(score_val, matched_row.get("tier"))
 
     rank_pos, total_ranked = _compute_user_global_rank(uid, score_val)
-
-    solve_rows = fetch_user_solve_history(uid, limit=2000) if is_valid_user_id(uid) else []
     activity = compute_activity_summary(solve_rows)
     ist_streak = compute_ist_streak_summary(solve_rows)
 
-    if matched_row.get("last_streak_date") is not None:
-        effective_streak = get_effective_streak(streak_val, matched_row.get("last_streak_date"))
-    elif solve_rows:
-        effective_streak = int(ist_streak["current_streak"] or 0)
-    else:
-        effective_streak = 0
-
-    best_streak = max(
-        int(activity["max_streak"] or 0),
-        int(ist_streak["max_streak"] or 0),
-        int(matched_row.get("max_streak") or 0),
-        effective_streak,
-    )
+    effective_streak, best_streak, _ = compute_unified_streak(matched_row, solve_rows)
 
     # Use in-memory cached catalog snapshots across all 3 modes
     problem_meta: Dict[Tuple[str, int], Dict[str, Any]] = {}
@@ -1975,10 +2365,11 @@ def fetch_public_profile_dossier(identifier: str) -> Optional[Dict[str, Any]]:
             "total_ranked": total_ranked,
             "tier": tier_label,
             "score": score_val,
+            "total_xp": score_val,
             "current_streak": effective_streak,
             "best_streak": best_streak,
             "max_streak": best_streak,
-            "solved_count": max(solves_val, len(solved_challenges)),
+            "solved_count": max(reconciled_solves, len(solved_challenges)),
             "total_problems": total_problems,
             "member_since": earliest_ts,
         },
@@ -2007,6 +2398,8 @@ def _upsert_supabase_profile(profile: Dict[str, Any], access_token: Optional[str
     """Server-only Supabase profile write using SUPABASE_SERVICE_ROLE_KEY (never client JWTs)."""
     if not has_supabase_service_key():
         return False
+    if _is_dummy_test_account(profile.get("id"), profile.get("username")):
+        return False
     try:
         safe_streak = int(profile["streak"])
         safe_max_streak = max(int(profile.get("max_streak") or 0), safe_streak)
@@ -2032,6 +2425,7 @@ def _upsert_supabase_profile(profile: Dict[str, Any], access_token: Optional[str
             candidates.append({**base_payload, "max_streak": safe_max_streak})
         candidates.append(base_payload)
 
+        last_400_text = ""
         for payload in candidates:
             resp = _SUPABASE_HTTP.post(
                 "/rest/v1/user_profiles",
@@ -2048,7 +2442,8 @@ def _upsert_supabase_profile(profile: Dict[str, Any], access_token: Optional[str
                     (resp.text or "")[:200],
                 )
                 return False
-        logger.warning("Supabase user_profiles upsert failed across all schema fallbacks (HTTP 400).")
+            last_400_text = (resp.text or "")[:200]
+        logger.warning("Supabase user_profiles upsert failed across all schema fallbacks (HTTP 400): %s", last_400_text)
         return False
     except Exception as exc:
         logger.warning("Supabase profile upsert failed: %s", exc)
@@ -2297,11 +2692,12 @@ def record_user_solve(
         existing = fetch_user_profile(user_id, access_token=access_token)
 
         curr_streak = existing["streak"] if existing else 0
-        curr_score = existing["score"] if existing else 0
-        curr_solves = existing["solves"] if existing else 0
+        stored_score = int(existing.get("score") or 0) if existing else 0
+        stored_solves = int(existing.get("solves") or 0) if existing else 0
         curr_tier = existing["tier"] if existing else "free"
         curr_max_streak = max(int(existing.get("max_streak") or 0), int(curr_streak or 0)) if existing else 0
 
+        hist_rows: Optional[List[Dict[str, Any]]] = None
         if existing and existing.get("last_streak_date"):
             prev_last_date = existing.get("last_streak_date")
             prev_effective_streak = get_effective_streak(curr_streak, prev_last_date)
@@ -2311,6 +2707,16 @@ def record_user_solve(
             prev_last_date = ist_info["last_streak_date"]
             prev_effective_streak = ist_info["current_streak"]
             curr_max_streak = max(curr_max_streak, int(ist_info["max_streak"] or 0))
+
+        # Reconcile prior active IST streak if stored streak drifted to 0 despite solve history
+        if prev_effective_streak == 0 and curr_streak == 0 and stored_score == 0:
+            if hist_rows is None:
+                hist_rows = fetch_user_solve_history(user_id, access_token=access_token, limit=2000)
+            if hist_rows:
+                unified_eff, unified_max, unified_last = compute_unified_streak(existing, hist_rows)
+                prev_effective_streak = max(prev_effective_streak, unified_eff)
+                curr_max_streak = max(curr_max_streak, unified_max)
+                prev_last_date = prev_last_date or unified_last
 
         new_streak, new_max_streak, new_last_streak_date = compute_next_daily_streak(
             stored_streak=prev_effective_streak,
@@ -2325,6 +2731,20 @@ def record_user_solve(
                 prev_solve = _get_previous_solve(user_id, problem_id, access_token=access_token, mode=norm_mode)
             except TypeError:
                 prev_solve = _get_previous_solve(user_id, problem_id, access_token=access_token)
+
+        # Heal drifted score/solves from authoritative solves/submissions before awarding or preserving total XP
+        if stored_score == 0 or (prev_solve is not None and int(prev_solve[0] or 0) > stored_score):
+            if hist_rows is None:
+                hist_rows = fetch_user_solve_history(user_id, access_token=access_token, limit=2000)
+            curr_score, curr_solves = reconcile_user_xp_and_solves(
+                user_id=user_id,
+                profile=existing,
+                solve_rows=hist_rows,
+                persist_if_drifted=False,
+            )
+        else:
+            curr_score = stored_score
+            curr_solves = stored_solves
 
         already_solved = prev_solve is not None
         upgraded_grade = False
@@ -2370,14 +2790,23 @@ def record_user_solve(
             "max_streak": new_max_streak,
             "last_streak_date": new_last_streak_date,
             "score": new_score,
+            "total_xp": new_score,
             "solves": new_solves,
+            "total_solved": new_solves,
             "tier": curr_tier,
             "points_earned": points_earned,
             "already_solved": already_solved,
             "upgraded_grade": upgraded_grade,
         }
 
-        if points_earned > 0 or not already_solved or new_streak != curr_streak:
+        if (
+            points_earned > 0
+            or not already_solved
+            or new_streak != curr_streak
+            or new_max_streak != curr_max_streak
+            or new_score != stored_score
+            or new_solves != stored_solves
+        ):
             _upsert_sqlite_profile(updated_profile)
             cloud_ok = _upsert_supabase_profile(updated_profile)
             updated_profile["cloud_synced"] = cloud_ok
@@ -2638,9 +3067,272 @@ def fetch_user_submissions(user_id: str, limit: int = 30) -> List[Dict[str, Any]
             conn.close()
 
 
-def _aggregate_mode_solves_by_user(user_ids: List[str]) -> Dict[str, Dict[str, int]]:
-    out: Dict[str, Dict[str, int]] = {
-        str(uid): {m: 0 for m in VALID_MODES} for uid in user_ids if uid
+def _fetch_passed_submission_xp_rows(user_id: str, limit: int = 2000) -> List[Dict[str, Any]]:
+    """Fetches passed submission XP entries for a single user (used when reconciling drifted profile scores)."""
+    global _SUPABASE_SUBMISSIONS_DISABLED
+    if not is_valid_user_id(user_id):
+        return []
+    safe_limit = min(2000, max(1, int(limit)))
+
+    if (
+        not _SUPABASE_SUBMISSIONS_DISABLED
+        and SUPABASE_URL
+        and SUPABASE_KEY
+        and has_supabase_service_key()
+    ):
+        try:
+            resp = _SUPABASE_HTTP.get(
+                "/rest/v1/user_submissions",
+                params={
+                    "user_id": f"eq.{user_id}",
+                    "status": "eq.passed",
+                    "xp_awarded": "gt.0",
+                    "select": "mode,problem_id,xp_awarded",
+                    "limit": str(safe_limit),
+                },
+                headers=_supabase_headers(use_service_role=True),
+            )
+            if resp.status_code == 200:
+                rows = resp.json()
+                if isinstance(rows, list) and rows:
+                    return [
+                        {
+                            "mode": normalize_mode(r.get("mode")),
+                            "problem_id": int(r.get("problem_id") or 0),
+                            "status": "passed",
+                            "xp_awarded": int(r.get("xp_awarded") or 0),
+                        }
+                        for r in rows
+                        if r.get("problem_id") is not None
+                    ]
+            elif _is_missing_supabase_table(resp.status_code, resp.text, "user_submissions"):
+                _SUPABASE_SUBMISSIONS_DISABLED = True
+        except Exception as exc:
+            logger.warning("Supabase _fetch_passed_submission_xp_rows failed: %s", exc)
+
+    conn = None
+    try:
+        conn = get_runtime_connection()
+        rows = conn.execute(
+            """
+            SELECT COALESCE(mode, 'practice'), problem_id, xp_awarded
+            FROM user_submissions
+            WHERE user_id = ? AND status = 'passed' AND COALESCE(xp_awarded, 0) > 0
+            LIMIT ?
+            """,
+            (user_id, safe_limit),
+        ).fetchall()
+        return [
+            {
+                "mode": normalize_mode(r[0]),
+                "problem_id": int(r[1] or 0),
+                "status": "passed",
+                "xp_awarded": int(r[2] or 0),
+            }
+            for r in rows
+            if r[1] is not None
+        ]
+    except Exception as exc:
+        logger.debug("SQLite _fetch_passed_submission_xp_rows skipped: %s", exc)
+        return []
+    finally:
+        if conn:
+            conn.close()
+
+
+def _aggregate_passed_submission_xp_by_users(user_ids: List[str]) -> Dict[str, int]:
+    """Batches deduplicated passed submission XP per (user_id, mode, problem_id) for drifted zero-score rows."""
+    global _SUPABASE_SUBMISSIONS_DISABLED
+    out: Dict[str, int] = {}
+    safe_ids = [uid for uid in user_ids if re.fullmatch(r"[A-Za-z0-9_-]{1,64}", str(uid or ""))]
+    if not safe_ids:
+        return out
+
+    per_user_pairs: Dict[str, Dict[Tuple[str, int], int]] = {}
+    if (
+        not _SUPABASE_SUBMISSIONS_DISABLED
+        and SUPABASE_URL
+        and SUPABASE_KEY
+        and has_supabase_service_key()
+    ):
+        try:
+            resp = _SUPABASE_HTTP.get(
+                "/rest/v1/user_submissions",
+                params={
+                    "user_id": f"in.({','.join(safe_ids)})",
+                    "status": "eq.passed",
+                    "xp_awarded": "gt.0",
+                    "select": "user_id,mode,problem_id,xp_awarded",
+                    "limit": "10000",
+                },
+                headers=_supabase_headers(use_service_role=True),
+            )
+            if resp.status_code == 200:
+                rows = resp.json()
+                if isinstance(rows, list):
+                    for r in rows:
+                        uid = str(r.get("user_id") or "")
+                        pid = r.get("problem_id")
+                        if not uid or pid is None:
+                            continue
+                        pair = (normalize_mode(r.get("mode")), int(pid))
+                        xp = max(0, int(r.get("xp_awarded") or 0))
+                        pmap = per_user_pairs.setdefault(uid, {})
+                        if xp > pmap.get(pair, 0):
+                            pmap[pair] = xp
+                    return {uid: sum(pmap.values()) for uid, pmap in per_user_pairs.items()}
+            elif _is_missing_supabase_table(resp.status_code, resp.text, "user_submissions"):
+                _SUPABASE_SUBMISSIONS_DISABLED = True
+        except Exception as exc:
+            logger.warning("Supabase _aggregate_passed_submission_xp_by_users failed: %s", exc)
+
+    conn = None
+    try:
+        conn = get_runtime_connection()
+        placeholders = ",".join("?" for _ in safe_ids)
+        rows = conn.execute(
+            f"""
+            SELECT user_id, COALESCE(mode, 'practice'), problem_id, MAX(COALESCE(xp_awarded, 0))
+            FROM user_submissions
+            WHERE user_id IN ({placeholders}) AND status = 'passed' AND COALESCE(xp_awarded, 0) > 0
+            GROUP BY user_id, COALESCE(mode, 'practice'), problem_id
+            """,
+            safe_ids,
+        ).fetchall()
+        for uid, m, pid, max_xp in rows:
+            if uid and pid is not None:
+                pmap = per_user_pairs.setdefault(str(uid), {})
+                pair = (normalize_mode(m), int(pid))
+                xp = max(0, int(max_xp or 0))
+                if xp > pmap.get(pair, 0):
+                    pmap[pair] = xp
+        return {uid: sum(pmap.values()) for uid, pmap in per_user_pairs.items()}
+    except Exception as exc:
+        logger.debug("SQLite _aggregate_passed_submission_xp_by_users skipped: %s", exc)
+        return out
+    finally:
+        if conn:
+            conn.close()
+
+
+def _compute_deduplicated_user_xp(
+    solve_rows: Optional[List[Dict[str, Any]]],
+    submission_rows: Optional[List[Dict[str, Any]]] = None,
+) -> Tuple[int, int]:
+    """
+    Computes authoritative (total_xp, unique_solved_count) across unique (mode, problem_id) pairs.
+    Duplicate solves/submissions for the same (mode, problem_id) never inflate total XP.
+    """
+    xp_by_pair: Dict[Tuple[str, int], int] = {}
+    solve_pairs: Set[Tuple[str, int]] = set()
+
+    for r in solve_rows or ():
+        pid = int(r.get("problem_id") or 0)
+        if pid <= 0:
+            continue
+        pair = (normalize_mode(r.get("mode")), pid)
+        solve_pairs.add(pair)
+        pts = max(0, int(r.get("best_points") or 0))
+        if pts >= xp_by_pair.get(pair, 0):
+            xp_by_pair[pair] = pts
+
+    for s in submission_rows or ():
+        if str(s.get("status") or "").lower() != "passed":
+            continue
+        pid = int(s.get("problem_id") or 0)
+        if pid <= 0:
+            continue
+        pair = (normalize_mode(s.get("mode")), pid)
+        xp = max(0, int(s.get("xp_awarded") or 0))
+        if xp > 0:
+            solve_pairs.add(pair)
+            if xp > xp_by_pair.get(pair, 0):
+                xp_by_pair[pair] = xp
+
+    return sum(xp_by_pair.values()), len(solve_pairs)
+
+
+def reconcile_user_xp_and_solves(
+    user_id: str,
+    profile: Optional[Dict[str, Any]],
+    solve_rows: Optional[List[Dict[str, Any]]] = None,
+    submission_rows: Optional[List[Dict[str, Any]]] = None,
+    persist_if_drifted: bool = True,
+) -> Tuple[int, int]:
+    """
+    Returns authoritative (total_xp, total_solved) reconciling user_profiles against user_solves
+    and passed user_submissions. Optionally persists backfilled values when profile has drifted.
+    """
+    prof = profile or {}
+    stored_score = max(0, int(prof.get("score") or 0))
+    stored_solves = max(0, int(prof.get("solves") or 0))
+
+    rows = solve_rows if solve_rows is not None else []
+    sub_rows = submission_rows
+    has_zero_point_solve = any(int(r.get("best_points") or 0) <= 0 for r in rows)
+
+    if sub_rows is None and (stored_score == 0 or has_zero_point_solve):
+        sub_rows = _fetch_passed_submission_xp_rows(user_id, limit=2000)
+    elif sub_rows is not None and len(sub_rows) >= 50 and (stored_score == 0 or has_zero_point_solve):
+        # Recent submissions slice is capped; fetch full passed XP projection to prevent missing older solves
+        full_passed = _fetch_passed_submission_xp_rows(user_id, limit=2000)
+        if full_passed:
+            sub_rows = full_passed
+
+    agg_xp, agg_solves = _compute_deduplicated_user_xp(rows, sub_rows)
+    final_score = max(stored_score, agg_xp)
+    final_solves = max(stored_solves, agg_solves)
+
+    stored_streak = max(0, int(prof.get("streak") or 0))
+    stored_max_streak = max(0, int(prof.get("max_streak") or 0))
+    stored_last_date = prof.get("last_streak_date")
+    eff_streak, unified_max_streak, resolved_last_date = compute_unified_streak(prof, rows)
+    streak_drifted = (
+        bool(rows)
+        and (
+            eff_streak > stored_streak
+            or unified_max_streak > stored_max_streak
+            or (stored_last_date is None and resolved_last_date is not None)
+        )
+    )
+
+    if (
+        persist_if_drifted
+        and is_valid_user_id(user_id)
+        and not _is_dummy_test_account(user_id, prof.get("username"))
+        and (final_score > stored_score or final_solves > stored_solves or streak_drifted)
+    ):
+        healed = {
+            "id": user_id,
+            "username": prof.get("username") or "Engineer",
+            "streak": max(stored_streak, eff_streak),
+            "max_streak": max(stored_max_streak, unified_max_streak),
+            "last_streak_date": resolved_last_date or stored_last_date,
+            "score": final_score,
+            "solves": final_solves,
+            "tier": compute_rank_tier(final_score, prof.get("tier")),
+        }
+        _upsert_sqlite_profile(healed)
+        _upsert_supabase_profile(healed)
+        invalidate_leaderboard_cache()
+
+    return final_score, final_solves
+
+
+def _aggregate_solve_metrics_by_user(user_ids: List[str]) -> Dict[str, Dict[str, Any]]:
+    """
+    Single batched read of user_solves returning per-user mode counts, deduplicated XP sum,
+    deduplicated total solve count, and solved_at timestamps for streak parity.
+    """
+    out: Dict[str, Dict[str, Any]] = {
+        str(uid): {
+            "modes": {m: 0 for m in VALID_MODES},
+            "xp": 0,
+            "total_solved": 0,
+            "solve_rows": [],
+        }
+        for uid in user_ids
+        if uid
     }
     if not out:
         return out
@@ -2650,41 +3342,61 @@ def _aggregate_mode_solves_by_user(user_ids: List[str]) -> Dict[str, Dict[str, i
         try:
             use_srv = has_supabase_service_key()
             id_filter = f"in.({','.join(safe_ids)})"
-            resp = _SUPABASE_HTTP.get(
-                "/rest/v1/user_solves",
-                params={
-                    "user_id": id_filter,
-                    "select": "user_id,mode",
-                    "limit": "10000",
-                },
-                headers=_supabase_headers(use_service_role=use_srv),
-            )
-            if resp.status_code == 400:
+            for select_cols in (
+                "user_id,mode,problem_id,best_points,solved_at",
+                "user_id,mode,problem_id,best_points",
+                "user_id,problem_id,best_points",
+                "user_id,mode",
+                "user_id",
+            ):
                 resp = _SUPABASE_HTTP.get(
                     "/rest/v1/user_solves",
                     params={
                         "user_id": id_filter,
-                        "select": "user_id",
+                        "select": select_cols,
                         "limit": "10000",
                     },
                     headers=_supabase_headers(use_service_role=use_srv),
                 )
+                if resp.status_code != 400:
+                    break
             if resp.status_code == 200:
                 rows = resp.json()
                 if isinstance(rows, list):
+                    per_user_pairs: Dict[str, Dict[Tuple[str, int], int]] = {}
                     for r in rows:
                         uid = str(r.get("user_id") or "")
-                        if uid in out:
-                            norm_m = normalize_mode(r.get("mode"))
-                            out[uid][norm_m] = out[uid].get(norm_m, 0) + 1
+                        if uid not in out:
+                            continue
+                        norm_m = normalize_mode(r.get("mode"))
+                        if r.get("solved_at"):
+                            out[uid]["solve_rows"].append({"solved_at": _normalize_iso_utc(r.get("solved_at"))})
+                        pid_raw = r.get("problem_id")
+                        if pid_raw is None:
+                            out[uid]["modes"][norm_m] = out[uid]["modes"].get(norm_m, 0) + 1
+                            out[uid]["total_solved"] += 1
+                            pts = max(0, int(r.get("best_points") or 0))
+                            out[uid]["xp"] += pts
+                        else:
+                            pair = (norm_m, int(pid_raw))
+                            pmap = per_user_pairs.setdefault(uid, {})
+                            pts = max(0, int(r.get("best_points") or 0))
+                            if pair not in pmap:
+                                pmap[pair] = pts
+                                out[uid]["modes"][norm_m] = out[uid]["modes"].get(norm_m, 0) + 1
+                            elif pts > pmap[pair]:
+                                pmap[pair] = pts
+                    for uid, pmap in per_user_pairs.items():
+                        out[uid]["total_solved"] = len(pmap)
+                        out[uid]["xp"] = sum(pmap.values())
                     return out
             else:
                 logger.warning(
-                    "Supabase _aggregate_mode_solves_by_user returned HTTP %s, falling back to SQLite",
+                    "Supabase _aggregate_solve_metrics_by_user returned HTTP %s, falling back to SQLite",
                     resp.status_code,
                 )
         except Exception as exc:
-            logger.warning("Supabase _aggregate_mode_solves_by_user failed (%s), falling back to SQLite: %s", type(exc).__name__, exc)
+            logger.warning("Supabase _aggregate_solve_metrics_by_user failed (%s), falling back to SQLite: %s", type(exc).__name__, exc)
 
     conn = None
     try:
@@ -2693,23 +3405,32 @@ def _aggregate_mode_solves_by_user(user_ids: List[str]) -> Dict[str, Dict[str, i
         if placeholders:
             rows = conn.execute(
                 f"""
-                SELECT user_id, COALESCE(mode, 'practice'), COUNT(*)
+                SELECT user_id, COALESCE(mode, 'practice'), problem_id, MAX(COALESCE(best_points, 0)), MAX(solved_at)
                 FROM user_solves
                 WHERE user_id IN ({placeholders})
-                GROUP BY user_id, COALESCE(mode, 'practice')
+                GROUP BY user_id, COALESCE(mode, 'practice'), problem_id
                 """,
                 safe_ids,
             ).fetchall()
-            for uid, row_mode, cnt in rows:
+            for uid, row_mode, _pid, pts, ts in rows:
                 if uid in out:
                     norm_m = normalize_mode(row_mode)
-                    out[uid][norm_m] = out[uid].get(norm_m, 0) + int(cnt or 0)
+                    out[uid]["modes"][norm_m] = out[uid]["modes"].get(norm_m, 0) + 1
+                    out[uid]["total_solved"] += 1
+                    out[uid]["xp"] += max(0, int(pts or 0))
+                    if ts:
+                        out[uid]["solve_rows"].append({"solved_at": _normalize_iso_utc(ts)})
     except Exception as exc:
         logger.debug("Mode solve aggregation skipped: %s", exc)
     finally:
         if conn:
             conn.close()
     return out
+
+
+def _aggregate_mode_solves_by_user(user_ids: List[str]) -> Dict[str, Dict[str, int]]:
+    metrics = _aggregate_solve_metrics_by_user(user_ids)
+    return {uid: dict(data["modes"]) for uid, data in metrics.items()}
 
 
 def fetch_leaderboard_page(limit: int = 50, offset: int = 0) -> Dict[str, Any]:
@@ -2731,12 +3452,11 @@ def fetch_leaderboard_page(limit: int = 50, offset: int = 0) -> Dict[str, Any]:
     clean_rows, _ = _load_ranked_users_list()
     total_count = len(clean_rows)
     page_slice = clean_rows[safe_offset : safe_offset + safe_limit]
-    mode_counts = _aggregate_mode_solves_by_user([r["id"] for r in page_slice])
 
     entries: List[Dict[str, Any]] = []
     for idx, row in enumerate(page_slice, start=safe_offset + 1):
         uid = row["id"]
-        mc = mode_counts.get(uid, {m: 0 for m in VALID_MODES})
+        mc = row.get("mode_counts") or {m: 0 for m in VALID_MODES}
         total_solved = max(
             row["solves"],
             mc["practice"] + mc["interview"] + mc["real_world"],
@@ -2830,28 +3550,17 @@ def fetch_profile_me_bundle(
     solve_rows = fetch_user_solve_history(user_id=user_id, access_token=access_token, limit=2000)
     submissions = fetch_user_submissions(user_id=user_id, limit=50)
     activity = compute_activity_summary(solve_rows)
-    ist_streak = compute_ist_streak_summary(solve_rows)
-
-    if profile.get("last_streak_date") is not None:
-        effective_streak = get_effective_streak(
-            int(profile.get("streak") or 0),
-            profile.get("last_streak_date"),
-        )
-    elif solve_rows:
-        effective_streak = int(ist_streak["current_streak"] or 0)
-    else:
-        effective_streak = 0
-
-    max_streak = max(
-        int(activity.get("max_streak") or 0),
-        int(ist_streak.get("max_streak") or 0),
-        int(profile.get("max_streak") or 0),
-        effective_streak,
+    effective_streak, max_streak, _ = compute_unified_streak(profile, solve_rows)
+    score_val, reconciled_solves = reconcile_user_xp_and_solves(
+        user_id=user_id,
+        profile=profile,
+        solve_rows=solve_rows,
+        submission_rows=submissions,
+        persist_if_drifted=True,
     )
-    score_val = int(profile.get("score") or 0)
     mode_counts, diff_breakdown = _build_difficulty_breakdown_and_totals(solve_rows)
     total_solved = max(
-        int(profile.get("solves") or 0),
+        reconciled_solves,
         mode_counts["practice"] + mode_counts["interview"] + mode_counts["real_world"],
     )
 
@@ -2881,6 +3590,12 @@ def fetch_profile_me_bundle(
         "id": user_id,
         "username": display_name,
         "display_name": display_name,
+        "full_name": display_name,
+        "github_username": str(profile.get("github_username") or ""),
+        "location": str(profile.get("location") or ""),
+        "bio": str(profile.get("bio") or ""),
+        "portfolio_url": str(profile.get("portfolio_url") or ""),
+        "preferred_language": str(profile.get("preferred_language") or "python"),
         "tier": tier_label,
         "rank": rank_pos,
         "score": score_val,

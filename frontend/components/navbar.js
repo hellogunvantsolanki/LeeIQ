@@ -62,7 +62,9 @@
   const workspaceHref =
     page === "landing"
       ? "workspace.html?mode=real_world&id=1"
-      : `workspace.html?mode=${encodedMode}`;
+      : typeof getResumeWorkspaceHref === "function"
+        ? getResumeWorkspaceHref(activeMode)
+        : `workspace.html?mode=${encodedMode}`;
 
   if (!document.getElementById("lintiq-navbar-responsive-style")) {
     const navStyle = document.createElement("style");

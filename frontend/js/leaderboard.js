@@ -20,7 +20,7 @@ async function loadLeaderboardPage() {
   let myAuthoritativeProfile = null;
 
   try {
-    const res = await fetch(`${API}/api/leaderboard?limit=50&offset=0`);
+    const res = await fetch(`${API}/api/leaderboard?limit=50&offset=0`, { cache: "no-store" });
     if (res.ok) {
       const data = await res.json();
       leaders = Array.isArray(data?.leaderboard)
@@ -34,6 +34,7 @@ async function loadLeaderboardPage() {
     if (currentUser?.id && currentSession?.access_token) {
       try {
         const meRes = await fetch(`${API}/api/profile/me`, {
+          cache: "no-store",
           headers: { Authorization: `Bearer ${currentSession.access_token}` },
         });
         if (meRes.ok) {
@@ -83,7 +84,7 @@ async function loadLeaderboardPage() {
       const myName = myAuthoritativeProfile?.username || myRow?.username || getDisplayUsername(currentUser);
       const serverRank = myAuthoritativeProfile?.rank ?? myRow?.rank ?? null;
       const myRankLabel = serverRank ? `#${serverRank}` : "Unranked";
-      const myScore = Number(myAuthoritativeProfile?.total_xp ?? myAuthoritativeProfile?.score ?? myRow?.score ?? 0);
+      const myScore = Number(myAuthoritativeProfile?.total_xp ?? myAuthoritativeProfile?.score ?? myRow?.total_xp ?? myRow?.score ?? 0);
       const myStreak = Number(myAuthoritativeProfile?.current_streak ?? myRow?.current_streak ?? myRow?.streak ?? 0);
       const myTotalSolved = Number(myAuthoritativeProfile?.total_solved ?? myRow?.total_solved ?? myRow?.solves ?? 0);
       const myPractice = Number(myAuthoritativeProfile?.practice_solved ?? myRow?.practice_solved ?? 0);

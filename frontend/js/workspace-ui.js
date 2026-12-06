@@ -85,16 +85,16 @@ function switchTrayTab(tab) {
 let savedTrayHeightPx = (() => {
   try {
     const v = parseInt(localStorage.getItem("lintiq_tray_height") || "", 10);
-    return Number.isFinite(v) && v >= 96 ? v : 208;
+    return Number.isFinite(v) && v >= 96 ? v : 184;
   } catch {
-    return 208;
+    return 184;
   }
 })();
 
 function applyTrayHeight(px) {
   const tray = document.getElementById("workspace-tray");
   if (!tray) return;
-  tray.classList.remove("h-52", "h-20");
+  tray.classList.remove("h-[184px]", "h-52", "h-20");
   tray.style.height = `${px}px`;
 }
 
@@ -106,8 +106,8 @@ function toggleTrayCollapse(forceState) {
 
   if (isTrayCollapsed) {
     body?.classList.add("hidden");
-    tray?.classList.remove("h-52", "h-20");
-    if (tray) tray.style.height = "80px";
+    tray?.classList.remove("h-[184px]", "h-52", "h-20");
+    if (tray) tray.style.height = "67px";
     if (btn) btn.textContent = "▴";
   } else {
     body?.classList.remove("hidden");
@@ -124,7 +124,7 @@ function initTrayVerticalResizer() {
   if (!handle || !tray || !rightPane) return;
 
   // Restore saved height on load
-  if (!isTrayCollapsed && savedTrayHeightPx !== 208) {
+  if (!isTrayCollapsed && savedTrayHeightPx !== 184) {
     applyTrayHeight(savedTrayHeightPx);
   }
 
@@ -246,12 +246,176 @@ function formatWorkspaceCode() {
 }
 
 // ─── SCRATCHPAD ──────────────────────────────────────────────────────────────
-function clearWorkspaceNotes() {
+const SCRATCHPAD_DEBOUNCE_MS = 500;
+const SCRATCHPAD_SAVED_FLASH_MS = 2000;
+let _scratchpadDebounceTimer = null;
+let _scratchpadStatusResetTimer = null;
+let _scratchpadBtnResetTimer = null;
+let _activeScratchpadKey = null;
+let _hasPendingScratchpadEdit = false;
+
+function getWorkspaceScratchpadKey(problem = window.currentProblem) {
+  let rawId = problem?.id;
+  let urlMode = null;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (rawId === null || rawId === undefined || String(rawId).trim() === "") {
+      rawId = params.get("id");
+    }
+    urlMode = params.get("mode");
+  } catch (_) {}
+
+  const idPart =
+    rawId !== null && rawId !== undefined && String(rawId).trim() !== ""
+      ? String(rawId).trim()
+      : "default";
+
+  let mode = "practice";
+  if (typeof window.getWorkspaceMode === "function") {
+    mode = window.getWorkspaceMode();
+  } else {
+    const rawMode = String(urlMode || sessionStorage.getItem("lintiq_mode") || "")
+      .trim()
+      .toLowerCase();
+    if (rawMode === "interview") mode = "interview";
+    else if (rawMode === "real_world" || rawMode === "real-world") mode = "real_world";
+  }
+
+  return mode === "practice"
+    ? `leeiq_scratchpad_${idPart}`
+    : `leeiq_scratchpad_${mode}_${idPart}`;
+}
+
+function setScratchpadStatus(state) {
+  const statusEl = document.getElementById("workspace-notes-status");
+  if (!statusEl) return;
+  if (_scratchpadStatusResetTimer !== null) {
+    clearTimeout(_scratchpadStatusResetTimer);
+    _scratchpadStatusResetTimer = null;
+  }
+
+  if (state === "saving") {
+    statusEl.textContent = "Saving...";
+    statusEl.className = "text-[11px] font-mono text-gray-400 whitespace-nowrap";
+  } else if (state === "saved") {
+    statusEl.textContent = "✓ Saved";
+    statusEl.className = "text-[11px] font-mono text-emerald-400 whitespace-nowrap";
+    _scratchpadStatusResetTimer = setTimeout(() => {
+      _scratchpadStatusResetTimer = null;
+      setScratchpadStatus("idle");
+    }, SCRATCHPAD_SAVED_FLASH_MS);
+  } else {
+    statusEl.textContent = "";
+    statusEl.className = "text-[11px] font-mono text-gray-500 whitespace-nowrap";
+  }
+}
+
+function resetSaveNotesButton() {
+  if (_scratchpadBtnResetTimer !== null) {
+    clearTimeout(_scratchpadBtnResetTimer);
+    _scratchpadBtnResetTimer = null;
+  }
+  const btn = document.getElementById("btn-save-notes");
+  if (!btn) return;
+  btn.textContent = "Save";
+  btn.className =
+    "px-2 py-0.5 rounded bg-surface-container hover:bg-surface-hover border border-surface-border text-[11px] font-medium text-gray-300 hover:text-emerald-400 transition cursor-pointer";
+}
+
+function flashSaveButtonSaved() {
+  if (_scratchpadBtnResetTimer !== null) {
+    clearTimeout(_scratchpadBtnResetTimer);
+    _scratchpadBtnResetTimer = null;
+  }
+  const btn = document.getElementById("btn-save-notes");
+  if (!btn) return;
+  btn.textContent = "✓ Saved";
+  btn.className =
+    "px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/35 text-[11px] font-medium text-emerald-400 transition cursor-pointer";
+  _scratchpadBtnResetTimer = setTimeout(() => {
+    _scratchpadBtnResetTimer = null;
+    resetSaveNotesButton();
+  }, SCRATCHPAD_SAVED_FLASH_MS);
+}
+
+function saveWorkspaceNotes(manual = false) {
+  if (_scratchpadDebounceTimer !== null) {
+    clearTimeout(_scratchpadDebounceTimer);
+    _scratchpadDebounceTimer = null;
+  }
+  _hasPendingScratchpadEdit = false;
+
   const el = document.getElementById("workspace-notes-input");
+  if (!el) return;
+
+  const key = _activeScratchpadKey || getWorkspaceScratchpadKey();
+  _activeScratchpadKey = key;
+  const val = el.value;
+  try {
+    if (val.length === 0) {
+      localStorage.removeItem(key);
+    } else {
+      localStorage.setItem(key, val);
+    }
+  } catch (_) {}
+
+  setScratchpadStatus("saved");
+  if (manual) {
+    flashSaveButtonSaved();
+  }
+}
+
+function loadWorkspaceNotesForProblem(problem = window.currentProblem) {
+  const el = document.getElementById("workspace-notes-input");
+  if (_hasPendingScratchpadEdit || _scratchpadDebounceTimer !== null) {
+    if (_scratchpadDebounceTimer !== null) {
+      clearTimeout(_scratchpadDebounceTimer);
+      _scratchpadDebounceTimer = null;
+    }
+    _hasPendingScratchpadEdit = false;
+    if (el && _activeScratchpadKey) {
+      try {
+        if (el.value.length === 0) {
+          localStorage.removeItem(_activeScratchpadKey);
+        } else {
+          localStorage.setItem(_activeScratchpadKey, el.value);
+        }
+      } catch (_) {}
+    }
+  }
+
+  const nextKey = getWorkspaceScratchpadKey(problem);
+  _activeScratchpadKey = nextKey;
+  setScratchpadStatus("idle");
+  resetSaveNotesButton();
+
+  if (el) {
+    try {
+      el.value = localStorage.getItem(nextKey) || "";
+    } catch (_) {
+      el.value = "";
+    }
+  }
+}
+
+function clearWorkspaceNotes() {
+  if (_scratchpadDebounceTimer !== null) {
+    clearTimeout(_scratchpadDebounceTimer);
+    _scratchpadDebounceTimer = null;
+  }
+  _hasPendingScratchpadEdit = false;
+
+  const el = document.getElementById("workspace-notes-input");
+  const key = _activeScratchpadKey || getWorkspaceScratchpadKey();
+  _activeScratchpadKey = key;
   if (el) {
     el.value = "";
-    localStorage.removeItem(LINTIQ_NOTES_KEY);
   }
+  try {
+    localStorage.removeItem(key);
+  } catch (_) {}
+  setScratchpadStatus("idle");
+  resetSaveNotesButton();
 }
 
 // ─── SETTINGS DROPDOWN HELPERS PROVIDED BY shared.js ────────────────────────
@@ -303,20 +467,20 @@ function getMetricsStorageKey() {
 }
 
 function getDefaultProfileFromAuth() {
+  if (typeof window.buildDefaultProfileSettings === "function") {
+    return window.buildDefaultProfileSettings(currentUser || null);
+  }
   const user = currentUser || null;
   const fullName = user && typeof getDisplayUsername === "function"
     ? getDisplayUsername(user)
     : "Guest Engineer";
-  const email = user?.email || "";
-  const github = user?.user_metadata?.user_name || "";
-
   return {
     full_name: fullName,
-    github,
-    email,
-    location: "India",
+    github: "",
+    email: user?.email || "",
+    location: "",
     bio: "LeeIQ Bug Hunter",
-    website: github ? `https://github.com/${github}` : "",
+    website: "",
     language: "python"
   };
 }
@@ -339,7 +503,7 @@ function updateProfileSummaryUI(p) {
   el("profile-display-name") && (el("profile-display-name").textContent = cleanName);
   el("profile-display-role") && (el("profile-display-role").textContent = (p.bio || "LeeIQ Bug Hunter").trim());
   el("profile-display-github") && (el("profile-display-github").textContent = p.github ? `@${p.github.replace(/^@/, "")}` : "");
-  el("summary-location") && (el("summary-location").textContent = p.location || "India");
+  el("summary-location") && (el("summary-location").textContent = p.location || "Not set");
 
   const langMap = { python: "Python 3.11", javascript: "JavaScript (Node.js)", cpp: "C++20" };
   el("summary-lang") && (el("summary-lang").textContent = langMap[p.language] || "Python 3.11");
@@ -356,47 +520,164 @@ function updateProfileSummaryUI(p) {
   }
 }
 
+function clearModalProfileValidationErrors() {
+  const fieldMap = {
+    full_name: ["input-fullname", "err-fullname"],
+    github: ["input-github", "err-github"],
+    location: ["input-location", "err-location"],
+    bio: ["input-bio", "err-bio"],
+    website: ["input-website", "err-website"],
+  };
+  Object.values(fieldMap).forEach(([inputId, errId]) => {
+    const inputEl = document.getElementById(inputId);
+    const errEl = document.getElementById(errId);
+    if (inputEl) inputEl.classList.remove("border-rose-500/70", "focus:border-rose-400");
+    if (errEl) {
+      errEl.textContent = "";
+      errEl.classList.add("hidden");
+    }
+  });
+}
+
+function showModalProfileValidationErrors(errors) {
+  const fieldMap = {
+    full_name: ["input-fullname", "err-fullname"],
+    github: ["input-github", "err-github"],
+    location: ["input-location", "err-location"],
+    bio: ["input-bio", "err-bio"],
+    website: ["input-website", "err-website"],
+  };
+  let firstInvalid = null;
+  Object.entries(errors || {}).forEach(([field, message]) => {
+    const pair = fieldMap[field];
+    if (!pair) return;
+    const inputEl = document.getElementById(pair[0]);
+    const errEl = document.getElementById(pair[1]);
+    if (inputEl) {
+      inputEl.classList.add("border-rose-500/70", "focus:border-rose-400");
+      if (!firstInvalid) firstInvalid = inputEl;
+    }
+    if (errEl) {
+      errEl.textContent = message;
+      errEl.classList.remove("hidden");
+    }
+  });
+  if (firstInvalid && typeof firstInvalid.focus === "function") {
+    firstInvalid.focus();
+  }
+}
+
 function loadLocalProfile() {
   const defaults = getDefaultProfileFromAuth();
   const saved = JSON.parse(localStorage.getItem(getProfileStorageKey()) || "null");
-  const profile = saved ? { ...defaults, ...saved } : defaults;
+  const profile = saved ? { ...defaults, ...saved, email: defaults.email || saved.email || "" } : defaults;
 
+  clearModalProfileValidationErrors();
   const el = (id) => document.getElementById(id);
   if (el("input-fullname")) el("input-fullname").value = profile.full_name || "";
   if (el("input-github")) el("input-github").value = profile.github || "";
-  if (el("input-email")) el("input-email").value = profile.email || "";
-  if (el("input-location")) el("input-location").value = profile.location || "India";
+  if (el("input-email")) {
+    el("input-email").value = defaults.email || profile.email || "";
+    el("input-email").readOnly = true;
+    el("input-email").disabled = true;
+  }
+  if (el("input-location")) el("input-location").value = profile.location || "";
   if (el("input-bio")) el("input-bio").value = profile.bio || "";
   if (el("input-website")) el("input-website").value = profile.website || "";
   if (el("input-lang")) el("input-lang").value = profile.language || "python";
   updateProfileSummaryUI(profile);
 }
 
-function saveUserProfile(event) {
+async function saveUserProfile(event) {
   event.preventDefault();
-  const payload = {
-    full_name: document.getElementById("input-fullname").value.trim(),
-    github: document.getElementById("input-github").value.trim(),
-    email: document.getElementById("input-email").value.trim(),
-    location: document.getElementById("input-location").value.trim(),
-    bio: document.getElementById("input-bio").value.trim(),
-    website: document.getElementById("input-website").value.trim(),
-    language: document.getElementById("input-lang").value
+  clearModalProfileValidationErrors();
+  const statusEl = document.getElementById("profile-save-status");
+  const el = (id) => document.getElementById(id);
+
+  const rawInput = {
+    full_name: el("input-fullname")?.value,
+    github: el("input-github")?.value,
+    location: el("input-location")?.value,
+    bio: el("input-bio")?.value,
+    website: el("input-website")?.value,
+    language: el("input-lang")?.value || "python"
   };
+
+  const validation =
+    typeof window.validateProfileSettingsInput === "function"
+      ? window.validateProfileSettingsInput(rawInput)
+      : { valid: true, errors: {}, cleaned: rawInput };
+
+  if (!validation.valid) {
+    showModalProfileValidationErrors(validation.errors);
+    if (statusEl) {
+      statusEl.textContent = Object.values(validation.errors)[0] || "Invalid profile input.";
+      statusEl.className = "text-xs font-mono text-rose-400";
+    }
+    return;
+  }
+
+  const verifiedEmail = currentUser?.email || "";
+  const payload = {
+    ...validation.cleaned,
+    email: verifiedEmail
+  };
+
+  if (el("input-fullname")) el("input-fullname").value = payload.full_name;
+  if (el("input-github")) el("input-github").value = payload.github;
+  if (el("input-email")) el("input-email").value = verifiedEmail;
+  if (el("input-location")) el("input-location").value = payload.location;
+  if (el("input-bio")) el("input-bio").value = payload.bio;
+  if (el("input-website")) el("input-website").value = payload.website;
+
+  if (currentUser?.id && currentSession?.access_token && typeof API === "string") {
+    try {
+      const res = await fetch(`${API}/api/profile/me`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${currentSession.access_token}`,
+        },
+        body: JSON.stringify({
+          full_name: payload.full_name,
+          github_username: payload.github,
+          location: payload.location,
+          bio: payload.bio,
+          portfolio_url: payload.website,
+          preferred_language: payload.language,
+        }),
+      });
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => null);
+        if (statusEl) {
+          statusEl.textContent = errBody?.detail || `Save failed (HTTP ${res.status})`;
+          statusEl.className = "text-xs font-mono text-rose-400";
+        }
+        return;
+      }
+      const savedData = await res.json().catch(() => null);
+      if (savedData?.profile?.email) {
+        payload.email = savedData.profile.email;
+      }
+    } catch (err) {
+      console.warn("Modal cloud profile save skipped:", err);
+    }
+  }
 
   localStorage.setItem(getProfileStorageKey(), JSON.stringify(payload));
   updateProfileSummaryUI(payload);
 
-  const statusEl = document.getElementById("profile-save-status");
   if (statusEl) {
     statusEl.textContent = "Saved!";
+    statusEl.className = "text-xs font-mono text-emerald-400";
     setTimeout(() => { statusEl.textContent = ""; }, 2000);
   }
 }
 
 // ─── EDITOR PREFERENCES ─────────────────────────────────────────────────────
 function applyEditorPrefs() {
-  const fontSize = parseInt(document.getElementById("pref-fontsize")?.value, 10) || 14;
+  const fontSize = parseInt(document.getElementById("pref-fontsize")?.value, 10) || 13;
+  const lineHeight = Math.round(fontSize * 1.46);
   const tabSize = parseInt(document.getElementById("pref-tabsize")?.value, 10) || 4;
   const minimap = document.getElementById("pref-minimap")?.checked || false;
   const wordWrap = document.getElementById("pref-wordwrap")?.checked ? "on" : "off";
@@ -410,15 +691,19 @@ function applyEditorPrefs() {
   localStorage.setItem(LINTIQ_PREFS_KEY, JSON.stringify(prefs));
 
   if (window.editor && typeof window.editor.updateOptions === "function") {
-    window.editor.updateOptions({ fontSize, tabSize, minimap: { enabled: minimap }, wordWrap });
+    window.editor.updateOptions({ fontSize, lineHeight, tabSize, minimap: { enabled: minimap }, wordWrap });
   }
 }
 
 function loadEditorPrefs() {
   const prefs = JSON.parse(localStorage.getItem(LINTIQ_PREFS_KEY) || "null");
-  if (!prefs) return;
   const el = (id) => document.getElementById(id);
-  if (el("pref-fontsize")) el("pref-fontsize").value = prefs.fontSize || 14;
+  if (!prefs) {
+    if (el("pref-fontsize")) el("pref-fontsize").value = 13;
+    if (el("editor-fontsize-val")) el("editor-fontsize-val").textContent = "13px";
+    return;
+  }
+  if (el("pref-fontsize")) el("pref-fontsize").value = prefs.fontSize || 13;
   if (el("pref-tabsize")) el("pref-tabsize").value = prefs.tabSize || 4;
   if (el("pref-minimap")) el("pref-minimap").checked = Boolean(prefs.minimap);
   if (el("pref-wordwrap")) el("pref-wordwrap").checked = prefs.wordWrap === "on";
@@ -548,13 +833,31 @@ window.syncSettingsModalAuth = function () {
 window.addEventListener("DOMContentLoaded", () => {
   loadEditorPrefs();
 
-  // Scratchpad auto-save
+  // Scratchpad hybrid auto-save (debounced 500ms) + per-problem scoping
   const notesEl = document.getElementById("workspace-notes-input");
   if (notesEl) {
-    notesEl.value = localStorage.getItem(LINTIQ_NOTES_KEY) || "";
+    loadWorkspaceNotesForProblem(window.currentProblem);
     notesEl.addEventListener("input", () => {
-      localStorage.setItem(LINTIQ_NOTES_KEY, notesEl.value);
+      if (!_activeScratchpadKey) {
+        _activeScratchpadKey = getWorkspaceScratchpadKey();
+      }
+      _hasPendingScratchpadEdit = true;
+      setScratchpadStatus("saving");
+      if (_scratchpadDebounceTimer !== null) {
+        clearTimeout(_scratchpadDebounceTimer);
+      }
+      _scratchpadDebounceTimer = setTimeout(() => {
+        _scratchpadDebounceTimer = null;
+        saveWorkspaceNotes(false);
+      }, SCRATCHPAD_DEBOUNCE_MS);
     });
+    const flushOnLeave = () => {
+      if (_hasPendingScratchpadEdit || _scratchpadDebounceTimer !== null) {
+        saveWorkspaceNotes(false);
+      }
+    };
+    window.addEventListener("beforeunload", flushOnLeave);
+    window.addEventListener("pagehide", flushOnLeave);
   }
 
   // Auto-switch to output tab when console content changes
@@ -998,6 +1301,8 @@ window.switchTrayTab = switchTrayTab;
 window.toggleTrayCollapse = toggleTrayCollapse;
 window.toggleEditorFullscreen = toggleEditorFullscreen;
 window.formatWorkspaceCode = formatWorkspaceCode;
+window.saveWorkspaceNotes = saveWorkspaceNotes;
+window.loadWorkspaceNotesForProblem = loadWorkspaceNotesForProblem;
 window.clearWorkspaceNotes = clearWorkspaceNotes;
 window.openSettingsAtTab = openSettingsAtTab;
 window.switchSettingsTab = switchSettingsTab;

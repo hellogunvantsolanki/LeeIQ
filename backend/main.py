@@ -77,7 +77,7 @@ if sentry_sdk is not None and _SENTRY_DSN:
         before_send=_sentry_before_send,
     )
 
-from schemas import SubmitPatchRequest, RunCodeRequest, HintRequest, ReviewPatchRequest, StartSessionRequest
+from schemas import SubmitPatchRequest, RunCodeRequest, HintRequest, ReviewPatchRequest, StartSessionRequest, ProfileUpdateRequest
 from database import (
     init_db,
     normalize_mode,
@@ -93,9 +93,11 @@ from database import (
     fetch_real_world_post_solve_details,
     fetch_user_profile,
     ensure_user_profile,
+    update_user_profile_settings,
     fetch_user_solve_history,
     compute_activity_summary,
     compute_ist_streak_summary,
+    compute_unified_streak,
     get_effective_streak,
     fetch_public_profile_by_username,
     fetch_public_profile_dossier,
@@ -104,6 +106,7 @@ from database import (
     fetch_top_leaderboard,
     fetch_leaderboard_page,
     fetch_profile_me_bundle,
+    reconcile_user_xp_and_solves,
     record_submission_log,
     start_or_get_interview_session,
     get_valid_active_interview_session,
@@ -859,7 +862,7 @@ class UTF8JSONResponse(JSONResponse):
 
 
 app = FastAPI(
-    title="Lee IQ API",
+    title="LeeIQ API",
     version="1.6.2",
     default_response_class=UTF8JSONResponse,
 )
@@ -979,7 +982,7 @@ ensure_db_indexes()
 def root():
     return {
         "status": "OK",
-        "service": "Lee IQ Engine",
+        "service": "LeeIQ Engine",
         "version": "1.6.2",
         "timestamp": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
     }
@@ -1123,7 +1126,7 @@ def list_problems_sequential(
     verified_uid = verified_user["id"] if verified_user else None
 
     solved_ids: Set[int] = set()
-    if norm_mode in ("practice", "real_world") and verified_uid:
+    if norm_mode in ("practice", "interview", "real_world") and verified_uid:
         try:
             solve_history = fetch_user_solve_history(
                 verified_uid,
@@ -2022,33 +2025,42 @@ def get_user_profile(
         )
 
     solve_rows = fetch_user_solve_history(user_id=verified_user["id"], access_token=token)
-    activity = compute_activity_summary(solve_rows)
-    ist_streak = compute_ist_streak_summary(solve_rows)
-
-    if profile.get("last_streak_date") is not None:
-        effective_streak = get_effective_streak(
-            int(profile.get("streak") or 0),
-            profile.get("last_streak_date"),
-        )
-    elif solve_rows:
-        effective_streak = int(ist_streak["current_streak"] or 0)
-    else:
-        effective_streak = 0
-
-    unified_max_streak = max(
-        int(activity["max_streak"] or 0),
-        int(ist_streak["max_streak"] or 0),
-        int(profile.get("max_streak") or 0),
-        effective_streak,
+    score_val, total_solved = reconcile_user_xp_and_solves(
+        user_id=verified_user["id"],
+        profile=profile,
+        solve_rows=solve_rows,
+        persist_if_drifted=True,
     )
+    activity = compute_activity_summary(solve_rows)
+    effective_streak, unified_max_streak, resolved_last_streak_date = compute_unified_streak(
+        profile,
+        solve_rows,
+    )
+
+    solved_ids_by_mode: Dict[str, List[int]] = {m: [] for m in VALID_MODES}
+    seen_solved_pairs: Set[Tuple[str, int]] = set()
+    for sr in solve_rows:
+        pid_raw = sr.get("problem_id")
+        if pid_raw is None:
+            continue
+        sm = normalize_mode(sr.get("mode"))
+        spid = int(pid_raw)
+        if (sm, spid) not in seen_solved_pairs:
+            seen_solved_pairs.add((sm, spid))
+            solved_ids_by_mode.setdefault(sm, []).append(spid)
 
     return {
         **profile,
         **activity,
+        "score": score_val,
+        "total_xp": score_val,
+        "solves": total_solved,
+        "total_solved": total_solved,
         "streak": effective_streak,
         "current_streak": effective_streak,
         "max_streak": unified_max_streak,
-        "last_streak_date": profile.get("last_streak_date") or ist_streak["last_streak_date"],
+        "last_streak_date": resolved_last_streak_date,
+        "solved_ids_by_mode": solved_ids_by_mode,
         "recent_solves": solve_rows[:20],
     }
 
@@ -2076,6 +2088,33 @@ def get_my_profile(authorization: Optional[str] = Header(None, alias="Authorizat
         username=verified_user.get("username"),
         access_token=token,
     )
+
+
+@app.put("/api/profile/me")
+@app.patch("/api/profile/me")
+def update_my_profile(
+    payload: ProfileUpdateRequest,
+    authorization: Optional[str] = Header(None, alias="Authorization"),
+):
+    """Updates editable profile fields while strictly locking the provider-verified email address."""
+    verified_user, _ = _require_verified_user(authorization)
+    if payload.email is not None:
+        submitted_email = payload.email.strip().lower()
+        verified_email = str(verified_user.get("email") or "").strip().lower()
+        if submitted_email and submitted_email != verified_email:
+            raise HTTPException(
+                status_code=400,
+                detail="Email address is verified by your sign-in provider and cannot be modified.",
+            )
+    try:
+        updated = update_user_profile_settings(
+            user_id=verified_user["id"],
+            verified_email=verified_user.get("email") or "",
+            raw_payload=payload.model_dump(),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"status": "saved", "profile": updated}
 
 
 @app.get("/api/profile/{username}")
@@ -2237,7 +2276,7 @@ def get_readme_badge_svg(
     safe_user = html.escape(str(username or "Engineer"), quote=True)
 
     if (style or "").strip().lower() == "pill":
-        left_text = "Lee IQ"
+        left_text = "LeeIQ"
         if not profile:
             right_text = "Profile Not Found"
             right_bg = "#1e293b"
@@ -2257,8 +2296,8 @@ def get_readme_badge_svg(
         total_width = left_width + right_width
         right_center_x = left_width + (right_width / 2.0)
 
-        svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="{total_width}" height="28" role="img" aria-label="Lee IQ badge for {safe_user}">
-  <title>Lee IQ: {safe_user}</title>
+        svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="{total_width}" height="28" role="img" aria-label="LeeIQ badge for {safe_user}">
+  <title>LeeIQ: {safe_user}</title>
   <defs>
     <clipPath id="r">
       <rect width="{total_width}" height="28" rx="6" fill="#fff"/>
@@ -2285,7 +2324,7 @@ def get_readme_badge_svg(
     if not profile:
         pal = _badge_tier_palette(0, found=False)
         tier_line = "PROFILE NOT FOUND"
-        stats_line = "LEE IQ  •  UNRANKED"
+        stats_line = "LEEIQ  •  UNRANKED"
     else:
         solves_cnt = int(profile.get("solves") or 0)
         streak_cnt = int(profile.get("streak") or 0)
@@ -2296,8 +2335,8 @@ def get_readme_badge_svg(
 
     tier_font_size = "10.5" if len(html.unescape(tier_line)) <= 16 else "9.2"
 
-    svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="180" height="210" viewBox="0 0 180 210" role="img" aria-label="Lee IQ {pal['metal_name']} Achievement Medal for {safe_user}">
-  <title>Lee IQ Medal — {safe_user} ({tier_line})</title>
+    svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="180" height="210" viewBox="0 0 180 210" role="img" aria-label="LeeIQ {pal['metal_name']} Achievement Medal for {safe_user}">
+  <title>LeeIQ Medal — {safe_user} ({tier_line})</title>
   <defs>
     <linearGradient id="rim-grad" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="{pal['c1']}"/>
@@ -2334,7 +2373,7 @@ def get_readme_badge_svg(
   <path d="M 40 70 A 53 53 0 0 1 130 50 A 66 66 0 0 0 43 86 Z" fill="#ffffff" opacity="0.18"/>
 
   <!-- Top Micro-Label -->
-  <text x="90" y="48" fill="{pal['accent']}" font-family="'JetBrains Mono',Consolas,monospace" font-size="8.5" font-weight="700" letter-spacing="2.8" text-anchor="middle" opacity="0.9">LEE IQ</text>
+  <text x="90" y="48" fill="{pal['accent']}" font-family="'JetBrains Mono',Consolas,monospace" font-size="8.5" font-weight="700" letter-spacing="2.8" text-anchor="middle" opacity="0.9">LEEIQ</text>
 
   <!-- Center Vector Bug-Shield / Terminal Crest -->
   <g transform="translate(90, 88)">

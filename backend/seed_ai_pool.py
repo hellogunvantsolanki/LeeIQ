@@ -1,5 +1,5 @@
 """
-Lee IQ — Vertex AI Bulk Seeder (backend/seed_ai_pool.py)
+LeeIQ — Vertex AI Bulk Seeder (backend/seed_ai_pool.py)
 
 Populates Supabase `ai_problems` using Google Cloud Vertex AI (`gemini-2.5-flash`)
 authenticated via Application Default Credentials (ADC).
@@ -35,7 +35,14 @@ if BACKEND_DIR not in sys.path:
 
 load_dotenv(os.path.join(BACKEND_DIR, ".env"))
 
-from ai_generator import CATEGORIES, DIFFICULTIES, _clean_tags, _strip_spoiler_comments
+from ai_generator import (
+    CATEGORIES,
+    DIFFICULTIES,
+    _clean_tags,
+    _strip_spoiler_comments,
+    contains_leaked_reasoning,
+    strip_thinking_text,
+)
 from database import (
     _SUPABASE_HTTP,
     _supabase_headers,
@@ -189,7 +196,7 @@ def generate_candidate_with_backoff(
                 contents=prompt,
                 config=config,
             )
-            text = (getattr(response, "text", None) or "").strip()
+            text = strip_thinking_text(getattr(response, "text", None) or "")
             if not text:
                 logger.warning("Vertex AI returned empty text")
                 return None
@@ -231,14 +238,20 @@ def verify_candidate(
     3. buggy_code MUST fail at least 1 test case via runner.evaluate_patch
     4. fixed_code MUST pass 100% of test cases via runner.evaluate_patch
     """
-    title = str(raw.get("title", "")).strip()
-    description = str(raw.get("description", "")).strip()
-    buggy_raw = str(raw.get("buggy_code", "")).strip()
-    fixed_raw = str(raw.get("fixed_code", "")).strip()
-    hint = str(raw.get("hint", "")).strip() or "Inspect loop boundaries, state updates, and edge cases."
+    title = strip_thinking_text(raw.get("title", ""))
+    description = strip_thinking_text(raw.get("description", ""))
+    buggy_raw = strip_thinking_text(raw.get("buggy_code", ""))
+    fixed_raw = strip_thinking_text(raw.get("fixed_code", ""))
+    hint = strip_thinking_text(raw.get("hint", "")) or "Inspect loop boundaries, state updates, and edge cases."
 
     if not title or not description or not buggy_raw or not fixed_raw:
         return None, "missing required fields (title/description/buggy_code/fixed_code)"
+
+    if any(
+        contains_leaked_reasoning(val)
+        for val in (title, description, hint, buggy_raw, fixed_raw)
+    ):
+        return None, "leaked LLM reasoning detected in candidate fields"
 
     norm_title = title.lower()
     if norm_title in existing_titles:

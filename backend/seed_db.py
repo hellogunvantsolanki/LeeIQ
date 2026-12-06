@@ -31,7 +31,7 @@ def main():
     init_db()
 
     current_count = count_problems()
-    print("=== Lee IQ Database Builder ===", flush=True)
+    print("=== LeeIQ Database Builder ===", flush=True)
     print(f"Current problems in database: {current_count}", flush=True)
     print(f"Target goal: {TOTAL_GOAL}", flush=True)
     print("Starting continuous generation. Press Ctrl + C anytime to stop.\n", flush=True)

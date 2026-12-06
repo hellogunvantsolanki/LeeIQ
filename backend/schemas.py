@@ -41,3 +41,17 @@ class ReviewPatchRequest(BaseModel):
     user_code: str = Field(..., max_length=65536)
     language: str = Field("python", max_length=32)
     mode: Optional[str] = Field("practice", max_length=32)
+
+
+class ProfileUpdateRequest(BaseModel):
+    full_name: Optional[str] = Field(None, max_length=120)
+    username: Optional[str] = Field(None, max_length=120)
+    github_username: Optional[str] = Field(None, max_length=80)
+    github: Optional[str] = Field(None, max_length=80)
+    location: Optional[str] = Field(None, max_length=160)
+    bio: Optional[str] = Field(None, max_length=240)
+    portfolio_url: Optional[str] = Field(None, max_length=400)
+    website: Optional[str] = Field(None, max_length=400)
+    preferred_language: Optional[str] = Field(None, max_length=32)
+    language: Optional[str] = Field(None, max_length=32)
+    email: Optional[str] = Field(None, max_length=254)

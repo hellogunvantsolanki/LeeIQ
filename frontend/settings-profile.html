@@ -121,7 +121,7 @@
         </div>
 
         <!-- RIGHT COLUMN: Edit Form -->
-        <form onsubmit="saveSettingsProfile(event)" class="lg:col-span-7 flex flex-col justify-between space-y-6">
+        <form onsubmit="saveSettingsProfile(event)" novalidate class="lg:col-span-7 flex flex-col justify-between space-y-6">
           <div class="space-y-4">
           <div class="flex items-center justify-between">
             <h2 class="text-base font-semibold tracking-[-0.02em] text-white">Personal Details</h2>
@@ -131,32 +131,40 @@
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4 lg:gap-5 text-xs">
             <div class="space-y-1.5">
               <label for="input-fullname" class="text-zinc-400 text-xs font-medium">Full Name</label>
-              <input id="input-fullname" type="text" placeholder="Your full name" required class="w-full bg-surface border border-white/[0.08] rounded-lg px-3 py-2 text-white focus:border-white/25 focus:outline-none" />
+              <input id="input-fullname" type="text" maxlength="60" placeholder="Your full name" required class="w-full bg-surface border border-white/[0.08] rounded-lg px-3 py-2 text-white focus:border-white/25 focus:outline-none" />
+              <p id="err-fullname" class="hidden text-[11px] text-rose-400"></p>
             </div>
 
             <div class="space-y-1.5">
               <label for="input-github" class="text-zinc-400 text-xs font-medium">GitHub Username</label>
-              <input id="input-github" type="text" placeholder="github-username" class="w-full bg-surface border border-white/[0.08] rounded-lg px-3 py-2 text-white focus:border-white/25 focus:outline-none" />
+              <input id="input-github" type="text" maxlength="39" placeholder="e.g. octocat" class="w-full bg-surface border border-white/[0.08] rounded-lg px-3 py-2 text-white focus:border-white/25 focus:outline-none" />
+              <p id="err-github" class="hidden text-[11px] text-rose-400"></p>
             </div>
 
             <div class="space-y-1.5">
-              <label for="input-email" class="text-zinc-400 text-xs font-medium">Email Address</label>
-              <input id="input-email" type="email" placeholder="you@example.com" class="w-full bg-surface border border-white/[0.08] rounded-lg px-3 py-2 text-zinc-300 focus:border-white/25 focus:outline-none" />
+              <div class="flex items-center justify-between gap-2">
+                <label for="input-email" class="text-zinc-400 text-xs font-medium">Email Address</label>
+                <span id="email-verified-badge" class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/25">Verified</span>
+              </div>
+              <input id="input-email" type="email" readonly disabled placeholder="Verified on sign-in" title="Account email is managed by your sign-in provider and cannot be edited" class="w-full bg-white/[0.03] border border-white/[0.06] rounded-lg px-3 py-2 text-zinc-400 cursor-not-allowed opacity-75 focus:outline-none" />
             </div>
 
             <div class="space-y-1.5">
               <label for="input-location" class="text-zinc-400 text-xs font-medium">Location / University</label>
-              <input id="input-location" type="text" placeholder="City, Country or University" class="w-full bg-surface border border-white/[0.08] rounded-lg px-3 py-2 text-white focus:border-white/25 focus:outline-none" />
+              <input id="input-location" type="text" maxlength="80" placeholder="City, Country or University" class="w-full bg-surface border border-white/[0.08] rounded-lg px-3 py-2 text-white focus:border-white/25 focus:outline-none" />
+              <p id="err-location" class="hidden text-[11px] text-rose-400"></p>
             </div>
 
             <div class="md:col-span-2 space-y-1.5">
               <label for="input-bio" class="text-zinc-400 text-xs font-medium">Headline / Bio</label>
-              <input id="input-bio" type="text" placeholder="LeeIQ Bug Hunter" class="w-full bg-surface border border-white/[0.08] rounded-lg px-3 py-2 text-white focus:border-white/25 focus:outline-none" />
+              <input id="input-bio" type="text" maxlength="120" placeholder="LeeIQ Bug Hunter" class="w-full bg-surface border border-white/[0.08] rounded-lg px-3 py-2 text-white focus:border-white/25 focus:outline-none" />
+              <p id="err-bio" class="hidden text-[11px] text-rose-400"></p>
             </div>
 
             <div class="space-y-1.5">
               <label for="input-website" class="text-zinc-400 text-xs font-medium">Portfolio / LinkedIn URL</label>
-              <input id="input-website" type="url" placeholder="https://github.com/username" class="w-full bg-surface border border-white/[0.08] rounded-lg px-3 py-2 text-white focus:border-white/25 focus:outline-none" />
+              <input id="input-website" type="url" maxlength="300" placeholder="https://linkedin.com/in/your-profile" class="w-full bg-surface border border-white/[0.08] rounded-lg px-3 py-2 text-white focus:border-white/25 focus:outline-none" />
+              <p id="err-website" class="hidden text-[11px] text-rose-400"></p>
             </div>
 
             <div class="space-y-1.5">
