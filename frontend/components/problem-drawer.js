@@ -82,6 +82,16 @@
             <option value="Medium" class="bg-[#0d1117]">Medium</option>
             <option value="Hard" class="bg-[#0d1117]">Hard</option>
           </select>
+          <button
+            id="drawer-hide-solved-btn"
+            type="button"
+            onclick="toggleHideSolvedDrawer()"
+            title="Hide completed challenges"
+            aria-pressed="false"
+            class="px-2.5 py-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.08] border border-white/[0.1] text-xs font-medium text-zinc-300 hover:text-white transition cursor-pointer whitespace-nowrap shrink-0"
+          >
+            Hide Solved
+          </button>
         </div>
       </div>
 

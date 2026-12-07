@@ -1195,11 +1195,46 @@ async function fetchProblemSequence(
 window.fetchProblemSequence = fetchProblemSequence;
 
 let drawerSearchQuery = "";
+let drawerHideSolved = (() => {
+  try {
+    return localStorage.getItem("lintiq_hide_solved") === "1";
+  } catch (_) {
+    return false;
+  }
+})();
+
+function syncHideSolvedButtonUI() {
+  const btn = document.getElementById("drawer-hide-solved-btn");
+  if (!btn) return;
+  btn.setAttribute("aria-pressed", drawerHideSolved ? "true" : "false");
+  if (drawerHideSolved) {
+    btn.className =
+      "px-2.5 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/40 text-xs font-semibold text-emerald-300 transition cursor-pointer whitespace-nowrap shrink-0";
+    btn.textContent = "Solved Hidden";
+  } else {
+    btn.className =
+      "px-2.5 py-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.08] border border-white/[0.1] text-xs font-medium text-zinc-300 hover:text-white transition cursor-pointer whitespace-nowrap shrink-0";
+    btn.textContent = "Hide Solved";
+  }
+}
+
+function toggleHideSolvedDrawer() {
+  drawerHideSolved = !drawerHideSolved;
+  try {
+    localStorage.setItem("lintiq_hide_solved", drawerHideSolved ? "1" : "0");
+  } catch (_) {}
+  syncHideSolvedButtonUI();
+  renderDrawerRows(getFilteredDrawerList());
+}
+window.toggleHideSolvedDrawer = toggleHideSolvedDrawer;
 
 function getFilteredDrawerList() {
+  let list = drawerHideSolved
+    ? problemSequence.filter((p) => !p.solved)
+    : problemSequence;
   const q = drawerSearchQuery.trim().toLowerCase().replace(/^#/, "");
-  if (!q) return problemSequence;
-  return problemSequence.filter(
+  if (!q) return list;
+  return list.filter(
     (p, idx) =>
       String(p.title || "")
         .toLowerCase()
@@ -1210,6 +1245,7 @@ function getFilteredDrawerList() {
 }
 
 function renderDrawerRows(list) {
+  syncHideSolvedButtonUI();
   const container = document.getElementById("problem-sequence-rows");
   if (!container) return;
 
@@ -2311,7 +2347,7 @@ function updateAnalyzePatchButtonState() {
     btn.disabled = false;
     btn.title = "Open Senior Engineer Code Review";
     btn.className =
-      "flex items-center gap-1.5 bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/45 text-cyan-200 shadow-[0_0_12px_rgba(34,211,238,0.22)] px-2.5 py-1 rounded-md transition text-xs font-semibold cursor-pointer whitespace-nowrap";
+      "flex items-center gap-1.5 bg-zinc-800 hover:bg-zinc-700 border border-zinc-600/80 text-white px-2.5 py-1 rounded-md transition text-xs font-semibold cursor-pointer whitespace-nowrap";
   } else {
     btn.disabled = true;
     btn.title = "Submit a passing patch to unlock Senior Engineer Review";
@@ -2326,20 +2362,23 @@ function renderPatchReviewCards(review) {
   const sections = [
     {
       label: "Root Cause",
-      icon: "🐞",
-      accent: "border-rose-500/30 bg-rose-500/5 text-rose-300",
+      icon: `<svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" /></svg>`,
+      borderAccent: "border-l-rose-400/80",
+      labelColor: "text-rose-300",
       text: review?.root_cause || "Original logic failed on edge-case inputs.",
     },
     {
       label: "Patch Quality",
-      icon: "✅",
-      accent: "border-emerald-500/30 bg-emerald-500/5 text-emerald-300",
+      icon: `<svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>`,
+      borderAccent: "border-l-emerald-400/80",
+      labelColor: "text-emerald-300",
       text: review?.patch_quality || "Fix passes all assertions cleanly.",
     },
     {
-      label: "Production Tip",
-      icon: "🛡️",
-      accent: "border-cyan-500/30 bg-cyan-500/5 text-cyan-300",
+      label: "Production Recommendation",
+      icon: `<svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z" /></svg>`,
+      borderAccent: "border-l-sky-400/80",
+      labelColor: "text-sky-300",
       text:
         review?.production_tip ||
         "Guard boundary conditions with explicit tests in CI.",
@@ -2348,20 +2387,45 @@ function renderPatchReviewCards(review) {
   cardsEl.innerHTML = sections
     .map(
       (s) => `
-    <div class="rounded-lg border p-3.5 ${s.accent}">
-      <div class="text-[11px] font-mono uppercase tracking-wider font-bold mb-1.5 flex items-center gap-1.5">
-        <span>${s.icon}</span><span>${escapeHtml(s.label)}</span>
+    <div class="review-section-card rounded-lg bg-white/[0.03] border border-white/[0.08] border-l-2 ${s.borderAccent} p-3">
+      <div class="text-[10.5px] font-mono uppercase tracking-[0.1em] font-semibold mb-1 flex items-center gap-1.5 ${s.labelColor}">
+        ${s.icon}<span>${escapeHtml(s.label)}</span>
       </div>
-      <p class="text-xs sm:text-sm text-gray-200 leading-relaxed">${escapeHtml(s.text)}</p>
+      <p class="text-xs text-zinc-200 leading-relaxed">${escapeHtml(s.text)}</p>
     </div>
   `,
     )
     .join("");
   cardsEl.classList.remove("hidden");
+  smoothScrollPanelToElement("solve-complexity-pop", "inline-patch-review", 750);
+}
+
+function smoothScrollPanelToElement(panelId, targetId, durationMs = 750) {
+  const panel = document.getElementById(panelId);
+  const target = document.getElementById(targetId);
+  if (!panel || !target) return;
+
+  const panelRect = panel.getBoundingClientRect();
+  const targetRect = target.getBoundingClientRect();
+  const startTop = panel.scrollTop;
+  const targetTop = Math.max(0, startTop + (targetRect.top - panelRect.top) - 12);
+  const delta = targetTop - startTop;
+  if (Math.abs(delta) < 4) return;
+
+  const startTime = performance.now();
+  function step(now) {
+    const progress = Math.min(1, (now - startTime) / durationMs);
+    const eased = 1 - Math.pow(1 - progress, 3);
+    panel.scrollTop = startTop + delta * eased;
+    if (progress < 1) {
+      requestAnimationFrame(step);
+    }
+  }
+  requestAnimationFrame(step);
 }
 
 function closePatchReviewModal() {
-  document.getElementById("patch-review-modal")?.classList.add("hidden");
+  document.getElementById("inline-patch-review")?.classList.add("hidden");
 }
 window.closePatchReviewModal = closePatchReviewModal;
 
@@ -2385,19 +2449,28 @@ async function openPatchReviewModal() {
     );
     return;
   }
-  const modal = document.getElementById("patch-review-modal");
+  const reviewBox = document.getElementById("inline-patch-review");
+  const popPanel = document.getElementById("solve-complexity-pop");
+  const descPanel = document.getElementById("left-tab-panel-desc");
   const badgeEl = document.getElementById("review-problem-badge");
   const loadingEl = document.getElementById("review-loading");
   const errorEl = document.getElementById("review-error");
   const cardsEl = document.getElementById("review-cards");
-  if (!modal) return;
+  if (!reviewBox) return;
+
+  if (typeof switchLeftTab === "function") {
+    switchLeftTab("desc");
+  }
+  descPanel?.classList.add("hidden");
+  popPanel?.classList.remove("hidden");
 
   if (badgeEl) {
-    badgeEl.textContent = `${currentProblem.id}. ${currentProblem.title || "Challenge"}`;
+    badgeEl.textContent = `#${currentProblem.id}`;
   }
   errorEl?.classList.add("hidden");
   cardsEl?.classList.add("hidden");
-  modal.classList.remove("hidden");
+  reviewBox.classList.remove("hidden");
+  smoothScrollPanelToElement("solve-complexity-pop", "inline-patch-review", 750);
 
   const userCode = monacoEditor
     ? monacoEditor.getValue()
@@ -3878,10 +3951,32 @@ async function submitPatch() {
       }
 
       if (pm) {
-        const icon = getGradeIcon(pm.grade);
         const multLabel = pm.multiplier > 1 ? ` (${pm.multiplier}x)` : "";
-        const summaryLine = `✓ PASSED | ${icon} ${pm.grade} Patch (+${pm.lines_added} -${pm.lines_removed} lines) | ⚡ ${pm.runtime_ms}ms | +${pointsEarned} pts${multLabel}${solveNote}${dailyBonusNote}`;
-        consoleEl.textContent = `${summaryLine}\nCleared in ${serverElapsed}s — ${result.message || ""}`;
+        const solveNoteClean = solveNote ? solveNote.replace(/^\s*\((.*)\)\s*$/, "$1") : "";
+        const dailyBadge = hasDailyBonus
+          ? `<span class="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-[11px] font-mono text-amber-300">2x Daily XP</span>`
+          : "";
+        const solveBadge = solveNoteClean
+          ? `<span class="text-[11px] font-mono text-zinc-400">${escapeHtml(solveNoteClean)}</span>`
+          : "";
+        consoleEl.innerHTML = [
+          `<div class="console-pass-card whitespace-normal font-sans rounded-xl bg-white/[0.03] border border-white/[0.08] p-3 space-y-2">`,
+          `<div class="flex flex-wrap items-center justify-between gap-2">`,
+          `<div class="flex flex-wrap items-center gap-2">`,
+          `<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[11px] font-mono font-semibold tracking-wide">PASSED</span>`,
+          `<span class="console-metric-pill px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.08] text-[11px] font-mono text-zinc-200">${escapeHtml(pm.grade)} Patch <span class="text-zinc-400">(+${Number(pm.lines_added || 0)} -${Number(pm.lines_removed || 0)})</span></span>`,
+          `<span class="console-metric-pill px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.08] text-[11px] font-mono text-zinc-200">${Number(pm.runtime_ms || 0)}ms</span>`,
+          `<span class="console-metric-pill px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.08] text-[11px] font-mono text-emerald-300">+${pointsEarned} pts${escapeHtml(multLabel)}</span>`,
+          dailyBadge,
+          `</div>`,
+          `<span class="text-[11px] font-mono text-zinc-400">Cleared in ${serverElapsed}s</span>`,
+          `</div>`,
+          `<div class="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-300">`,
+          `<span>${escapeHtml(result.message || "All test assertions cleared.")}</span>`,
+          solveBadge,
+          `</div>`,
+          `</div>`,
+        ].join("");
 
         lastDiffCardText = buildDiffCardMarkdown(
           currentProblem,
@@ -3894,7 +3989,19 @@ async function submitPatch() {
           copyBtn.classList.remove("hidden");
         }
       } else {
-        consoleEl.textContent = `Cleared in ${serverElapsed}s! (+${pointsEarned} Points${solveNote}${dailyBonusNote})\n${result.message || ""}`;
+        const solveNoteClean = solveNote ? solveNote.replace(/^\s*\((.*)\)\s*$/, "$1") : "";
+        consoleEl.innerHTML = [
+          `<div class="console-pass-card whitespace-normal font-sans rounded-xl bg-white/[0.03] border border-white/[0.08] p-3 space-y-1.5">`,
+          `<div class="flex flex-wrap items-center justify-between gap-2">`,
+          `<div class="flex flex-wrap items-center gap-2">`,
+          `<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[11px] font-mono font-semibold tracking-wide">PASSED</span>`,
+          `<span class="console-metric-pill px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.08] text-[11px] font-mono text-emerald-300">+${pointsEarned} pts</span>`,
+          `</div>`,
+          `<span class="text-[11px] font-mono text-zinc-400">Cleared in ${serverElapsed}s</span>`,
+          `</div>`,
+          `<div class="text-xs text-zinc-300">${escapeHtml(result.message || "")}${solveNoteClean ? ` <span class="text-zinc-400">(${escapeHtml(solveNoteClean)})</span>` : ""}</div>`,
+          `</div>`,
+        ].join("");
       }
 
       if (hasDailyBonus && typeof showToast === "function") {

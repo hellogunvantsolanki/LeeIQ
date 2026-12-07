@@ -172,8 +172,10 @@ html.lintiq-day #tray-panel-output {
 }
 
 html.lintiq-day #editor-container {
-  background-color: rgba(255, 255, 255, 0.9) !important;
-  border-color: rgba(15, 23, 42, 0.1) !important;
+  background-color: #ffffff !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
 }
 
 html.lintiq-day #workspace-editor-card > div:nth-child(2) {
@@ -353,6 +355,13 @@ html.lintiq-day .text-cyan-400 {
   color: #0369a1 !important;
 }
 
+html.lintiq-day .text-blue-300,
+html.lintiq-day .text-blue-400 {
+  color: #1d4ed8 !important;
+}
+
+html.lintiq-day .text-yellow-300,
+html.lintiq-day .text-yellow-400,
 html.lintiq-day .text-amber-300,
 html.lintiq-day .text-amber-400 {
   color: #b45309 !important;
@@ -368,11 +377,16 @@ html.lintiq-day .text-purple-400 {
 /* Remove colored background fills inside badges/pills in Day Mode; keep clean border + dark colored text */
 html.lintiq-day .bg-sky-500\/10,
 html.lintiq-day .bg-sky-500\/15,
+html.lintiq-day .bg-blue-500\/10,
+html.lintiq-day .bg-blue-500\/15,
 html.lintiq-day .bg-cyan-500\/10,
+html.lintiq-day .bg-cyan-500\/15,
 html.lintiq-day .bg-emerald-500\/10,
 html.lintiq-day .bg-emerald-500\/15,
 html.lintiq-day .bg-amber-500\/10,
 html.lintiq-day .bg-amber-500\/15,
+html.lintiq-day .bg-yellow-500\/10,
+html.lintiq-day .bg-yellow-500\/15,
 html.lintiq-day .bg-rose-500\/10,
 html.lintiq-day .bg-rose-500\/15,
 html.lintiq-day .bg-violet-500\/10,
@@ -415,6 +429,108 @@ html.lintiq-day #heatmap-tooltip {
   color: #111827 !important;
   border-color: rgba(15, 23, 42, 0.14) !important;
   box-shadow: 0 10px 25px -8px rgba(15, 23, 42, 0.2) !important;
+}
+
+/* Accepted / Time Complexity overlay in Day Mode */
+html.lintiq-day #solve-complexity-pop {
+  background: rgba(255, 255, 255, 0.88) !important;
+  background-image: none !important;
+  color: #111827 !important;
+}
+
+html.lintiq-day #solve-complexity-pop .bg-\[\#0b0e16\],
+html.lintiq-day #solve-complexity-pop .bg-\[\#0d111a\],
+html.lintiq-day #solve-complexity-pop .bg-\[\#0e131d\],
+html.lintiq-day #solve-complexity-pop .bg-\[\#090d14\],
+html.lintiq-day #solve-complexity-pop .bg-surface-dim {
+  background-color: rgba(241, 245, 249, 0.92) !important;
+  border-color: rgba(15, 23, 42, 0.12) !important;
+}
+
+html.lintiq-day #solve-complexity-pop svg line,
+html.lintiq-day #solve-complexity-pop svg path[stroke*="255,255,255"] {
+  stroke: rgba(15, 23, 42, 0.2) !important;
+}
+
+html.lintiq-day #solve-complexity-pop svg text {
+  fill: #475569 !important;
+}
+
+html.lintiq-day .bg-zinc-800,
+html.lintiq-day .bg-zinc-900,
+html.lintiq-day #btn-copy-diff-card {
+  background-color: rgba(15, 23, 42, 0.06) !important;
+  border-color: rgba(15, 23, 42, 0.16) !important;
+  color: #111827 !important;
+}
+
+html.lintiq-day .hover\:bg-zinc-700:hover,
+html.lintiq-day #btn-copy-diff-card:hover {
+  background-color: rgba(15, 23, 42, 0.12) !important;
+}
+
+html.lintiq-day .text-cyan-200 {
+  color: #0369a1 !important;
+}
+
+html.lintiq-day #analyze-patch-btn:not(:disabled) {
+  background-color: rgba(15, 23, 42, 0.05) !important;
+  border-color: rgba(3, 105, 161, 0.35) !important;
+  color: #0369a1 !important;
+}
+
+/* Senior Engineer Code Review (inline below graph) in Day Mode */
+@keyframes reviewSlowReveal {
+  0% {
+    opacity: 0;
+    transform: translateX(-20px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+#inline-patch-review:not(.hidden) {
+  animation: reviewSlowReveal 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+#inline-patch-review .review-section-card {
+  animation: reviewSlowReveal 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+#inline-patch-review .review-section-card:nth-child(2) {
+  animation-delay: 0.1s;
+}
+
+#inline-patch-review .review-section-card:nth-child(3) {
+  animation-delay: 0.2s;
+}
+
+html.lintiq-day #inline-patch-review {
+  background-color: rgba(248, 250, 252, 0.92) !important;
+  border-color: rgba(15, 23, 42, 0.12) !important;
+}
+
+html.lintiq-day #inline-patch-review .review-section-card {
+  background-color: #ffffff !important;
+  border-color: rgba(15, 23, 42, 0.1) !important;
+}
+
+html.lintiq-day #inline-patch-review .review-section-card p {
+  color: #1e293b !important;
+}
+
+/* Console PASSED summary card in Day Mode */
+html.lintiq-day .console-pass-card {
+  background-color: rgba(255, 255, 255, 0.92) !important;
+  border-color: rgba(15, 23, 42, 0.12) !important;
+}
+
+html.lintiq-day .console-pass-card .console-metric-pill {
+  background-color: rgba(15, 23, 42, 0.04) !important;
+  border-color: rgba(15, 23, 42, 0.12) !important;
+  color: #1e293b !important;
 }
 
 .tabular-nums,

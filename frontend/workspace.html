@@ -322,7 +322,7 @@
         <!-- TAB CONTENT 1B: SOLVE TIME COMPLEXITY POP SCREEN (replaces question on solve) -->
         <div
           id="solve-complexity-pop"
-          class="hidden flex-1 overflow-y-auto p-3 sm:p-3.5 min-h-0 flex flex-col justify-between gap-2.5 bg-gradient-to-b from-emerald-950/20 via-surface to-surface relative"
+          class="hidden flex-1 overflow-y-auto no-scrollbar p-4 sm:p-5 min-h-0 flex flex-col gap-4 bg-gradient-to-b from-emerald-950/20 via-surface to-surface relative"
         >
           <div class="flex items-center justify-between gap-2 shrink-0">
             <div class="flex items-center gap-2">
@@ -349,14 +349,14 @@
             </button>
           </div>
 
-          <div class="flex flex-col items-center justify-center py-0">
-            <div class="relative w-32 h-32 sm:w-36 sm:h-36 flex items-center justify-center">
+          <div class="flex flex-col items-center justify-center py-1 shrink-0">
+            <div class="relative w-44 h-44 flex items-center justify-center shrink-0">
               <div
                 id="complexity-circle-glow"
                 class="absolute inset-3 rounded-full blur-xl opacity-35 transition-colors duration-500 bg-emerald-500"
               ></div>
               <svg
-                class="w-32 h-32 sm:w-36 sm:h-36 -rotate-90 relative z-10"
+                class="w-44 h-44 -rotate-90 relative z-10"
                 viewBox="0 0 180 180"
               >
                 <defs>
@@ -421,7 +421,7 @@
                 </span>
                 <span
                   id="complexity-big-o"
-                  class="complexity-badge-pop text-xl sm:text-[22px] font-bold font-mono text-white tracking-tight mt-0.5"
+                  class="complexity-badge-pop text-2xl font-bold font-mono text-white tracking-tight mt-0.5"
                 >
                   O(N)
                 </span>
@@ -440,7 +440,7 @@
           </div>
 
           <div
-            class="bg-[#0b0e16] border border-white/[0.07] rounded-xl p-2.5 space-y-1 shrink-0"
+            class="bg-[#0b0e16] border border-white/[0.07] rounded-xl p-3 space-y-1.5 shrink-0"
           >
             <div
               class="flex items-center justify-between text-[11px] font-mono"
@@ -455,7 +455,7 @@
             <svg
               id="complexity-curve-svg"
               viewBox="0 0 320 112"
-              class="w-full h-20 sm:h-[88px] overflow-visible"
+              class="w-full h-24 sm:h-28 overflow-visible"
               aria-label="Time complexity growth curve"
             >
               <line
@@ -550,6 +550,53 @@
             </svg>
           </div>
 
+          <!-- INLINE SENIOR ENGINEER CODE REVIEW (below the graph) -->
+          <div
+            id="inline-patch-review"
+            class="hidden shrink-0 rounded-xl bg-white/[0.02] border border-white/[0.09] p-3 space-y-2.5"
+          >
+            <div class="flex items-center justify-between gap-2 pb-1.5 border-b border-white/[0.07]">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="text-[10px] font-mono uppercase tracking-[0.12em] text-zinc-400">
+                  Senior Engineer Code Review
+                </span>
+                <span
+                  id="review-problem-badge"
+                  class="px-2 py-0.5 text-[10px] font-mono rounded bg-white/[0.04] border border-white/[0.08] text-zinc-300 truncate max-w-[160px]"
+                  >Challenge</span
+                >
+              </div>
+              <button
+                type="button"
+                onclick="closePatchReviewModal()"
+                class="text-zinc-400 hover:text-white hover:bg-white/[0.08] p-1 rounded transition cursor-pointer shrink-0"
+                aria-label="Hide Code Review"
+                title="Hide Review"
+              >
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+
+            <div
+              id="review-loading"
+              class="hidden py-4 flex items-center justify-center gap-2.5 text-xs font-mono text-zinc-300"
+            >
+              <div
+                class="w-4 h-4 border-2 border-zinc-400/30 border-t-white rounded-full animate-spin"
+              ></div>
+              <span>Analyzing patch diff...</span>
+            </div>
+
+            <div
+              id="review-error"
+              class="hidden p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs font-mono text-rose-300"
+            ></div>
+
+            <div id="review-cards" class="hidden space-y-2"></div>
+          </div>
+
           <div class="grid grid-cols-4 gap-1.5 shrink-0">
             <div
               class="bg-white/[0.03] border border-white/[0.07] rounded-lg px-2 py-1.5 text-center"
@@ -605,7 +652,7 @@
             </div>
           </div>
 
-          <div class="flex items-center justify-between gap-2 pt-0.5 shrink-0">
+          <div class="flex items-center justify-between gap-2 pt-0.5 shrink-0 flex-wrap">
             <button
               type="button"
               onclick="replayComplexityAnimation()"
@@ -613,7 +660,18 @@
             >
               <span>↻</span><span>Replay</span>
             </button>
-            <div class="flex items-center gap-1.5">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <button
+                id="complexity-analyze-btn"
+                type="button"
+                onclick="openPatchReviewModal()"
+                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-zinc-800 hover:bg-zinc-700 border border-zinc-600/80 text-xs font-semibold text-white transition cursor-pointer shadow-sm"
+              >
+                <svg class="w-3.5 h-3.5 text-zinc-300 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z" />
+                </svg>
+                <span>Analyze My Patch</span>
+              </button>
               <button
                 type="button"
                 onclick="hideSolveComplexityPop()"
@@ -1211,79 +1269,6 @@ Click inside the code editor to start timing and solve the bug. Use ▶ Test Run
     <div id="lintiq-problem-drawer"></div>
     <div id="lintiq-settings-modal"></div>
     <div id="lintiq-auth-modal"></div>
-
-    <!-- SENIOR ENGINEER CODE REVIEW MODAL -->
-    <div
-      id="patch-review-modal"
-      onclick="closePatchReviewModal()"
-      class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="review-modal-title"
-    >
-      <div
-        onclick="event.stopPropagation()"
-        class="bg-surface border border-surface-border w-full max-w-2xl max-h-[90dvh] overflow-y-auto rounded-xl shadow-2xl flex flex-col"
-      >
-        <div
-          class="px-5 py-4 bg-surface-dim border-b border-surface-border flex items-center justify-between gap-3 shrink-0"
-        >
-          <div class="flex items-center gap-2.5 min-w-0 flex-wrap">
-            <h2
-              id="review-modal-title"
-              class="text-sm sm:text-base font-bold text-white tracking-wide"
-            >
-              Senior Engineer Code Review
-            </h2>
-            <span
-              id="review-problem-badge"
-              class="px-2 py-0.5 text-[11px] font-mono rounded bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 truncate max-w-[260px]"
-              >Challenge</span
-            >
-          </div>
-          <button
-            type="button"
-            onclick="closePatchReviewModal()"
-            class="text-gray-400 hover:text-white hover:bg-surface-hover text-base px-2 py-0.5 rounded transition cursor-pointer shrink-0"
-            aria-label="Close Review Modal"
-          >
-            ×
-          </button>
-        </div>
-
-        <div class="p-5 space-y-4">
-          <div
-            id="review-loading"
-            class="hidden py-10 flex flex-col items-center justify-center gap-3 text-xs font-mono text-gray-300"
-          >
-            <div
-              class="w-6 h-6 border-2 border-cyan-400/30 border-t-cyan-400 rounded-full animate-spin"
-            ></div>
-            <span>Analyzing your patch diff...</span>
-          </div>
-
-          <div
-            id="review-error"
-            class="hidden p-3.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs font-mono text-rose-300"
-          ></div>
-
-          <div id="review-cards" class="hidden space-y-3.5"></div>
-        </div>
-
-        <div
-          class="px-5 py-3 bg-surface-dim border-t border-surface-border flex items-center justify-between text-[11px] font-mono text-gray-500 shrink-0"
-        >
-          <span>LeeIQ Automated Staff Review</span>
-          <button
-            type="button"
-            onclick="closePatchReviewModal()"
-            class="px-3 py-1 rounded bg-surface-container hover:bg-surface-hover border border-surface-border text-gray-300 hover:text-white transition cursor-pointer"
-          >
-            Close
-          </button>
-        </div>
-      </div>
-    </div>
 
     <!-- KEYBOARD SHORTCUTS HELP MODAL -->
     <div
