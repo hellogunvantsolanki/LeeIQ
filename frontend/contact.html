@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LeeIQ – Contact Us</title>
+  <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96x96.png" />
+  <link rel="icon" href="/favicon.ico" sizes="any" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="description" content="Contact the LeeIQ team for challenge bug reports, account and streak support, or responsible security disclosures." />
+  <link rel="canonical" href="https://leeiq.com/contact.html" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="LeeIQ" />
+  <meta property="og:url" content="https://leeiq.com/contact.html" />
+  <meta property="og:title" content="LeeIQ – Contact Us" />
+  <meta property="og:description" content="Questions about debugging challenges, account issues, or bug reports? Send us a message and we'll get back to you." />
+  <meta property="og:image" content="https://leeiq.com/assets/og-image.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="LeeIQ" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="LeeIQ – Contact Us" />
+  <meta name="twitter:description" content="Questions about debugging challenges, account issues, or bug reports? Send us a message and we'll get back to you." />
+  <meta name="twitter:image" content="https://leeiq.com/assets/og-image.png" />
+
+  <script src="https://browser.sentry-cdn.com/8.34.0/bundle.min.js" crossorigin="anonymous"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <link rel="stylesheet" href="css/tailwind.min.css" />
+  <link rel="stylesheet" href="style.css" />
+  <style>
+    html, body {
+      background-color: #090b0f;
+      color: #e2e8f0;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+      font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    }
+  </style>
+</head>
+<body class="flex flex-col min-h-screen antialiased">
+
+  <!-- SHARED NAVBAR -->
+  <nav id="lintiq-navbar" data-page="contact"></nav>
+
+  <main class="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14 space-y-8">
+    <!-- PAGE HEADER -->
+    <div class="space-y-2 border-b border-white/[0.08] pb-6 max-w-3xl">
+      <div class="text-xs font-mono uppercase tracking-[0.08em] text-emerald-400">Support &amp; Feedback</div>
+      <h1 class="text-2xl sm:text-3xl font-semibold text-white tracking-[-0.02em]">Contact us</h1>
+      <p class="text-sm sm:text-[15px] text-zinc-400 leading-relaxed">
+        Questions about debugging challenges, account issues, or bug reports? Send us a message and we'll get back to you.
+      </p>
+    </div>
+
+    <!-- TWO-COLUMN CONTACT GRID -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+      <!-- LEFT COLUMN: Guidance & Direct Email -->
+      <aside class="lg:col-span-5 space-y-4">
+        <div class="bg-surface border border-white/[0.08] rounded-2xl p-5 sm:p-6 space-y-3">
+          <div class="text-[11px] font-mono font-semibold uppercase tracking-[0.08em] text-zinc-400">Direct Email</div>
+          <div class="flex items-center justify-between gap-3 bg-white/[0.03] border border-white/[0.08] rounded-xl px-3.5 py-2.5">
+            <span id="contact-support-email" class="font-mono text-sm text-zinc-100 truncate select-all">support@leeiq.com</span>
+            <button
+              type="button"
+              id="contact-copy-email-btn"
+              onclick="copyContactSupportEmail()"
+              class="px-3 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-medium text-zinc-200 hover:text-white transition shrink-0 cursor-pointer"
+            >
+              Copy
+            </button>
+          </div>
+          <p class="text-xs text-zinc-500">Prefer your own mail client? Click Copy above and reach out anytime.</p>
+        </div>
+
+        <div class="bg-surface border border-white/[0.07] rounded-2xl p-5 sm:p-6 space-y-5 text-sm">
+          <div class="space-y-1.5">
+            <h2 class="text-sm font-semibold text-white flex items-center gap-2">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" aria-hidden="true"></span>
+              <span>Problem &amp; Bug Reports</span>
+            </h2>
+            <p class="text-xs sm:text-[13px] text-zinc-400 leading-relaxed">
+              Include the <span class="text-zinc-200 font-mono">Problem ID</span> (e.g., <span class="text-emerald-300 font-mono">#1082</span>), mode, and language runtime so our team can reproduce and patch issues quickly.
+            </p>
+          </div>
+
+          <div class="border-t border-white/[0.06] pt-4 space-y-1.5">
+            <h2 class="text-sm font-semibold text-white flex items-center gap-2">
+              <span class="w-1.5 h-1.5 rounded-full bg-sky-400 shrink-0" aria-hidden="true"></span>
+              <span>Account &amp; Streak Help</span>
+            </h2>
+            <p class="text-xs sm:text-[13px] text-zinc-400 leading-relaxed">
+              Need help with OAuth sign-in, <span class="text-zinc-200 font-mono">@username</span> updates, or XP and streak reconciliation? Share your handle or account email.
+            </p>
+          </div>
+
+          <div class="border-t border-white/[0.06] pt-4 space-y-1.5">
+            <h2 class="text-sm font-semibold text-white flex items-center gap-2">
+              <span class="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" aria-hidden="true"></span>
+              <span>Security Reports</span>
+            </h2>
+            <p class="text-xs sm:text-[13px] text-zinc-400 leading-relaxed">
+              Found a sandbox escape, auth bypass, or platform vulnerability? Send a responsible disclosure note and avoid sharing exploit steps publicly.
+            </p>
+          </div>
+        </div>
+      </aside>
+
+      <!-- RIGHT COLUMN: Send a Message Form -->
+      <section class="lg:col-span-7 bg-surface border border-white/[0.08] rounded-2xl p-6 sm:p-7 shadow-2xl">
+        <div class="flex items-center justify-between gap-2 pb-5 border-b border-white/[0.07]">
+          <h2 class="text-lg font-semibold text-white tracking-[-0.01em]">Send a message</h2>
+          <span class="text-xs text-zinc-500">Response within 1–2 business days</span>
+        </div>
+
+        <form id="contact-form" onsubmit="handleContactSubmit(event)" novalidate class="mt-5 space-y-4">
+          <!-- Honeypot field (hidden off-screen for spam bots; real users never see or tab to it) -->
+          <div style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden;" aria-hidden="true">
+            <label for="contact-website">Website</label>
+            <input id="contact-website" name="website" type="text" tabindex="-1" autocomplete="off" value="" />
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div class="space-y-1.5">
+              <label for="contact-name" class="block text-xs font-medium text-zinc-300">Name <span class="text-rose-400">*</span></label>
+              <input
+                id="contact-name"
+                name="name"
+                type="text"
+                maxlength="120"
+                required
+                placeholder="Your name"
+                class="w-full bg-[#090b0f] border border-white/[0.1] rounded-lg px-3 py-2 text-sm text-white placeholder:text-zinc-500 focus:border-emerald-400/60 focus:outline-none transition"
+              />
+              <p id="err-contact-name" class="hidden text-xs text-rose-400"></p>
+            </div>
+
+            <div class="space-y-1.5">
+              <label for="contact-email" class="block text-xs font-medium text-zinc-300">Email <span class="text-rose-400">*</span></label>
+              <input
+                id="contact-email"
+                name="email"
+                type="email"
+                maxlength="254"
+                required
+                placeholder="you@example.com"
+                class="w-full bg-[#090b0f] border border-white/[0.1] rounded-lg px-3 py-2 text-sm text-white placeholder:text-zinc-500 focus:border-emerald-400/60 focus:outline-none transition"
+              />
+              <p id="err-contact-email" class="hidden text-xs text-rose-400"></p>
+            </div>
+          </div>
+
+          <div class="space-y-1.5">
+            <label for="contact-subject" class="block text-xs font-medium text-zinc-300">Subject <span class="text-rose-400">*</span></label>
+            <input
+              id="contact-subject"
+              name="subject"
+              type="text"
+              maxlength="200"
+              required
+              placeholder="How can we help?"
+              class="w-full bg-[#090b0f] border border-white/[0.1] rounded-lg px-3 py-2 text-sm text-white placeholder:text-zinc-500 focus:border-emerald-400/60 focus:outline-none transition"
+            />
+            <p id="err-contact-subject" class="hidden text-xs text-rose-400"></p>
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <label for="contact-message" class="block text-xs font-medium text-zinc-300">Message <span class="text-rose-400">*</span></label>
+              <span id="contact-char-counter" class="text-[11px] font-mono text-zinc-400 tabular-nums">0 / 2,000</span>
+            </div>
+            <textarea
+              id="contact-message"
+              name="message"
+              rows="6"
+              maxlength="2000"
+              required
+              placeholder="Share details, Problem ID, language, or reproduction steps..."
+              class="w-full bg-[#090b0f] border border-white/[0.1] rounded-lg px-3 py-2.5 text-sm text-white placeholder:text-zinc-500 focus:border-emerald-400/60 focus:outline-none transition resize-y min-h-[140px]"
+            ></textarea>
+            <p id="err-contact-message" class="hidden text-xs text-rose-400"></p>
+          </div>
+
+          <!-- Inline Status / Confirmation Banner -->
+          <div id="contact-status-banner" class="hidden rounded-xl px-4 py-3 text-xs sm:text-[13px] flex flex-wrap items-center justify-between gap-2">
+            <span id="contact-status-text"></span>
+            <button
+              type="button"
+              id="contact-send-another-btn"
+              onclick="resetContactAnother()"
+              class="hidden text-xs font-medium underline underline-offset-2 text-emerald-300 hover:text-emerald-200 cursor-pointer"
+            >
+              Send another
+            </button>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-3 pt-2">
+            <span id="contact-cooldown-note" class="text-xs text-zinc-500"></span>
+            <button
+              type="submit"
+              id="contact-submit-btn"
+              class="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-accent hover:bg-accent-hover text-black text-sm font-semibold transition cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
+            >
+              Send Message
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
+  </main>
+
+  <!-- INJECTED COMPONENTS -->
+  <div id="lintiq-auth-modal"></div>
+
+  <!-- Shared JS & Components -->
+  <script src="js/shared.js"></script>
+  <script src="components/navbar.js"></script>
+  <script src="components/auth-modal.js"></script>
+
+  <!-- Contact Page Logic -->
+  <script src="js/contact.js"></script>
+</body>
+</html>

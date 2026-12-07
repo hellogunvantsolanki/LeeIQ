@@ -335,6 +335,10 @@
                 ACCEPTED
               </span>
               <span
+                id="complexity-solve-time"
+                class="hidden text-[11px] font-mono font-semibold text-emerald-300/90 shrink-0 tabular-nums"
+              ></span>
+              <span
                 id="complexity-problem-label"
                 class="text-xs font-mono text-zinc-400 truncate max-w-[180px] sm:max-w-[240px]"
               ></span>
@@ -342,7 +346,7 @@
             <button
               type="button"
               onclick="hideSolveComplexityPop()"
-              class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-[11px] font-medium text-zinc-300 hover:text-white transition cursor-pointer shrink-0"
+              class="complexity-secondary-btn inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-[11px] font-medium text-zinc-300 hover:text-white transition cursor-pointer shrink-0"
               title="Back to Question"
             >
               <span>← Question</span>
@@ -390,6 +394,7 @@
                   class="complexity-ring-orbit"
                 />
                 <circle
+                  id="complexity-ring-track"
                   cx="90"
                   cy="90"
                   r="70"
@@ -440,6 +445,7 @@
           </div>
 
           <div
+            id="complexity-curve-card"
             class="bg-[#0b0e16] border border-white/[0.07] rounded-xl p-2.5 space-y-1 shrink-0"
           >
             <div
@@ -459,6 +465,7 @@
               aria-label="Time complexity growth curve"
             >
               <line
+                class="complexity-axis-line"
                 x1="26"
                 y1="12"
                 x2="26"
@@ -467,6 +474,7 @@
                 stroke-width="1"
               />
               <line
+                class="complexity-axis-line"
                 x1="26"
                 y1="96"
                 x2="308"
@@ -475,6 +483,7 @@
                 stroke-width="1"
               />
               <line
+                class="complexity-grid-line"
                 x1="26"
                 y1="54"
                 x2="308"
@@ -483,6 +492,7 @@
                 stroke-dasharray="3 3"
               />
               <line
+                class="complexity-grid-line"
                 x1="167"
                 y1="12"
                 x2="167"
@@ -491,30 +501,35 @@
                 stroke-dasharray="3 3"
               />
               <path
+                class="complexity-bg-curve"
                 d="M 26 88 L 306 88"
                 fill="none"
                 stroke="rgba(255,255,255,0.08)"
                 stroke-width="1.2"
               />
               <path
+                class="complexity-bg-curve"
                 d="M 26 94 Q 90 74, 306 68"
                 fill="none"
                 stroke="rgba(255,255,255,0.08)"
                 stroke-width="1.2"
               />
               <path
+                class="complexity-bg-curve"
                 d="M 26 95 L 306 34"
                 fill="none"
                 stroke="rgba(255,255,255,0.08)"
                 stroke-width="1.2"
               />
               <path
+                class="complexity-bg-curve"
                 d="M 26 95 Q 160 70, 306 18"
                 fill="none"
                 stroke="rgba(255,255,255,0.08)"
                 stroke-width="1.2"
               />
               <path
+                class="complexity-bg-curve"
                 d="M 26 95 Q 175 90, 255 12"
                 fill="none"
                 stroke="rgba(255,255,255,0.08)"
@@ -530,6 +545,7 @@
                 class="complexity-curve-active"
               />
               <text
+                class="complexity-axis-label"
                 x="12"
                 y="18"
                 fill="#71717a"
@@ -539,6 +555,7 @@
                 Ops
               </text>
               <text
+                class="complexity-axis-label"
                 x="286"
                 y="108"
                 fill="#71717a"
@@ -552,9 +569,9 @@
 
           <div class="grid grid-cols-4 gap-1.5 shrink-0">
             <div
-              class="bg-white/[0.03] border border-white/[0.07] rounded-lg px-2 py-1.5 text-center"
+              class="complexity-stat-card bg-white/[0.03] border border-white/[0.07] rounded-lg px-2 py-1.5 text-center"
             >
-              <div class="text-[9.5px] font-mono text-zinc-500 uppercase">
+              <div class="complexity-stat-label text-[9.5px] font-mono text-zinc-500 uppercase">
                 Runtime
               </div>
               <div
@@ -565,9 +582,9 @@
               </div>
             </div>
             <div
-              class="bg-white/[0.03] border border-white/[0.07] rounded-lg px-2 py-1.5 text-center"
+              class="complexity-stat-card bg-white/[0.03] border border-white/[0.07] rounded-lg px-2 py-1.5 text-center"
             >
-              <div class="text-[9.5px] font-mono text-zinc-500 uppercase">
+              <div class="complexity-stat-label text-[9.5px] font-mono text-zinc-500 uppercase">
                 Space
               </div>
               <div
@@ -578,9 +595,9 @@
               </div>
             </div>
             <div
-              class="bg-white/[0.03] border border-white/[0.07] rounded-lg px-2 py-1.5 text-center"
+              class="complexity-stat-card bg-white/[0.03] border border-white/[0.07] rounded-lg px-2 py-1.5 text-center"
             >
-              <div class="text-[9.5px] font-mono text-zinc-500 uppercase">
+              <div class="complexity-stat-label text-[9.5px] font-mono text-zinc-500 uppercase">
                 Patch
               </div>
               <div
@@ -591,9 +608,9 @@
               </div>
             </div>
             <div
-              class="bg-white/[0.03] border border-white/[0.07] rounded-lg px-2 py-1.5 text-center"
+              class="complexity-stat-card bg-white/[0.03] border border-white/[0.07] rounded-lg px-2 py-1.5 text-center"
             >
-              <div class="text-[9.5px] font-mono text-zinc-500 uppercase">
+              <div class="complexity-stat-label text-[9.5px] font-mono text-zinc-500 uppercase">
                 Earned
               </div>
               <div
@@ -609,7 +626,7 @@
             <button
               type="button"
               onclick="replayComplexityAnimation()"
-              class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-xs font-medium text-zinc-300 hover:text-white transition cursor-pointer"
+              class="complexity-secondary-btn inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-xs font-medium text-zinc-300 hover:text-white transition cursor-pointer"
             >
               <span>↻</span><span>Replay</span>
             </button>
@@ -617,7 +634,7 @@
               <button
                 type="button"
                 onclick="hideSolveComplexityPop()"
-                class="px-2.5 py-1 rounded-md bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-xs font-medium text-zinc-300 hover:text-white transition cursor-pointer"
+                class="complexity-secondary-btn px-2.5 py-1 rounded-md bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-xs font-medium text-zinc-300 hover:text-white transition cursor-pointer"
               >
                 View Question
               </button>
@@ -1101,23 +1118,10 @@
                 >
                 <textarea
                   id="custom-stdin"
-                  rows="2"
+                  rows="3"
                   placeholder="Type custom stdin for Test Run..."
-                  class="flex-1 min-h-[2.5rem] w-full bg-white/[0.04] backdrop-blur-md border border-white/[0.1] rounded-lg px-2.5 py-1.5 font-mono text-[12.5px] leading-snug text-gray-100 placeholder:font-sans placeholder:text-xs placeholder-gray-500 focus:outline-none focus:border-emerald-400/50 focus:ring-2 focus:ring-emerald-400/15 transition resize-none"
+                  class="flex-1 min-h-[3.5rem] w-full bg-white/[0.04] backdrop-blur-md border border-white/[0.1] rounded-lg px-2.5 py-1.5 font-mono text-[12.5px] leading-snug text-gray-100 placeholder:font-sans placeholder:text-xs placeholder-gray-500 focus:outline-none focus:border-emerald-400/50 focus:ring-2 focus:ring-emerald-400/15 transition resize-none"
                 ></textarea>
-                <div class="space-y-0.5 shrink-0">
-                  <label
-                    for="custom-expected-output"
-                    class="block font-sans text-[11px] leading-none font-medium tracking-[-0.005em] text-zinc-400"
-                    >Expected Output (optional)</label
-                  >
-                  <input
-                    id="custom-expected-output"
-                    type="text"
-                    placeholder="Leave blank for raw output, or enter expected output to check Pass/Fail"
-                    class="w-full bg-white/[0.04] backdrop-blur-md border border-white/[0.1] rounded-lg px-2.5 py-1 font-mono text-[12.5px] leading-snug text-gray-100 placeholder:font-sans placeholder:text-xs placeholder-gray-500 focus:outline-none focus:border-emerald-400/50 focus:ring-2 focus:ring-emerald-400/15 transition"
-                  />
-                </div>
               </div>
             </div>
             <div
@@ -1132,8 +1136,16 @@ Click inside the code editor to start timing and solve the bug. Use ▶ Test Run
               >
               <div
                 id="console-action-bar"
-                class="hidden mt-2 flex items-center gap-2"
+                class="hidden mt-2 flex items-center gap-3"
               >
+                <button
+                  type="button"
+                  id="btn-console-signin"
+                  onclick="if (typeof openAuthModal === 'function') openAuthModal('login', 'Sign in to submit your patch — your code is saved.');"
+                  class="hidden inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold text-black bg-emerald-400 hover:bg-emerald-300 transition cursor-pointer"
+                >
+                  Sign In to Submit
+                </button>
                 <button
                   type="button"
                   id="btn-console-reset-code"

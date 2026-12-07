@@ -164,7 +164,11 @@ async function syncDirUserStats(options = {}) {
       let usedBackendProfile = false;
       try {
         if (currentSession?.access_token) {
-          const res = await fetch(
+          const doFetch =
+            typeof window.authenticatedFetch === "function"
+              ? window.authenticatedFetch
+              : fetch;
+          const res = await doFetch(
             `${API}/profile/${encodeURIComponent(uid)}`,
             {
               headers: { Authorization: `Bearer ${currentSession.access_token}` },
@@ -347,7 +351,11 @@ async function loadAllProblems(options = {}) {
         headers["Authorization"] = `Bearer ${currentSession.access_token}`;
       }
 
-      const res = await fetch(
+      const doFetch =
+        typeof window.authenticatedFetch === "function"
+          ? window.authenticatedFetch
+          : fetch;
+      const res = await doFetch(
         `${API}/problems?mode=${encodeURIComponent(mode)}&category=All&difficulty=All&limit=5000`,
         { headers },
       );
@@ -415,7 +423,11 @@ function setDirCategory(cat) {
   }
 
   document.querySelectorAll(".dir-cat-pill").forEach((btn) => {
-    const isMatch = btn.getAttribute("data-cat") === cat;
+    const pillCat = btn.getAttribute("data-cat") || "";
+    const isMatch =
+      cat === "Edge Cases & Off-by-One"
+        ? pillCat === "Edge Cases" || pillCat === "Off-by-One"
+        : pillCat === cat;
     if (isMatch) {
       btn.className =
         "dir-cat-pill px-3 py-1.5 rounded-lg font-medium bg-white/[0.08] text-white border border-white/[0.1] shrink-0 cursor-pointer transition";
@@ -619,10 +631,15 @@ function applyFiltersAndRender() {
   const trackScoped =
     activeCategory === "All"
       ? allProblems
-      : allProblems.filter(
-          (p) =>
-            (p.category || "").toLowerCase() === activeCategory.toLowerCase(),
-        );
+      : activeCategory === "Edge Cases & Off-by-One"
+        ? allProblems.filter((p) => {
+            const c = (p.category || "").toLowerCase();
+            return c === "edge cases" || c === "off-by-one";
+          })
+        : allProblems.filter(
+            (p) =>
+              (p.category || "").toLowerCase() === activeCategory.toLowerCase(),
+          );
 
   updateProficiencyCard(trackScoped);
 
@@ -920,7 +937,11 @@ async function loadDailyChallenge(options = {}) {
       if (currentSession?.access_token) {
         headers["Authorization"] = `Bearer ${currentSession.access_token}`;
       }
-      const res = await fetch(
+      const doFetch =
+        typeof window.authenticatedFetch === "function"
+          ? window.authenticatedFetch
+          : fetch;
+      const res = await doFetch(
         `${API}/daily-challenge?mode=${encodeURIComponent(mode)}`,
         { headers },
       );
@@ -988,10 +1009,35 @@ async function loadDailyChallenge(options = {}) {
   });
 }
 
+function getInitialCategoryFromUrl() {
+  try {
+    const raw = (new URLSearchParams(window.location.search).get("category") || "").trim();
+    if (!raw || raw.toLowerCase() === "all") return "All";
+    const allowed = [
+      "Algorithms",
+      "Data Structures",
+      "Off-by-One",
+      "Edge Cases",
+      "Type Coercion",
+      "Memory & State",
+      "Concurrency",
+      "Edge Cases & Off-by-One",
+    ];
+    const match = allowed.find((c) => c.toLowerCase() === raw.toLowerCase());
+    return match || "All";
+  } catch (_) {
+    return "All";
+  }
+}
+
 // --- 8. BOOTSTRAP ---
 async function initDirectory() {
   syncDirModeSwitcher();
   setupRealWorldDirectoryControls();
+  const initialCat = getInitialCategoryFromUrl();
+  if (initialCat !== "All") {
+    setDirCategory(initialCat);
+  }
   await initAuth();
 
   lastDirAuthUserId = currentUser?.id || null;

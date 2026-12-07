@@ -81,6 +81,7 @@ from schemas import SubmitPatchRequest, RunCodeRequest, HintRequest, ReviewPatch
 from database import (
     init_db,
     normalize_mode,
+    UsernameConflictError,
     get_catalog_connection,
     get_cached_catalog_snapshot,
     fetch_catalog_problem_by_id,
@@ -210,6 +211,7 @@ _SOLVE_START_LOCK = threading.Lock()
 _SOLVE_START_MAX_SIZE = 5000
 _solve_start_times: "OrderedDict[Tuple[str, str, int], float]" = OrderedDict()
 _DEFAULT_NO_BONUS_SECONDS = 60
+_MAX_SOLVE_ELAPSED_SECONDS = 3600
 
 # Single-flight lock so at most 1 background AI refill runs at a time
 _AI_REFILL_LOCK = threading.Lock()
@@ -267,10 +269,26 @@ def _consume_solve_elapsed_seconds(
     problem_id: int,
     fallback_key: Optional[str] = None,
     mode: str = "practice",
-) -> int:
-    """Computes authoritative elapsed seconds from server start timestamp; clamps <2s or missing to 0 bonus (60s)."""
+    client_active_seconds: Optional[int] = None,
+    consume: bool = True,
+) -> Tuple[int, int]:
+    """Returns (recorded_elapsed_seconds, bonus_elapsed_seconds) bounded to <=3600s.
+
+    Server-measured start timestamp strictly gates speed-bonus eligibility (<2s or missing => 60s),
+    preventing client speed-bonus spoofing while honoring paused client active time for display telemetry
+    and capping runaway idle wall-clock time at _MAX_SOLVE_ELAPSED_SECONDS (3600s).
+    """
     now = time.monotonic()
     norm_mode = normalize_mode(mode)
+    safe_client: Optional[int] = None
+    if client_active_seconds is not None:
+        try:
+            parsed_client = int(client_active_seconds)
+            if parsed_client >= 1:
+                safe_client = min(_MAX_SOLVE_ELAPSED_SECONDS, parsed_client)
+        except (TypeError, ValueError):
+            safe_client = None
+
     started_at: Optional[float] = None
     with _SOLVE_START_LOCK:
         for key in (
@@ -278,14 +296,20 @@ def _consume_solve_elapsed_seconds(
             (fallback_key, norm_mode, problem_id) if fallback_key else None,
         ):
             if key and key in _solve_start_times:
-                started_at = _solve_start_times.pop(key)
+                started_at = _solve_start_times.pop(key) if consume else _solve_start_times[key]
                 break
+
     if started_at is None:
-        return _DEFAULT_NO_BONUS_SECONDS
-    elapsed = now - started_at
+        recorded = safe_client if safe_client is not None else _DEFAULT_NO_BONUS_SECONDS
+        return recorded, _DEFAULT_NO_BONUS_SECONDS
+
+    elapsed = max(0.0, now - started_at)
     if elapsed < 2.0:
-        return _DEFAULT_NO_BONUS_SECONDS
-    return int(round(elapsed))
+        return _DEFAULT_NO_BONUS_SECONDS, _DEFAULT_NO_BONUS_SECONDS
+
+    server_capped = min(_MAX_SOLVE_ELAPSED_SECONDS, max(2, int(round(elapsed))))
+    recorded = min(server_capped, safe_client) if safe_client is not None else server_capped
+    return recorded, server_capped
 
 
 def _scan_python_comment_cols(lines: list[str]) -> Dict[int, int]:
@@ -1662,16 +1686,20 @@ def _finalize_submit_result(
     canonical_lang: str,
     active_interview_session: Optional[Dict[str, Any]],
     session_start_dt: Optional[datetime],
+    client_active_seconds: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Persists solve, streak, daily bonus, and submission telemetry off the event loop."""
     if submit_mode == "interview" and session_start_dt is not None:
         authoritative_elapsed = max(0, int((datetime.now(timezone.utc) - session_start_dt).total_seconds()))
+        bonus_elapsed = authoritative_elapsed
     else:
-        authoritative_elapsed = _consume_solve_elapsed_seconds(
+        authoritative_elapsed, bonus_elapsed = _consume_solve_elapsed_seconds(
             primary_key=f"u:{verified_uid}",
             problem_id=problem_id,
             fallback_key=f"ip:{client_ip}",
             mode=submit_mode,
+            client_active_seconds=client_active_seconds,
+            consume=bool(result.get("passed")),
         )
 
     patch_metrics = result.get("patch_metrics") or {}
@@ -1712,7 +1740,7 @@ def _finalize_submit_result(
                 updated_profile = record_user_solve(
                     user_id=verified_uid,
                     username=verified_name,
-                    time_seconds=authoritative_elapsed,
+                    time_seconds=bonus_elapsed,
                     access_token=verified_token,
                     multiplier=float(patch_metrics.get("multiplier", 1.0)),
                     problem_id=problem_id,
@@ -1895,6 +1923,7 @@ async def submit_patch(
         canonical_lang,
         active_interview_session,
         session_start_dt,
+        getattr(payload, "active_seconds", None),
     )
 
 
@@ -2110,8 +2139,10 @@ def update_my_profile(
         updated = update_user_profile_settings(
             user_id=verified_user["id"],
             verified_email=verified_user.get("email") or "",
-            raw_payload=payload.model_dump(),
+            raw_payload=payload.model_dump(exclude_unset=True),
         )
+    except UsernameConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     return {"status": "saved", "profile": updated}

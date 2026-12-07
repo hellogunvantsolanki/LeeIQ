@@ -417,6 +417,235 @@ html.lintiq-day #heatmap-tooltip {
   box-shadow: 0 10px 25px -8px rgba(15, 23, 42, 0.2) !important;
 }
 
+/* Post-solve Complexity / Accepted Results view + Analyze My Patch button (Day Mode) */
+html.lintiq-day #solve-complexity-pop {
+  background-color: #ffffff !important;
+  background-image: linear-gradient(
+    to bottom,
+    #f0fdf4 0%,
+    #ffffff 32%,
+    #ffffff 100%
+  ) !important;
+  color: #0f172a !important;
+}
+
+html.lintiq-day #complexity-solve-time {
+  color: #059669 !important;
+}
+
+html.lintiq-day #complexity-circle-glow {
+  opacity: 0.14 !important;
+}
+
+html.lintiq-day #complexity-ring-track {
+  fill: #f8fafc !important;
+  stroke: #e2e8f0 !important;
+}
+
+html.lintiq-day .complexity-ring-orbit {
+  stroke: rgba(15, 23, 42, 0.16) !important;
+}
+
+html.lintiq-day #complexity-big-o {
+  color: #0f172a !important;
+}
+
+html.lintiq-day #complexity-rating-pill.text-emerald-300 {
+  background-color: #ecfdf5 !important;
+  border-color: #a7f3d0 !important;
+  color: #059669 !important;
+}
+
+html.lintiq-day #complexity-rating-pill.text-amber-300 {
+  background-color: #fffbeb !important;
+  border-color: #fcd34d !important;
+  color: #b45309 !important;
+}
+
+html.lintiq-day #complexity-rating-pill.text-rose-300 {
+  background-color: #fff1f2 !important;
+  border-color: #fda4af !important;
+  color: #be123c !important;
+}
+
+html.lintiq-day #complexity-explanation {
+  color: #475569 !important;
+}
+
+html.lintiq-day #complexity-curve-card,
+html.lintiq-day .bg-\[\#0b0e16\] {
+  background-color: #f8fafc !important;
+  border-color: #e2e8f0 !important;
+}
+
+html.lintiq-day #complexity-curve-card > div > span:first-child {
+  color: #0f172a !important;
+  font-weight: 600;
+}
+
+html.lintiq-day #complexity-curve-legend {
+  filter: brightness(0.78) saturate(1.15);
+}
+
+html.lintiq-day #complexity-curve-svg .complexity-axis-line {
+  stroke: rgba(15, 23, 42, 0.25) !important;
+}
+
+html.lintiq-day #complexity-curve-svg .complexity-grid-line {
+  stroke: rgba(15, 23, 42, 0.08) !important;
+}
+
+html.lintiq-day #complexity-curve-svg .complexity-bg-curve {
+  stroke: rgba(15, 23, 42, 0.12) !important;
+}
+
+html.lintiq-day #complexity-curve-svg .complexity-axis-label {
+  fill: #475569 !important;
+}
+
+html.lintiq-day #complexity-curve-svg #complexity-active-curve {
+  filter: drop-shadow(0 0 4px rgba(5, 150, 105, 0.28)) !important;
+}
+
+html.lintiq-day .complexity-stat-card {
+  background-color: #f8fafc !important;
+  border-color: #e2e8f0 !important;
+}
+
+html.lintiq-day .complexity-stat-label {
+  color: #64748b !important;
+}
+
+html.lintiq-day #complexity-stat-runtime {
+  color: #0f172a !important;
+}
+
+html.lintiq-day #complexity-stat-space {
+  color: #0369a1 !important;
+}
+
+html.lintiq-day #complexity-stat-grade {
+  color: #059669 !important;
+}
+
+html.lintiq-day #complexity-stat-xp {
+  color: #b45309 !important;
+}
+
+html.lintiq-day .complexity-secondary-btn {
+  background-color: #f8fafc !important;
+  border-color: #cbd5e1 !important;
+  color: #1e293b !important;
+}
+
+html.lintiq-day .complexity-secondary-btn:hover {
+  background-color: #f1f5f9 !important;
+  border-color: #94a3b8 !important;
+  color: #0f172a !important;
+}
+
+html.lintiq-day .text-cyan-200 {
+  color: #0e7490 !important;
+}
+
+html.lintiq-day #analyze-patch-btn:not(:disabled) {
+  background-color: #ecfeff !important;
+  border-color: #0891b2 !important;
+  color: #0e7490 !important;
+  box-shadow: 0 1px 3px rgba(8, 145, 178, 0.14) !important;
+}
+
+html.lintiq-day #analyze-patch-btn:not(:disabled):hover {
+  background-color: #cffafe !important;
+  border-color: #0e7490 !important;
+  color: #155e75 !important;
+}
+
+html.lintiq-day #analyze-patch-btn:disabled {
+  background-color: #f1f5f9 !important;
+  border-color: #cbd5e1 !important;
+  color: #475569 !important;
+  opacity: 0.75 !important;
+}
+
+/* Workspace Share Patch button (Day Mode) */
+html.lintiq-day #share-patch-btn:disabled {
+  background-color: #f8fafc !important;
+  border: 1px solid #cbd5e1 !important;
+  color: #475569 !important;
+  opacity: 0.78 !important;
+  box-shadow: none !important;
+}
+
+html.lintiq-day #share-patch-btn:not(:disabled) {
+  background-color: #ecfdf5 !important;
+  border-color: #059669 !important;
+  color: #065f46 !important;
+  box-shadow: 0 1px 3px rgba(5, 150, 105, 0.14) !important;
+}
+
+html.lintiq-day #share-patch-btn:not(:disabled):hover {
+  background-color: #d1fae5 !important;
+  border-color: #047857 !important;
+  color: #064e3b !important;
+}
+
+/* Home page Footer (Day Mode) */
+html.lintiq-day #lintiq-footer {
+  background-color: #f8fafc !important;
+  background-image: none !important;
+  border-top-color: #e2e8f0 !important;
+  color: #475569 !important;
+}
+
+html.lintiq-day #lintiq-footer a[href="index.html"] {
+  color: #0f172a !important;
+}
+
+html.lintiq-day #lintiq-footer .brand-iq {
+  color: #059669 !important;
+}
+
+html.lintiq-day #lintiq-footer h3 {
+  color: #0f172a !important;
+}
+
+html.lintiq-day #lintiq-footer p,
+html.lintiq-day #lintiq-footer .text-zinc-400,
+html.lintiq-day #lintiq-footer .text-zinc-500 {
+  color: #475569 !important;
+}
+
+html.lintiq-day #lintiq-footer .bg-emerald-400 {
+  background-color: #10b981 !important;
+}
+
+html.lintiq-day #lintiq-footer #footer-copy-email-btn {
+  color: #334155 !important;
+}
+
+html.lintiq-day #lintiq-footer #footer-copy-email-btn:hover {
+  color: #059669 !important;
+}
+
+html.lintiq-day #lintiq-footer #footer-email-copied-badge {
+  background-color: #ecfdf5 !important;
+  border-color: #a7f3d0 !important;
+  color: #065f46 !important;
+}
+
+html.lintiq-day #lintiq-footer ul a {
+  color: #475569 !important;
+}
+
+html.lintiq-day #lintiq-footer ul a:hover {
+  color: #0f172a !important;
+}
+
+html.lintiq-day #lintiq-footer .border-t {
+  border-top-color: #e2e8f0 !important;
+}
+
 .tabular-nums,
 #streak-count,
 #dir-streak,

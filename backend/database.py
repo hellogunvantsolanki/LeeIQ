@@ -389,7 +389,8 @@ def ensure_runtime_db() -> None:
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS user_profiles (
                     id TEXT PRIMARY KEY,
-                    username TEXT NOT NULL DEFAULT 'Engineer',
+                    full_name TEXT NOT NULL DEFAULT '',
+                    username TEXT,
                     streak INTEGER DEFAULT 0,
                     max_streak INTEGER DEFAULT 0,
                     last_streak_date TEXT,
@@ -404,8 +405,10 @@ def ensure_runtime_db() -> None:
                     last_active TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
             """)
-            prof_cols = {r[1] for r in conn.execute("PRAGMA table_info(user_profiles)").fetchall()}
+            prof_info = conn.execute("PRAGMA table_info(user_profiles)").fetchall()
+            prof_cols = {r[1] for r in prof_info}
             for col_name, col_ddl in (
+                ("full_name", "TEXT NOT NULL DEFAULT ''"),
                 ("github_username", "TEXT NOT NULL DEFAULT ''"),
                 ("location", "TEXT NOT NULL DEFAULT ''"),
                 ("bio", "TEXT NOT NULL DEFAULT ''"),
@@ -414,6 +417,91 @@ def ensure_runtime_db() -> None:
             ):
                 if col_name not in prof_cols:
                     conn.execute(f"ALTER TABLE user_profiles ADD COLUMN {col_name} {col_ddl}")
+            username_is_notnull = any(r[1] == "username" and int(r[3] or 0) == 1 for r in prof_info)
+            if username_is_notnull:
+                conn.execute("DROP TABLE IF EXISTS user_profiles_v2")
+                conn.execute("""
+                    CREATE TABLE user_profiles_v2 (
+                        id TEXT PRIMARY KEY,
+                        full_name TEXT NOT NULL DEFAULT '',
+                        username TEXT,
+                        streak INTEGER DEFAULT 0,
+                        max_streak INTEGER DEFAULT 0,
+                        last_streak_date TEXT,
+                        score INTEGER DEFAULT 0,
+                        solves INTEGER DEFAULT 0,
+                        tier TEXT DEFAULT 'free',
+                        github_username TEXT NOT NULL DEFAULT '',
+                        location TEXT NOT NULL DEFAULT '',
+                        bio TEXT NOT NULL DEFAULT '',
+                        portfolio_url TEXT NOT NULL DEFAULT '',
+                        preferred_language TEXT NOT NULL DEFAULT 'python',
+                        last_active TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    )
+                """)
+                conn.execute("""
+                    INSERT INTO user_profiles_v2 (
+                        id, full_name, username, streak, max_streak, last_streak_date,
+                        score, solves, tier, github_username, location, bio,
+                        portfolio_url, preferred_language, last_active
+                    )
+                    SELECT
+                        id,
+                        CASE
+                            WHEN COALESCE(TRIM(full_name), '') != '' THEN full_name
+                            ELSE COALESCE(NULLIF(TRIM(username), ''), 'Engineer')
+                        END,
+                        username,
+                        streak,
+                        max_streak,
+                        last_streak_date,
+                        score,
+                        solves,
+                        tier,
+                        github_username,
+                        location,
+                        bio,
+                        portfolio_url,
+                        preferred_language,
+                        last_active
+                    FROM user_profiles
+                """)
+                conn.execute("DROP TABLE user_profiles")
+                conn.execute("ALTER TABLE user_profiles_v2 RENAME TO user_profiles")
+            # Backfill legacy full_name from username where blank and enforce unique lowercase handles
+            conn.execute("""
+                UPDATE user_profiles
+                SET full_name = COALESCE(NULLIF(TRIM(username), ''), 'Engineer')
+                WHERE COALESCE(TRIM(full_name), '') = ''
+            """)
+            existing_handles = conn.execute(
+                """
+                SELECT id, username
+                FROM user_profiles
+                WHERE username IS NOT NULL
+                ORDER BY COALESCE(score, 0) DESC, last_active ASC, id ASC
+                """
+            ).fetchall()
+            seen_handles_lower: Set[str] = set()
+            for row_uid, row_uname in existing_handles:
+                trimmed = str(row_uname or "").strip()
+                valid_handle = (
+                    bool(_USERNAME_HANDLE_RE.fullmatch(trimmed))
+                    and trimmed.lower() != "engineer"
+                )
+                if not valid_handle or trimmed.lower() in seen_handles_lower:
+                    conn.execute("UPDATE user_profiles SET username = NULL WHERE id = ?", (row_uid,))
+                else:
+                    seen_handles_lower.add(trimmed.lower())
+                    if trimmed != row_uname:
+                        conn.execute("UPDATE user_profiles SET username = ? WHERE id = ?", (trimmed, row_uid))
+            conn.execute(
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_runtime_user_profiles_username_lower
+                ON user_profiles (LOWER(username))
+                WHERE username IS NOT NULL
+                """
+            )
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS user_solves (
                     user_id TEXT NOT NULL,
@@ -484,7 +572,7 @@ def ensure_runtime_db() -> None:
             conn.execute(
                 """
                 DELETE FROM user_profiles
-                WHERE LOWER(TRIM(username)) IN ('activitytester', 'consistencytester')
+                WHERE LOWER(TRIM(COALESCE(username, ''))) IN ('activitytester', 'consistencytester')
                 """
             )
             # Backfill/reconcile local SQLite user_profiles score/solves/last_streak_date from solves/submissions
@@ -1187,8 +1275,10 @@ def _supabase_get_profile_rows(
 ) -> Optional[List[Dict[str, Any]]]:
     """Queries Supabase user_profiles with automatic column fallback for older schemas."""
     select_variants = (
+        "id,username,full_name,score,streak,max_streak,last_streak_date,solves,tier,github_username,location,bio,portfolio_url,preferred_language",
         "id,username,score,streak,max_streak,last_streak_date,solves,tier,github_username,location,bio,portfolio_url,preferred_language",
         "id,username,score,streak,max_streak,last_streak_date,solves,tier",
+        "id,username,score,solves,streak,tier",
         "id,username,score,streak,solves,tier",
     )
     for select_cols in select_variants:
@@ -1224,9 +1314,11 @@ def fetch_user_profile(user_id: str, access_token: Optional[str] = None) -> Opti
             r = rows[0]
             streak_val = int(r.get("streak") or 0)
             max_streak_val = max(int(r.get("max_streak") or 0), streak_val)
+            resolved_full, resolved_handle = _resolve_profile_identity(r)
             out: Dict[str, Any] = {
                 "id": r.get("id"),
-                "username": r.get("username", "Engineer"),
+                "full_name": resolved_full,
+                "username": resolved_handle,
                 "score": int(r.get("score") or 0),
                 "streak": streak_val,
                 "max_streak": max_streak_val,
@@ -1251,7 +1343,7 @@ def fetch_user_profile(user_id: str, access_token: Optional[str] = None) -> Opti
         cursor = conn.cursor()
         cursor.execute(
             """
-            SELECT id, username, score, streak, max_streak, last_streak_date, solves, tier,
+            SELECT id, username, full_name, score, streak, max_streak, last_streak_date, solves, tier,
                    github_username, location, bio, portfolio_url, preferred_language
             FROM user_profiles WHERE id = ?
             """,
@@ -1259,24 +1351,26 @@ def fetch_user_profile(user_id: str, access_token: Optional[str] = None) -> Opti
         )
         row = cursor.fetchone()
         if row:
-            streak_val = int(row[3] or 0)
+            streak_val = int(row[4] or 0)
+            resolved_full, resolved_handle = _resolve_profile_identity({"username": row[1], "full_name": row[2]})
             out = {
                 "id": row[0],
-                "username": row[1],
-                "score": int(row[2] or 0),
+                "full_name": resolved_full,
+                "username": resolved_handle,
+                "score": int(row[3] or 0),
                 "streak": streak_val,
-                "max_streak": max(int(row[4] or 0), streak_val),
-                "solves": int(row[6] or 0),
-                "tier": row[7] or "free",
-                "github_username": str(row[8] or ""),
-                "location": str(row[9] or ""),
-                "bio": str(row[10] or ""),
-                "portfolio_url": str(row[11] or ""),
-                "preferred_language": str(row[12] or "python"),
+                "max_streak": max(int(row[5] or 0), streak_val),
+                "solves": int(row[7] or 0),
+                "tier": row[8] or "free",
+                "github_username": str(row[9] or ""),
+                "location": str(row[10] or ""),
+                "bio": str(row[11] or ""),
+                "portfolio_url": str(row[12] or ""),
+                "preferred_language": str(row[13] or "python"),
                 "source": "sqlite",
             }
-            if row[5] is not None:
-                out["last_streak_date"] = row[5]
+            if row[6] is not None:
+                out["last_streak_date"] = row[6]
             return out
     except Exception as exc:
         logger.warning("SQLite fetch_user_profile failed: %s", exc)
@@ -1290,9 +1384,11 @@ def fetch_user_profile(user_id: str, access_token: Optional[str] = None) -> Opti
 def ensure_user_profile(user_id: str, username: Optional[str] = None) -> Dict[str, Any]:
     """Creates a default user_profiles row server-side (via service role) if one does not exist."""
     clean_name = _sanitize_username(username)
+    clean_handle = _extract_valid_handle(clean_name)
     profile = {
         "id": user_id,
-        "username": clean_name,
+        "full_name": clean_name,
+        "username": clean_handle,
         "streak": 0,
         "max_streak": 0,
         "score": 0,
@@ -1306,17 +1402,91 @@ def ensure_user_profile(user_id: str, username: Optional[str] = None) -> Dict[st
     return profile
 
 
+class UsernameConflictError(ValueError):
+    """Raised when a requested username handle is already claimed (case-insensitive)."""
+
+
+_USERNAME_HANDLE_RE = re.compile(r"^[a-zA-Z0-9_-]{3,20}$")
 _GITHUB_USERNAME_RE = re.compile(r"^[a-zA-Z0-9](?:[a-zA-Z0-9]|-(?=[a-zA-Z0-9])){0,38}$")
 _PROFILE_CTRL_RE = re.compile(r"[\x00-\x1f\x7f]")
 _PROFILE_ALLOWED_LANGUAGES = ("python", "javascript", "typescript", "java", "cpp", "go")
 _FULL_NAME_MAX_LEN = 60
+_USERNAME_MIN_LEN = 3
+_USERNAME_MAX_LEN = 20
 _GITHUB_MAX_LEN = 39
 _LOCATION_MAX_LEN = 80
 _BIO_MAX_LEN = 120
 _PORTFOLIO_URL_MAX_LEN = 300
 
 
-def validate_profile_settings_payload(raw_payload: Dict[str, Any]) -> Dict[str, str]:
+def _extract_valid_handle(raw_val: Any) -> Optional[str]:
+    text = _PROFILE_CTRL_RE.sub("", str(raw_val or "")).strip()
+    if text and text.lower() != "engineer" and _USERNAME_HANDLE_RE.fullmatch(text):
+        return text
+    return None
+
+
+def _resolve_profile_identity(row: Optional[Dict[str, Any]], fallback_name: Optional[str] = None) -> Tuple[str, Optional[str]]:
+    """Returns authoritative (full_name, username_handle_or_none) without leaking broken null/empty handles."""
+    data = row or {}
+    raw_full = _PROFILE_CTRL_RE.sub("", str(data.get("full_name") or "")).strip()
+    raw_user = _PROFILE_CTRL_RE.sub("", str(data.get("username") or "")).strip()
+    handle = _extract_valid_handle(raw_user)
+    fallback = _PROFILE_CTRL_RE.sub("", str(fallback_name or "")).strip()
+    full_name = raw_full or raw_user or fallback or "Engineer"
+    return full_name[:_FULL_NAME_MAX_LEN], handle
+
+
+def _escape_ilike_literal(value: str) -> str:
+    return str(value or "").replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _is_username_taken_by_other(handle: str, exclude_user_id: str) -> bool:
+    """Checks case-insensitive handle uniqueness across Supabase and local SQLite."""
+    target_lower = handle.strip().lower()
+    if not target_lower:
+        return False
+
+    if SUPABASE_URL and SUPABASE_KEY:
+        try:
+            use_srv = has_supabase_service_key()
+            esc_handle = _escape_ilike_literal(handle)
+            rows = _supabase_get_profile_rows(
+                {"username": f"ilike.{esc_handle}", "limit": "20"},
+                use_service_role=use_srv,
+            )
+            if rows:
+                for r in rows:
+                    rid = str(r.get("id") or "")
+                    uname = str(r.get("username") or "").strip().lower()
+                    if rid and rid != exclude_user_id and uname == target_lower:
+                        return True
+        except Exception as exc:
+            logger.warning("Supabase username uniqueness check failed: %s", exc)
+
+    conn = None
+    try:
+        conn = get_runtime_connection()
+        row = conn.execute(
+            """
+            SELECT id FROM user_profiles
+            WHERE LOWER(TRIM(COALESCE(username, ''))) = LOWER(?)
+              AND id != ?
+            LIMIT 1
+            """,
+            (handle, exclude_user_id),
+        ).fetchone()
+        if row:
+            return True
+    except Exception as exc:
+        logger.warning("SQLite username uniqueness check failed: %s", exc)
+    finally:
+        if conn:
+            conn.close()
+    return False
+
+
+def validate_profile_settings_payload(raw_payload: Dict[str, Any]) -> Dict[str, Any]:
     """Validates and normalizes user-editable profile settings strictly (never handles email)."""
     def _clean_text(val: Any) -> str:
         return _PROFILE_CTRL_RE.sub("", str(val or "")).strip()
@@ -1327,6 +1497,19 @@ def validate_profile_settings_payload(raw_payload: Dict[str, Any]) -> Dict[str, 
         raise ValueError("Full Name is required.")
     if len(full_name) > _FULL_NAME_MAX_LEN:
         raise ValueError(f"Full Name must be {_FULL_NAME_MAX_LEN} characters or fewer.")
+
+    username_provided = "username" in raw_payload and raw_payload.get("username") is not None
+    cleaned_username: Optional[str] = None
+    if username_provided:
+        candidate_handle = _clean_text(raw_payload.get("username"))
+        if candidate_handle:
+            if not _USERNAME_HANDLE_RE.fullmatch(candidate_handle):
+                raise ValueError(
+                    "Username must be 3–20 characters and contain only letters, numbers, underscores, or hyphens."
+                )
+            cleaned_username = candidate_handle
+        else:
+            cleaned_username = ""
 
     raw_github = raw_payload.get("github_username") if raw_payload.get("github_username") is not None else raw_payload.get("github")
     github_username = _clean_text(raw_github)
@@ -1367,7 +1550,8 @@ def validate_profile_settings_payload(raw_payload: Dict[str, Any]) -> Dict[str, 
 
     return {
         "full_name": full_name,
-        "username": full_name,
+        "username": cleaned_username,
+        "username_provided": username_provided,
         "github_username": github_username,
         "location": location,
         "bio": bio,
@@ -1381,14 +1565,22 @@ def update_user_profile_settings(
     verified_email: str,
     raw_payload: Dict[str, Any],
 ) -> Dict[str, Any]:
-    """Validates and persists Profile & Bio settings without allowing email modification."""
+    """Validates and persists Profile & Bio settings (full_name + unique username) without allowing email modification."""
     if not is_valid_user_id(user_id):
         raise ValueError("Invalid authenticated user identifier.")
 
     cleaned = validate_profile_settings_payload(raw_payload)
     existing = fetch_user_profile(user_id=user_id)
     if not existing:
-        existing = ensure_user_profile(user_id=user_id, username=cleaned["username"])
+        existing = ensure_user_profile(user_id=user_id, username=cleaned["full_name"])
+
+    if cleaned["username_provided"]:
+        next_username: Optional[str] = cleaned["username"] or None
+    else:
+        next_username = _extract_valid_handle(existing.get("username"))
+
+    if next_username and _is_username_taken_by_other(next_username, user_id):
+        raise UsernameConflictError("Username is already taken. Please choose another.")
 
     now_iso = datetime.now(timezone.utc).isoformat()
     if has_supabase_service_key():
@@ -1396,8 +1588,9 @@ def update_user_profile_settings(
             prefer="return=minimal",
             use_service_role=True,
         )
-        full_patch = {
-            "username": cleaned["username"],
+        full_patch: Dict[str, Any] = {
+            "full_name": cleaned["full_name"],
+            "username": next_username,
             "github_username": cleaned["github_username"],
             "location": cleaned["location"],
             "bio": cleaned["bio"],
@@ -1405,10 +1598,21 @@ def update_user_profile_settings(
             "preferred_language": cleaned["preferred_language"],
             "last_active": now_iso,
         }
-        for patch_body in (
+        legacy_handle = next_username or cleaned["full_name"]
+        patch_candidates = [
             full_patch,
-            {"username": cleaned["username"], "last_active": now_iso},
-        ):
+            {
+                "username": legacy_handle,
+                "github_username": cleaned["github_username"],
+                "location": cleaned["location"],
+                "bio": cleaned["bio"],
+                "portfolio_url": cleaned["portfolio_url"],
+                "preferred_language": cleaned["preferred_language"],
+                "last_active": now_iso,
+            },
+            {"username": legacy_handle, "last_active": now_iso},
+        ]
+        for patch_body in patch_candidates:
             try:
                 resp = _SUPABASE_HTTP.patch(
                     "/rest/v1/user_profiles",
@@ -1418,9 +1622,14 @@ def update_user_profile_settings(
                 )
                 if resp.status_code in (200, 204):
                     break
+                resp_body_lower = (resp.text or "").lower()
+                if resp.status_code == 409 or "23505" in resp_body_lower or "duplicate key" in resp_body_lower:
+                    raise UsernameConflictError("Username is already taken. Please choose another.")
                 if resp.status_code != 400:
                     logger.warning("Supabase profile settings PATCH returned HTTP %s", resp.status_code)
                     break
+            except UsernameConflictError:
+                raise
             except Exception as exc:
                 logger.warning("Supabase profile settings PATCH failed: %s", exc)
                 break
@@ -1431,11 +1640,12 @@ def update_user_profile_settings(
         conn.execute(
             """
             INSERT INTO user_profiles (
-                id, username, streak, max_streak, last_streak_date, score, solves, tier,
+                id, full_name, username, streak, max_streak, last_streak_date, score, solves, tier,
                 github_username, location, bio, portfolio_url, preferred_language, last_active
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
             ON CONFLICT(id) DO UPDATE SET
+                full_name = excluded.full_name,
                 username = excluded.username,
                 github_username = excluded.github_username,
                 location = excluded.location,
@@ -1446,7 +1656,8 @@ def update_user_profile_settings(
             """,
             (
                 user_id,
-                cleaned["username"],
+                cleaned["full_name"],
+                next_username,
                 int(existing.get("streak") or 0),
                 int(existing.get("max_streak") or existing.get("streak") or 0),
                 existing.get("last_streak_date"),
@@ -1461,6 +1672,8 @@ def update_user_profile_settings(
             ),
         )
         conn.commit()
+    except sqlite3.IntegrityError:
+        raise UsernameConflictError("Username is already taken. Please choose another.")
     except Exception as exc:
         logger.warning("SQLite profile settings update error: %s", exc)
     finally:
@@ -1470,8 +1683,9 @@ def update_user_profile_settings(
     invalidate_leaderboard_cache()
     return {
         "id": user_id,
-        "full_name": cleaned["username"],
-        "username": cleaned["username"],
+        "full_name": cleaned["full_name"],
+        "display_name": cleaned["full_name"],
+        "username": next_username,
         "email": str(verified_email or "").strip(),
         "github_username": cleaned["github_username"],
         "github": cleaned["github_username"],
@@ -1875,26 +2089,29 @@ def _lookup_public_user_row(identifier: str) -> Optional[Dict[str, Any]]:
                 if rid and not rid.startswith(("mock_", "test_")):
                     return rows[0]
         else:
+            esc_val = _escape_ilike_literal(clean_val)
             rows = _supabase_get_profile_rows(
-                {"username": f"eq.{clean_val}", "order": "score.desc", "limit": "5"},
+                {"username": f"ilike.{esc_val}", "order": "score.desc", "limit": "10"},
                 use_service_role=use_srv,
             )
+            target_lower = clean_val.lower()
             if rows:
                 for r in rows:
                     rid = str(r.get("id") or "")
-                    if rid and not rid.startswith(("mock_", "test_")):
+                    uname = str(r.get("username") or "").strip().lower()
+                    if rid and not rid.startswith(("mock_", "test_")) and uname == target_lower:
                         return r
 
             rows_all = _supabase_get_profile_rows(
                 {"order": "score.desc", "limit": "500"},
                 use_service_role=use_srv,
             )
-            target_lower = clean_val.lower()
             if rows_all:
                 for r in rows_all:
                     rid = str(r.get("id") or "")
-                    uname = str(r.get("username") or "").strip()
-                    if rid and not rid.startswith(("mock_", "test_")) and uname.lower() == target_lower:
+                    uname = str(r.get("username") or "").strip().lower()
+                    fname = str(r.get("full_name") or "").strip().lower()
+                    if rid and not rid.startswith(("mock_", "test_")) and (uname == target_lower or fname == target_lower):
                         return r
     except Exception as exc:
         logger.warning("Supabase _lookup_public_user_row failed: %s", exc)
@@ -1906,7 +2123,7 @@ def _lookup_public_user_row(identifier: str) -> Optional[Dict[str, Any]]:
         if is_uuid:
             cursor.execute(
                 """
-                SELECT id, username, score, streak, max_streak, last_streak_date, solves, tier
+                SELECT id, username, full_name, score, streak, max_streak, last_streak_date, solves, tier
                 FROM user_profiles
                 WHERE id = ?
                   AND id NOT LIKE 'mock_%'
@@ -1918,27 +2135,31 @@ def _lookup_public_user_row(identifier: str) -> Optional[Dict[str, Any]]:
         else:
             cursor.execute(
                 """
-                SELECT id, username, score, streak, max_streak, last_streak_date, solves, tier
+                SELECT id, username, full_name, score, streak, max_streak, last_streak_date, solves, tier
                 FROM user_profiles
-                WHERE LOWER(TRIM(username)) = LOWER(?)
+                WHERE (
+                    LOWER(TRIM(COALESCE(username, ''))) = LOWER(?)
+                    OR LOWER(TRIM(COALESCE(full_name, ''))) = LOWER(?)
+                )
                   AND id NOT LIKE 'mock_%'
                   AND id NOT LIKE 'test_%'
-                ORDER BY score DESC
+                ORDER BY CASE WHEN LOWER(TRIM(COALESCE(username, ''))) = LOWER(?) THEN 0 ELSE 1 END, score DESC
                 LIMIT 1
                 """,
-                (clean_val,),
+                (clean_val, clean_val, clean_val),
             )
         row = cursor.fetchone()
         if row:
             return {
                 "id": row[0],
                 "username": row[1],
-                "score": row[2],
-                "streak": row[3],
-                "max_streak": row[4],
-                "last_streak_date": row[5],
-                "solves": row[6],
-                "tier": row[7],
+                "full_name": row[2],
+                "score": row[3],
+                "streak": row[4],
+                "max_streak": row[5],
+                "last_streak_date": row[6],
+                "solves": row[7],
+                "tier": row[8],
             }
     except Exception as exc:
         logger.warning("SQLite _lookup_public_user_row failed: %s", exc)
@@ -2039,21 +2260,25 @@ def _load_ranked_users_list() -> Tuple[List[Dict[str, Any]], bool]:
             )
             if raw_rows:
                 used_cloud = True
-                clean_rows = [
-                    {
-                        "id": str(r["id"]),
-                        "username": str(r.get("username") or "Engineer"),
-                        "score": int(r.get("score") or 0),
-                        "streak": int(r.get("streak") or 0),
-                        "max_streak": max(int(r.get("max_streak") or 0), int(r.get("streak") or 0)),
-                        "last_streak_date": r.get("last_streak_date"),
-                        "solves": int(r.get("solves") or 0),
-                        "raw_tier": r.get("tier"),
-                        "tier": compute_rank_tier(int(r.get("score") or 0), r.get("tier")),
-                    }
-                    for r in raw_rows
-                    if r.get("id") and not _is_dummy_test_account(r.get("id"), r.get("username"))
-                ]
+                clean_rows = []
+                for r in raw_rows:
+                    if not r.get("id") or _is_dummy_test_account(r.get("id"), r.get("username")):
+                        continue
+                    r_full, r_handle = _resolve_profile_identity(r)
+                    clean_rows.append(
+                        {
+                            "id": str(r["id"]),
+                            "full_name": r_full,
+                            "username": r_handle,
+                            "score": int(r.get("score") or 0),
+                            "streak": int(r.get("streak") or 0),
+                            "max_streak": max(int(r.get("max_streak") or 0), int(r.get("streak") or 0)),
+                            "last_streak_date": r.get("last_streak_date"),
+                            "solves": int(r.get("solves") or 0),
+                            "raw_tier": r.get("tier"),
+                            "tier": compute_rank_tier(int(r.get("score") or 0), r.get("tier")),
+                        }
+                    )
         except Exception as exc:
             logger.warning("Supabase _load_ranked_users_list failed, falling back to SQLite: %s", exc)
 
@@ -2063,31 +2288,35 @@ def _load_ranked_users_list() -> Tuple[List[Dict[str, Any]], bool]:
             conn = get_runtime_connection()
             rows = conn.execute(
                 """
-                SELECT id, username, score, streak, max_streak, last_streak_date, solves, tier
+                SELECT id, username, full_name, score, streak, max_streak, last_streak_date, solves, tier
                 FROM user_profiles
                 WHERE id NOT LIKE 'mock\\_%' ESCAPE '\\'
                   AND id NOT LIKE 'test\\_%' ESCAPE '\\'
                   AND id NOT LIKE '00000000-0000-0000-0000-%'
-                  AND LOWER(TRIM(username)) NOT IN ('activitytester', 'consistencytester', 'streaktester')
+                  AND LOWER(TRIM(COALESCE(username, ''))) NOT IN ('activitytester', 'consistencytester', 'streaktester')
                 ORDER BY score DESC, solves DESC, streak DESC
                 LIMIT 1000
                 """
             ).fetchall()
-            clean_rows = [
-                {
-                    "id": str(r[0]),
-                    "username": str(r[1] or "Engineer"),
-                    "score": int(r[2] or 0),
-                    "streak": int(r[3] or 0),
-                    "max_streak": max(int(r[4] or 0), int(r[3] or 0)),
-                    "last_streak_date": r[5],
-                    "solves": int(r[6] or 0),
-                    "raw_tier": r[7],
-                    "tier": compute_rank_tier(int(r[2] or 0), r[7]),
-                }
-                for r in rows
-                if not _is_dummy_test_account(r[0], r[1])
-            ]
+            clean_rows = []
+            for r in rows:
+                if _is_dummy_test_account(r[0], r[1]):
+                    continue
+                r_full, r_handle = _resolve_profile_identity({"username": r[1], "full_name": r[2]})
+                clean_rows.append(
+                    {
+                        "id": str(r[0]),
+                        "full_name": r_full,
+                        "username": r_handle,
+                        "score": int(r[3] or 0),
+                        "streak": int(r[4] or 0),
+                        "max_streak": max(int(r[5] or 0), int(r[4] or 0)),
+                        "last_streak_date": r[6],
+                        "solves": int(r[7] or 0),
+                        "raw_tier": r[8],
+                        "tier": compute_rank_tier(int(r[3] or 0), r[8]),
+                    }
+                )
         except Exception as exc:
             logger.warning("SQLite _load_ranked_users_list failed: %s", exc)
         finally:
@@ -2198,8 +2427,11 @@ def fetch_public_profile_by_username(username: str) -> Optional[Dict[str, Any]]:
     effective_streak, unified_max, _ = compute_unified_streak(matched_row, solve_rows)
 
     # Strictly return non-PII public fields (NEVER id, user_id, or email)
+    resolved_full, resolved_handle = _resolve_profile_identity(matched_row, fallback_name=clean_name)
     return {
-        "username": str(matched_row.get("username") or clean_name),
+        "full_name": resolved_full,
+        "display_name": resolved_full,
+        "username": resolved_handle,
         "tier": tier_label,
         "score": score_val,
         "total_xp": score_val,
@@ -2225,7 +2457,7 @@ def fetch_public_profile_dossier(identifier: str) -> Optional[Dict[str, Any]]:
         return None
 
     uid = str(matched_row.get("id") or "")
-    display_name = str(matched_row.get("username") or "Engineer").strip() or "Engineer"
+    display_name, handle = _resolve_profile_identity(matched_row)
     streak_val = int(matched_row.get("streak") or 0)
 
     solve_rows = fetch_user_solve_history(uid, limit=2000) if is_valid_user_id(uid) else []
@@ -2359,7 +2591,9 @@ def fetch_public_profile_dossier(identifier: str) -> Optional[Dict[str, Any]]:
 
     return {
         "profile": {
+            "full_name": display_name,
             "display_name": display_name,
+            "username": handle,
             "initials": _make_initials(display_name),
             "rank": rank_pos,
             "total_ranked": total_ranked,
@@ -2403,16 +2637,22 @@ def _upsert_supabase_profile(profile: Dict[str, Any], access_token: Optional[str
     try:
         safe_streak = int(profile["streak"])
         safe_max_streak = max(int(profile.get("max_streak") or 0), safe_streak)
+        safe_full, safe_handle = _resolve_profile_identity(profile)
         base_payload: Dict[str, Any] = {
             "id": profile["id"],
-            "username": _sanitize_username(profile["username"]),
+            "username": safe_handle if safe_handle is not None else _sanitize_username(safe_full),
             "streak": safe_streak,
             "score": int(profile["score"]),
             "solves": int(profile["solves"]),
             "tier": profile.get("tier", "free"),
             "last_active": datetime.now(timezone.utc).isoformat(),
         }
-        full_payload: Dict[str, Any] = {**base_payload, "max_streak": safe_max_streak}
+        full_payload: Dict[str, Any] = {
+            **base_payload,
+            "full_name": safe_full,
+            "username": safe_handle,
+            "max_streak": safe_max_streak,
+        }
         if profile.get("last_streak_date"):
             full_payload["last_streak_date"] = profile["last_streak_date"]
 
@@ -2422,7 +2662,8 @@ def _upsert_supabase_profile(profile: Dict[str, Any], access_token: Optional[str
         )
         candidates = [full_payload]
         if "last_streak_date" in full_payload:
-            candidates.append({**base_payload, "max_streak": safe_max_streak})
+            candidates.append({**base_payload, "full_name": safe_full, "username": safe_handle, "max_streak": safe_max_streak})
+        candidates.append({**base_payload, "max_streak": safe_max_streak})
         candidates.append(base_payload)
 
         last_400_text = ""
@@ -2455,11 +2696,13 @@ def _upsert_sqlite_profile(profile: Dict[str, Any]) -> None:
     try:
         conn = get_runtime_connection()
         cursor = conn.cursor()
+        safe_full, safe_handle = _resolve_profile_identity(profile)
         cursor.execute("""
-            INSERT INTO user_profiles (id, username, streak, max_streak, last_streak_date, score, solves, tier, last_active)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+            INSERT INTO user_profiles (id, full_name, username, streak, max_streak, last_streak_date, score, solves, tier, last_active)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
             ON CONFLICT(id) DO UPDATE SET
-                username = excluded.username,
+                full_name = CASE WHEN COALESCE(TRIM(user_profiles.full_name), '') != '' THEN user_profiles.full_name ELSE excluded.full_name END,
+                username = CASE WHEN COALESCE(TRIM(COALESCE(user_profiles.username, '')), '') != '' THEN user_profiles.username ELSE excluded.username END,
                 streak = excluded.streak,
                 max_streak = MAX(COALESCE(user_profiles.max_streak, 0), COALESCE(excluded.max_streak, 0)),
                 last_streak_date = COALESCE(excluded.last_streak_date, user_profiles.last_streak_date),
@@ -2469,7 +2712,8 @@ def _upsert_sqlite_profile(profile: Dict[str, Any]) -> None:
                 last_active = CURRENT_TIMESTAMP
         """, (
             profile["id"],
-            _sanitize_username(profile["username"]),
+            safe_full,
+            safe_handle,
             int(profile["streak"]),
             int(profile.get("max_streak") or profile["streak"] or 0),
             profile.get("last_streak_date"),
@@ -2782,9 +3026,11 @@ def record_user_solve(
                         access_token=access_token,
                     )
 
+        resolved_full, resolved_handle = _resolve_profile_identity(existing, fallback_name=clean_name)
         updated_profile = {
             "id": user_id,
-            "username": clean_name,
+            "full_name": resolved_full,
+            "username": resolved_handle if existing else _extract_valid_handle(clean_name),
             "streak": new_streak,
             "current_streak": new_streak,
             "max_streak": new_max_streak,
@@ -2829,9 +3075,11 @@ def reset_user_streak(
     if not existing or existing["streak"] == 0:
         return
 
+    resolved_full, resolved_handle = _resolve_profile_identity(existing, fallback_name=username)
     updated_profile = {
         "id": user_id,
-        "username": _sanitize_username(username or existing["username"]),
+        "full_name": resolved_full,
+        "username": resolved_handle,
         "streak": 0,
         "max_streak": max(int(existing.get("max_streak") or 0), int(existing.get("streak") or 0)),
         "last_streak_date": existing.get("last_streak_date"),
@@ -3465,8 +3713,9 @@ def fetch_leaderboard_page(limit: int = 50, offset: int = 0) -> Dict[str, Any]:
             "rank": idx,
             "id": uid,
             "user_id": uid,
-            "username": row["username"],
-            "display_name": row["username"],
+            "full_name": row.get("full_name") or row.get("username") or "Engineer",
+            "display_name": row.get("full_name") or row.get("username") or "Engineer",
+            "username": row.get("username"),
             "score": row["score"],
             "total_xp": row["score"],
             "solves": total_solved,
@@ -3574,13 +3823,14 @@ def fetch_profile_me_bundle(
     else:
         _, total_ranked = _compute_user_global_rank(user_id, 0)
 
-    display_name = str(profile.get("username") or _sanitize_username(username))
+    display_name, handle = _resolve_profile_identity(profile, fallback_name=username)
     tier_label = compute_rank_tier(score_val, profile.get("tier"))
 
     return {
         "identity": {
             "id": user_id,
-            "username": display_name,
+            "username": handle,
+            "full_name": display_name,
             "display_name": display_name,
             "initials": _make_initials(display_name),
             "tier": tier_label,
@@ -3588,7 +3838,7 @@ def fetch_profile_me_bundle(
             "total_ranked": total_ranked,
         },
         "id": user_id,
-        "username": display_name,
+        "username": handle,
         "display_name": display_name,
         "full_name": display_name,
         "github_username": str(profile.get("github_username") or ""),

@@ -313,7 +313,13 @@ trackEvent("page_view", { path: window.location?.pathname || "/" });
 // ─── 2. SUPABASE CLIENT ─────────────────────────────────────────────────────
 const SUPABASE_URL = "https://rqkymtiatlkrndsqmoys.supabase.co";
 const SUPABASE_KEY = "sb_publishable_Re4QdRQd83O7RAAAAJBx4g_jc6l23_P";
-const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
+  auth: {
+    autoRefreshToken: true,
+    persistSession: true,
+    detectSessionInUrl: true,
+  },
+});
 
 // ─── 3. GLOBAL AUTH STATE ────────────────────────────────────────────────────
 let currentUser = null;
@@ -430,12 +436,44 @@ function appendModeParam(url, mode = getActiveMode()) {
 
 function getDisplayUsername(user) {
   if (!user) return "Engineer";
+  if (user.id && typeof localStorage !== "undefined") {
+    try {
+      const cached = JSON.parse(localStorage.getItem(`lintiq_user_profile_${user.id}`) || "null");
+      if (cached && typeof cached.full_name === "string" && cached.full_name.trim()) {
+        return cached.full_name.trim();
+      }
+    } catch (_) {}
+  }
   return (
     user.user_metadata?.full_name ||
     user.user_metadata?.user_name ||
     user.email?.split("@")[0] ||
     "Engineer"
   );
+}
+
+const PROFILE_USERNAME_REGEX = /^[a-zA-Z0-9_-]{3,20}$/;
+
+function formatUserHandle(rawHandle) {
+  const clean = String(rawHandle ?? "").replace(/[\x00-\x1f\x7f]/g, "").trim().replace(/^@+/, "");
+  if (!clean || clean.toLowerCase() === "null" || clean.toLowerCase() === "undefined" || clean.toLowerCase() === "engineer") {
+    return "";
+  }
+  if (!PROFILE_USERNAME_REGEX.test(clean)) {
+    return "";
+  }
+  return `@${clean}`;
+}
+
+function getSavedUserHandle(user = currentUser) {
+  if (!user?.id || typeof localStorage === "undefined") return "";
+  try {
+    const cached = JSON.parse(localStorage.getItem(`lintiq_user_profile_${user.id}`) || "null");
+    if (cached && typeof cached.username === "string") {
+      return formatUserHandle(cached.username);
+    }
+  } catch (_) {}
+  return "";
 }
 
 function getInitials(name) {
@@ -485,20 +523,29 @@ function clearUserScopedStorage() {
     "lintiq_solves",
     "lintiq_last_active_problem",
     "lintiq_active_user_id",
+    "lintiq_stats_updated_at",
   ];
-  staticKeys.forEach((k) => localStorage.removeItem(k));
+  staticKeys.forEach((k) => {
+    try {
+      localStorage.removeItem(k);
+    } catch (_) {}
+  });
   const toDelete = [];
-  for (let i = 0; i < localStorage.length; i++) {
-    const k = localStorage.key(i);
-    if (
-      k &&
-      (k.startsWith("lintiq_solved_map_") ||
-        k.startsWith("lintiq_last_active_problem_"))
-    ) {
-      toDelete.push(k);
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (
+        k &&
+        (k.startsWith("lintiq_solved_map_") ||
+          k.startsWith("lintiq_last_active_problem_") ||
+          k.startsWith("lintiq_user_profile_") ||
+          k.startsWith("lintiq_user_metrics_"))
+      ) {
+        toDelete.push(k);
+      }
     }
-  }
-  toDelete.forEach((k) => localStorage.removeItem(k));
+    toDelete.forEach((k) => localStorage.removeItem(k));
+  } catch (_) {}
 }
 
 function getIstDateKeys(nowMs = Date.now()) {
@@ -1442,7 +1489,16 @@ function switchAuthTab(tab) {
   updateAuthFormValidity({ showEmailError: _authEmailTouched });
 }
 
-function openAuthModal(tab = "login") {
+function openAuthModal(tabOrMsg = "login", noticeMsg = "") {
+  const isTabKeyword = tabOrMsg === "login" || tabOrMsg === "signup";
+  const targetTab = tabOrMsg === "signup" ? "signup" : "login";
+  const resolvedNotice =
+    typeof noticeMsg === "string" && noticeMsg.trim()
+      ? noticeMsg.trim()
+      : !isTabKeyword && typeof tabOrMsg === "string"
+        ? tabOrMsg.trim()
+        : "";
+
   _authEmailTouched = false;
   _isAuthSubmitting = false;
   _holdAuthModalClose = false;
@@ -1460,7 +1516,14 @@ function openAuthModal(tab = "login") {
   if (emailInput) emailInput.value = "";
   if (passwordInput) passwordInput.value = "";
   document.getElementById("auth-modal")?.classList.remove("hidden");
-  switchAuthTab(tab === "signup" ? "signup" : "login");
+  switchAuthTab(targetTab);
+  if (resolvedNotice) {
+    const msgEl = document.getElementById("auth-msg");
+    if (msgEl) {
+      msgEl.textContent = resolvedNotice;
+      msgEl.className = "text-xs text-amber-300 mt-1 text-center min-h-[16px]";
+    }
+  }
   setTimeout(() => {
     document.getElementById("auth-email")?.focus();
   }, 30);
@@ -1681,6 +1744,17 @@ function isLandingPage() {
   return p === "/" || p.endsWith("/index.html") || p === "index.html";
 }
 
+const OAUTH_REDIRECT_FLAG_KEY = "leeiq_pending_oauth_redirect";
+
+function hasOAuthCallbackParams() {
+  try {
+    const combined = `${window.location?.search || ""}${window.location?.hash || ""}`;
+    return /(?:^|[?&#])(?:access_token|refresh_token|code)=/i.test(combined);
+  } catch (_) {
+    return false;
+  }
+}
+
 function getCurrentAuthRedirectUrl() {
   if (isLandingPage()) {
     return new URL("problem-directory.html", window.location.href).href;
@@ -1703,11 +1777,23 @@ async function loginWithOAuth(provider) {
       );
     } catch (_) {}
   }
+  try {
+    if (isLandingPage()) {
+      sessionStorage.setItem(OAUTH_REDIRECT_FLAG_KEY, "1");
+    } else {
+      sessionStorage.removeItem(OAUTH_REDIRECT_FLAG_KEY);
+    }
+  } catch (_) {}
   const { error } = await supabaseClient.auth.signInWithOAuth({
     provider,
     options: { redirectTo: getCurrentAuthRedirectUrl() },
   });
-  if (error) showToast(`${provider} sign-in error: ${error.message}`, "error");
+  if (error) {
+    try {
+      sessionStorage.removeItem(OAUTH_REDIRECT_FLAG_KEY);
+    } catch (_) {}
+    showToast(`${provider} sign-in error: ${error.message}`, "error");
+  }
 }
 
 async function handleEmailAuth(event) {
@@ -1818,6 +1904,12 @@ async function handleEmailAuth(event) {
         msgEl.className = "text-[11px] text-center text-emerald-400";
         msgEl.textContent = "Account created! Signing you in...";
       }
+      currentSession = data.session;
+      currentUser = data.session.user || data.user || currentUser;
+      updateAuthUI(currentUser);
+      if (isLandingPage()) {
+        window.location.replace("problem-directory.html");
+      }
       return;
     }
 
@@ -1848,12 +1940,14 @@ async function handleEmailAuth(event) {
     msgEl.textContent = "";
   }
 
+  let loginData = null;
   let authError = null;
   try {
     const res = await supabaseClient.auth.signInWithPassword({
       email,
       password,
     });
+    loginData = res.data;
     authError = res.error;
   } catch (err) {
     authError = { message: err?.message || "Network error during sign-in." };
@@ -1877,6 +1971,16 @@ async function handleEmailAuth(event) {
     } else if (msgEl) {
       msgEl.className = "text-[11px] text-center text-rose-400";
       msgEl.textContent = formatted.message;
+    }
+    return;
+  }
+
+  if (loginData?.session || loginData?.user) {
+    currentSession = loginData.session || currentSession;
+    currentUser = loginData.session?.user || loginData.user || currentUser;
+    updateAuthUI(currentUser);
+    if (isLandingPage()) {
+      window.location.replace("problem-directory.html");
     }
   }
 }
@@ -2037,6 +2141,9 @@ async function handleOtpVerifySubmit(event) {
     if (verifiedUser) {
       updateAuthUI(verifiedUser);
       showToast("Email verified! Welcome to LeeIQ.", "success");
+      if (isLandingPage()) {
+        window.location.replace("problem-directory.html");
+      }
     } else {
       closeAuthModal();
     }
@@ -2373,6 +2480,9 @@ async function handleResetPasswordSubmit(event) {
 // ─── 8. AUTH: LOGOUT ─────────────────────────────────────────────────────────
 async function logout() {
   clearUserScopedStorage();
+  try {
+    sessionStorage.removeItem(OAUTH_REDIRECT_FLAG_KEY);
+  } catch (_) {}
   _posthogIdentifiedUserId = null;
   try {
     window.posthog?.reset();
@@ -2529,6 +2639,15 @@ function updateAuthUI(user) {
     settingsLogoutBtn?.classList.add("hidden");
     settingsLogoutDivider?.classList.add("hidden");
     settingsPageLogoutBtn?.classList.add("hidden");
+    const streakEl = document.getElementById("streak-count");
+    if (streakEl) streakEl.textContent = "0";
+    const scoreEl = document.getElementById("score-count");
+    if (scoreEl) scoreEl.textContent = "0";
+    const userDisplayName = document.getElementById("user-display-name");
+    if (userDisplayName) {
+      userDisplayName.textContent = "";
+      userDisplayName.title = "";
+    }
   }
 
   if (typeof window.syncSettingsModalAuth === "function") {
@@ -2574,6 +2693,150 @@ function _syncPendingTermsAcceptance(user) {
 let _authListenerRegistered = false;
 let _initAuthInFlight = null;
 let _lastAuthStateUid = undefined;
+let _refreshTokenInFlight = null;
+let _handlingSessionExpiry = null;
+
+function _decodeJwtExpMs(token) {
+  try {
+    const parts = String(token || "").split(".");
+    if (parts.length !== 3) return 0;
+    const b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
+    const json = JSON.parse(atob(padded));
+    const expSec = Number(json?.exp || 0);
+    return Number.isFinite(expSec) && expSec > 0 ? expSec * 1000 : 0;
+  } catch (_) {
+    return 0;
+  }
+}
+
+function _getSessionExpiryMs(session) {
+  if (!session) return 0;
+  const rawExp = Number(session.expires_at || 0);
+  if (Number.isFinite(rawExp) && rawExp > 0) {
+    return rawExp > 1e12 ? rawExp : rawExp * 1000;
+  }
+  return _decodeJwtExpMs(session.access_token);
+}
+
+async function handleAuthSessionExpired({ signOut = true } = {}) {
+  if (_handlingSessionExpiry) return _handlingSessionExpiry;
+  _handlingSessionExpiry = (async () => {
+    clearUserScopedStorage();
+    _posthogIdentifiedUserId = null;
+    try {
+      window.posthog?.reset();
+    } catch (_) {}
+    if (signOut && supabaseClient?.auth?.signOut) {
+      try {
+        await supabaseClient.auth.signOut();
+      } catch (_) {}
+    }
+    currentSession = null;
+    currentUser = null;
+    _lastAuthStateUid = null;
+    updateAuthUI(null);
+  })();
+  try {
+    await _handlingSessionExpiry;
+  } finally {
+    _handlingSessionExpiry = null;
+  }
+}
+
+async function getValidAccessToken({ forceRefresh = false } = {}) {
+  if (!supabaseClient?.auth) {
+    return currentSession?.access_token || null;
+  }
+
+  let session = null;
+  try {
+    const { data, error } = await supabaseClient.auth.getSession();
+    if (!error) {
+      session = data?.session || null;
+    }
+  } catch (_) {
+    session = null;
+  }
+
+  if (!session) {
+    if (currentUser || currentSession || localStorage.getItem("lintiq_active_user_id")) {
+      await handleAuthSessionExpired({ signOut: false });
+    }
+    return null;
+  }
+
+  const expiryMs = _getSessionExpiryMs(session);
+  const nearExpiry = !expiryMs || expiryMs - Date.now() <= 60 * 1000;
+
+  if (forceRefresh || nearExpiry || !session.access_token) {
+    if (!_refreshTokenInFlight) {
+      _refreshTokenInFlight = (async () => {
+        try {
+          const { data: refData, error: refErr } =
+            await supabaseClient.auth.refreshSession();
+          const refreshedSession = !refErr ? refData?.session || null : null;
+          if (refreshedSession?.access_token) {
+            currentSession = refreshedSession;
+            currentUser = refreshedSession.user || currentUser;
+            if (currentUser?.id) {
+              try {
+                localStorage.setItem("lintiq_active_user_id", currentUser.id);
+              } catch (_) {}
+            }
+            updateAuthUI(currentUser);
+            return refreshedSession.access_token;
+          }
+        } catch (_) {}
+        await handleAuthSessionExpired({ signOut: true });
+        return null;
+      })().finally(() => {
+        _refreshTokenInFlight = null;
+      });
+    }
+    return await _refreshTokenInFlight;
+  }
+
+  currentSession = session;
+  currentUser = session.user || currentUser;
+  return session.access_token;
+}
+
+async function authenticatedFetch(url, options = {}, { requireAuth = false } = {}) {
+  const token = await getValidAccessToken();
+  if (requireAuth && !token) {
+    return new Response(
+      JSON.stringify({ detail: "Session expired. Please sign in again." }),
+      {
+        status: 401,
+        headers: { "Content-Type": "application/json" },
+      },
+    );
+  }
+
+  const baseHeaders = { ...(options.headers || {}) };
+  if (token) {
+    baseHeaders["Authorization"] = `Bearer ${token}`;
+  } else {
+    delete baseHeaders["Authorization"];
+  }
+
+  let res = await fetch(url, { ...options, headers: baseHeaders });
+  if (res.status === 401) {
+    const refreshedToken = await getValidAccessToken({ forceRefresh: true });
+    if (refreshedToken) {
+      const retryHeaders = {
+        ...baseHeaders,
+        Authorization: `Bearer ${refreshedToken}`,
+      };
+      res = await fetch(url, { ...options, headers: retryHeaders });
+      if (res.status === 401) {
+        await handleAuthSessionExpired({ signOut: true });
+      }
+    }
+  }
+  return res;
+}
 
 async function initAuth() {
   if (_initAuthInFlight) {
@@ -2581,11 +2844,56 @@ async function initAuth() {
   }
 
   _initAuthInFlight = (async () => {
+    let pendingOAuthRedirect = false;
+    try {
+      pendingOAuthRedirect =
+        sessionStorage.getItem(OAUTH_REDIRECT_FLAG_KEY) === "1" ||
+        hasOAuthCallbackParams();
+      sessionStorage.removeItem(OAUTH_REDIRECT_FLAG_KEY);
+    } catch (_) {
+      pendingOAuthRedirect = hasOAuthCallbackParams();
+    }
+
     const {
       data: { session },
     } = await supabaseClient.auth.getSession();
     currentSession = session || null;
     currentUser = session?.user || null;
+
+    if (currentSession) {
+      const validToken = await getValidAccessToken();
+      if (!validToken) {
+        currentSession = null;
+        currentUser = null;
+      } else if (typeof supabaseClient.auth.getUser === "function") {
+        try {
+          const { data: userData, error: userErr } =
+            await supabaseClient.auth.getUser(validToken);
+          if (userErr) {
+            const errStatus = Number(userErr.status || 0);
+            const errMsg = String(userErr.message || "").toLowerCase();
+            if (
+              errStatus === 401 ||
+              errStatus === 403 ||
+              errMsg.includes("jwt") ||
+              errMsg.includes("expired") ||
+              errMsg.includes("invalid") ||
+              errMsg.includes("session")
+            ) {
+              const recovered = await getValidAccessToken({ forceRefresh: true });
+              if (!recovered) {
+                currentSession = null;
+                currentUser = null;
+              }
+            }
+          } else if (userData?.user) {
+            currentUser = userData.user;
+          }
+        } catch (_) {}
+      }
+    } else {
+      clearUserScopedStorage();
+    }
 
     const prevUid = localStorage.getItem("lintiq_active_user_id");
     const nextUid = currentUser?.id || null;
@@ -2617,6 +2925,7 @@ async function initAuth() {
 
         if (
           event === "SIGNED_OUT" ||
+          !newSession ||
           (previousStored && previousStored !== incomingUid)
         ) {
           clearUserScopedStorage();
@@ -2631,14 +2940,19 @@ async function initAuth() {
         }
         _lastAuthStateUid = incomingUid;
 
-        if (incomingUid !== previousObservedUid || event === "USER_UPDATED") {
+        if (
+          incomingUid !== previousObservedUid ||
+          event === "USER_UPDATED" ||
+          event === "SIGNED_OUT" ||
+          event === "TOKEN_REFRESHED"
+        ) {
           updateAuthUI(currentUser);
         }
-
-        if (event === "SIGNED_IN" && currentUser && isLandingPage()) {
-          window.location.replace("problem-directory.html");
-        }
       });
+    }
+
+    if (pendingOAuthRedirect && currentUser && isLandingPage()) {
+      window.location.replace("problem-directory.html");
     }
 
     return { user: currentUser, session: currentSession };
@@ -2684,6 +2998,7 @@ document.addEventListener("keydown", (e) => {
 const PROFILE_GITHUB_USERNAME_REGEX = /^[a-zA-Z0-9](?:[a-zA-Z0-9]|-(?=[a-zA-Z0-9])){0,38}$/;
 const PROFILE_LIMITS = {
   full_name: 60,
+  username: 20,
   github: 39,
   location: 80,
   bio: 120,
@@ -2713,6 +3028,7 @@ function buildDefaultProfileSettings(user = currentUser) {
   const github = rawGithub && PROFILE_GITHUB_USERNAME_REGEX.test(rawGithub) ? rawGithub : "";
   return {
     full_name: fullName.slice(0, PROFILE_LIMITS.full_name),
+    username: "",
     github,
     email,
     location: "",
@@ -2725,6 +3041,7 @@ function buildDefaultProfileSettings(user = currentUser) {
 function validateProfileSettingsInput(raw = {}) {
   const cleanStr = (v) => String(v ?? "").replace(/[\x00-\x1f\x7f]/g, "").trim();
   const full_name = cleanStr(raw.full_name);
+  const username = cleanStr(raw.username);
   const github = cleanStr(raw.github);
   const location = cleanStr(raw.location);
   const bio = cleanStr(raw.bio);
@@ -2738,6 +3055,12 @@ function validateProfileSettingsInput(raw = {}) {
     errors.full_name = "Full Name is required.";
   } else if (full_name.length > PROFILE_LIMITS.full_name) {
     errors.full_name = `Full Name must be ${PROFILE_LIMITS.full_name} characters or fewer.`;
+  }
+
+  if (username) {
+    if (!PROFILE_USERNAME_REGEX.test(username)) {
+      errors.username = "Username must be 3–20 characters (letters, numbers, underscores, or hyphens only).";
+    }
   }
 
   if (github) {
@@ -2778,6 +3101,7 @@ function validateProfileSettingsInput(raw = {}) {
     errors,
     cleaned: {
       full_name,
+      username,
       github,
       location,
       bio: bio || "LeeIQ Bug Hunter",
@@ -2899,6 +3223,9 @@ window.handleEmailAuth = handleEmailAuth;
 window.logout = logout;
 window.updateAuthUI = updateAuthUI;
 window.initAuth = initAuth;
+window.getValidAccessToken = getValidAccessToken;
+window.authenticatedFetch = authenticatedFetch;
+window.handleAuthSessionExpired = handleAuthSessionExpired;
 window.toggleTheme = toggleTheme;
 window.toggleSettingsDropdown = toggleSettingsDropdown;
 window.closeSettingsDropdown = closeSettingsDropdown;
@@ -2906,6 +3233,8 @@ window.exportLintIQData = exportLintIQData;
 window.isGitHubOAuthUser = isGitHubOAuthUser;
 window.buildDefaultProfileSettings = buildDefaultProfileSettings;
 window.validateProfileSettingsInput = validateProfileSettingsInput;
+window.formatUserHandle = formatUserHandle;
+window.getSavedUserHandle = getSavedUserHandle;
 
 // ─── TRACK CATALOG BADGE SINGLE SOURCE OF TRUTH ───────────────────────────────
 const LEEIQ_CATALOG_COUNTS = Object.freeze({
@@ -2962,11 +3291,27 @@ function getResumeWorkspaceHref(mode = null) {
   return savedId ? `${base}&id=${encodeURIComponent(savedId)}` : base;
 }
 
+function formatDuration(seconds) {
+  const raw = Number(seconds);
+  if (!Number.isFinite(raw) || raw < 0) return "0s";
+  const total = Math.round(raw);
+  if (total < 60) return `${total}s`;
+  if (total < 3600) {
+    const mins = Math.floor(total / 60);
+    const secs = total % 60;
+    return secs > 0 ? `${mins}m ${secs}s` : `${mins}m`;
+  }
+  const hours = Math.floor(total / 3600);
+  const mins = Math.floor((total % 3600) / 60);
+  return `${hours}h ${String(mins).padStart(2, "0")}m`;
+}
+
 window.LEEIQ_CATALOG_COUNTS = LEEIQ_CATALOG_COUNTS;
 window.LEEIQ_TRACK_BADGES = LEEIQ_TRACK_BADGES;
 window.formatRoundedTrackBadge = formatRoundedTrackBadge;
 window.syncTrackCountBadges = syncTrackCountBadges;
 window.getResumeWorkspaceHref = getResumeWorkspaceHref;
+window.formatDuration = formatDuration;
 
 if (typeof document !== "undefined") {
   if (document.readyState === "loading") {

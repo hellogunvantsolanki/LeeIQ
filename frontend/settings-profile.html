@@ -80,6 +80,7 @@
               </div>
               <div class="min-w-0">
                 <h3 id="card-display-name" class="font-semibold text-white text-base tracking-[-0.02em] truncate">Guest Engineer</h3>
+                <p id="card-username" class="hidden text-xs font-mono text-zinc-400 truncate mt-0.5"></p>
                 <p class="text-xs text-zinc-400 flex items-center space-x-1 mt-0.5">
                   <span class="text-emerald-400">✓</span>
                   <span id="card-display-bio" class="truncate">LeeIQ Bug Hunter</span>
@@ -136,9 +137,15 @@
             </div>
 
             <div class="space-y-1.5">
-              <label for="input-github" class="text-zinc-400 text-xs font-medium">GitHub Username</label>
-              <input id="input-github" type="text" maxlength="39" placeholder="e.g. octocat" class="w-full bg-surface border border-white/[0.08] rounded-lg px-3 py-2 text-white focus:border-white/25 focus:outline-none" />
-              <p id="err-github" class="hidden text-[11px] text-rose-400"></p>
+              <div class="flex items-center justify-between gap-2">
+                <label for="input-username" class="text-zinc-400 text-xs font-medium">Username</label>
+                <span class="text-[10px] text-zinc-500">3–20 chars · unique handle</span>
+              </div>
+              <div class="relative">
+                <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-zinc-500 font-mono text-xs">@</span>
+                <input id="input-username" type="text" maxlength="20" placeholder="e.g. Gunvant0811" class="w-full bg-surface border border-white/[0.08] rounded-lg pl-7 pr-3 py-2 text-white font-mono focus:border-white/25 focus:outline-none" />
+              </div>
+              <p id="err-username" class="hidden text-[11px] text-rose-400"></p>
             </div>
 
             <div class="space-y-1.5">
@@ -150,15 +157,21 @@
             </div>
 
             <div class="space-y-1.5">
-              <label for="input-location" class="text-zinc-400 text-xs font-medium">Location / University</label>
-              <input id="input-location" type="text" maxlength="80" placeholder="City, Country or University" class="w-full bg-surface border border-white/[0.08] rounded-lg px-3 py-2 text-white focus:border-white/25 focus:outline-none" />
-              <p id="err-location" class="hidden text-[11px] text-rose-400"></p>
+              <label for="input-github" class="text-zinc-400 text-xs font-medium">GitHub Username</label>
+              <input id="input-github" type="text" maxlength="39" placeholder="e.g. octocat" class="w-full bg-surface border border-white/[0.08] rounded-lg px-3 py-2 text-white focus:border-white/25 focus:outline-none" />
+              <p id="err-github" class="hidden text-[11px] text-rose-400"></p>
             </div>
 
             <div class="md:col-span-2 space-y-1.5">
               <label for="input-bio" class="text-zinc-400 text-xs font-medium">Headline / Bio</label>
               <input id="input-bio" type="text" maxlength="120" placeholder="LeeIQ Bug Hunter" class="w-full bg-surface border border-white/[0.08] rounded-lg px-3 py-2 text-white focus:border-white/25 focus:outline-none" />
               <p id="err-bio" class="hidden text-[11px] text-rose-400"></p>
+            </div>
+
+            <div class="space-y-1.5">
+              <label for="input-location" class="text-zinc-400 text-xs font-medium">Location / University</label>
+              <input id="input-location" type="text" maxlength="80" placeholder="City, Country or University" class="w-full bg-surface border border-white/[0.08] rounded-lg px-3 py-2 text-white focus:border-white/25 focus:outline-none" />
+              <p id="err-location" class="hidden text-[11px] text-rose-400"></p>
             </div>
 
             <div class="space-y-1.5">
@@ -202,11 +215,6 @@
 
     </div>
   </main>
-
-  <footer class="h-8 bg-surface-dim border-t border-white/[0.06] px-6 flex items-center justify-between text-xs text-zinc-500 shrink-0 mt-auto">
-    <div>Lee<span class="brand-iq text-accent">IQ</span></div>
-    <div>Profile Settings</div>
-  </footer>
 
   <!-- INJECTED COMPONENTS -->
   <div id="lintiq-auth-modal"></div>
