@@ -12,6 +12,7 @@ class SubmitPatchRequest(BaseModel):
     time_seconds: Optional[int] = 0  # Ignored server-side
     elapsed_seconds: Optional[int] = None  # Ignored server-side
     time_taken: Optional[int] = None  # Ignored server-side
+    active_seconds: Optional[int] = None  # Active non-idle tab seconds (telemetry only; capped <=3600s)
     session_id: Optional[str] = Field(None, max_length=64)
     access_token: Optional[str] = Field(None, max_length=4096)
     mode: Optional[str] = Field("practice", max_length=32)

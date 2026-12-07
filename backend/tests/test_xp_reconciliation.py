@@ -316,3 +316,195 @@ def test_leaderboard_tiebreakers_streak_parity_and_dummy_cleanup(tmp_path, monke
     assert top["total_solved"] == me["total_solved"] == 4
     assert top["streak"] == me["current_streak"] == 2
 
+
+def test_stale_solve_timer_capped_and_active_seconds_anti_cheat(tmp_path, monkeypatch):
+    _setup_isolated_runtime(tmp_path, monkeypatch)
+    client = TestClient(main.app)
+
+    uid = "97979797-1111-4111-8111-979797979797"
+    monkeypatch.setattr(
+        main,
+        "verify_supabase_token",
+        lambda tok: {"id": uid, "username": "TimerCapTester"},
+    )
+    monkeypatch.setattr(
+        main,
+        "evaluate_patch",
+        lambda **kwargs: {
+            "passed": True,
+            "message": "All Passed",
+            "patch_metrics": {"grade": "Refactor", "multiplier": 1.0, "runtime_ms": 8},
+        },
+    )
+
+    prob1 = client.get("/problems/1?mode=practice").json()
+    fixed = prob1["buggy_code"].replace("range(1, n)", "range(1, n + 1)")
+    headers = {"Authorization": "Bearer valid"}
+
+    # Simulate an abandoned tab opened 20,701 seconds ago without active_seconds:
+    # must cap recorded elapsed_seconds at 3600 (never 20701) and give 0 speed bonus (110 XP).
+    with main._SOLVE_START_LOCK:
+        main._solve_start_times[(f"u:{uid}", "practice", 1)] = main.time.monotonic() - 20701.0
+
+    res1 = client.post(
+        "/submit-patch",
+        headers=headers,
+        json={"problem_id": 1, "user_code": fixed, "language": "python", "mode": "practice"},
+    )
+    assert res1.status_code == 200
+    d1 = res1.json()
+    assert d1["passed"] is True
+    assert d1["elapsed_seconds"] == 3600
+    assert d1["xp_awarded"] == 110
+
+    with main._SUBMIT_RATE_LOCK:
+        main._SUBMIT_RATE_BUCKETS.clear()
+
+    # Simulate another stale tab opened 20,701s ago where the frontend paused & measured 18 active seconds:
+    # telemetry records 18s cleanly, but XP speed bonus still uses server elapsed (>=60s -> 0 speed bonus!).
+    prob2 = client.get("/problems/2?mode=practice").json()
+    with main._SOLVE_START_LOCK:
+        main._solve_start_times[(f"u:{uid}", "practice", 2)] = main.time.monotonic() - 20701.0
+
+    res2 = client.post(
+        "/submit-patch",
+        headers=headers,
+        json={
+            "problem_id": 2,
+            "user_code": prob2["buggy_code"].rstrip() + "\n_verify_patch = 1\n",
+            "language": "python",
+            "mode": "practice",
+            "active_seconds": 18,
+            "time_seconds": 1,
+        },
+    )
+    assert res2.status_code == 200
+    d2 = res2.json()
+    assert d2["passed"] is True
+    assert d2["elapsed_seconds"] == 18
+    assert d2["xp_awarded"] == 110
+
+    # Verify profile recent_submissions recorded bounded durations (18 and 3600, never 20701)
+    me = client.get("/api/profile/me", headers=headers).json()
+    elapsed_vals = [sub["elapsed_seconds"] for sub in me["recent_submissions"]]
+    assert 18 in elapsed_vals
+    assert 3600 in elapsed_vals
+    assert all(val <= 3600 for val in elapsed_vals)
+
+
+def test_username_uniqueness_persistence_and_cross_view_sync(tmp_path, monkeypatch):
+    _setup_isolated_runtime(tmp_path, monkeypatch)
+    client = TestClient(main.app)
+
+    uid_a = "98989898-1111-4111-8111-989898989898"
+    uid_b = "99999999-1111-4111-8111-999999999999"
+    uid_legacy = "9a9a9a9a-1111-4111-8111-9a9a9a9a9a9a"
+
+    def fake_verify(tok):
+        if tok == "tok-a":
+            return {"id": uid_a, "username": "Google Full Name A", "email": "a@example.com"}
+        if tok == "tok-b":
+            return {"id": uid_b, "username": "Another User", "email": "b@example.com"}
+        if tok == "tok-legacy":
+            return {"id": uid_legacy, "username": "Legacy Dev", "email": "legacy@example.com"}
+        return None
+
+    monkeypatch.setattr(main, "verify_supabase_token", fake_verify)
+    monkeypatch.setattr(
+        main,
+        "evaluate_patch",
+        lambda **kwargs: {
+            "passed": True,
+            "message": "All Passed",
+            "patch_metrics": {"grade": "Clean", "multiplier": 1.0, "runtime_ms": 5},
+        },
+    )
+
+    headers_a = {"Authorization": "Bearer tok-a"}
+    headers_b = {"Authorization": "Bearer tok-b"}
+    headers_legacy = {"Authorization": "Bearer tok-legacy"}
+
+    # Invalid usernames must return 400
+    for bad in ("ab", "has space", "bad!char", "x" * 21):
+        bad_resp = client.put(
+            "/api/profile/me",
+            headers=headers_a,
+            json={"full_name": "Gunvant Solanki", "username": bad},
+        )
+        assert bad_resp.status_code == 400, f"Expected 400 for username={bad!r}"
+
+    # User A saves full_name + username handle
+    ok_a = client.put(
+        "/api/profile/me",
+        headers=headers_a,
+        json={"full_name": "  Gunvant Solanki  ", "username": "  Gunvant0811  ", "bio": "Systems Debugger"},
+    )
+    assert ok_a.status_code == 200
+    saved_a = ok_a.json()["profile"]
+    assert saved_a["full_name"] == "Gunvant Solanki"
+    assert saved_a["username"] == "Gunvant0811"
+
+    # Give User A & Legacy User solves so they appear on Leaderboard & Dossiers
+    prob1 = client.get("/problems/1?mode=practice").json()
+    fixed = prob1["buggy_code"].replace("range(1, n)", "range(1, n + 1)")
+    s_a = client.post("/submit-patch", headers=headers_a, json={"problem_id": 1, "user_code": fixed, "language": "python", "mode": "practice"})
+    assert s_a.status_code == 200 and s_a.json()["passed"] is True
+
+    # Ensure Legacy User has full_name only (username = None)
+    database.ensure_user_profile(uid_legacy, username="Legacy Dev")
+    with main._SUBMIT_RATE_LOCK:
+        main._SUBMIT_RATE_BUCKETS.clear()
+    s_leg = client.post("/submit-patch", headers=headers_legacy, json={"problem_id": 1, "user_code": fixed, "language": "python", "mode": "practice"})
+    assert s_leg.status_code == 200 and s_leg.json()["passed"] is True
+
+    # Profile Stats (/api/profile/me) preserves custom full_name & username even after solving!
+    me_a = client.get("/api/profile/me", headers=headers_a).json()
+    assert me_a["full_name"] == "Gunvant Solanki"
+    assert me_a["display_name"] == "Gunvant Solanki"
+    assert me_a["username"] == "Gunvant0811"
+    assert me_a["identity"]["username"] == "Gunvant0811"
+
+    # Leaderboard returns both full_name and username for User A, and username=None for Legacy Dev
+    lb = client.get("/api/leaderboard?limit=20&offset=0").json()
+    by_id = {row["id"]: row for row in lb["leaderboard"]}
+    assert by_id[uid_a]["full_name"] == "Gunvant Solanki"
+    assert by_id[uid_a]["username"] == "Gunvant0811"
+    assert by_id[uid_legacy]["full_name"] == "Legacy Dev"
+    assert by_id[uid_legacy]["username"] is None
+
+    # Public Engineer Profile (by UUID AND case-insensitive @handle) matches everywhere
+    pub_uid = client.get(f"/api/users/{uid_a}/public-profile").json()["profile"]
+    assert pub_uid["full_name"] == "Gunvant Solanki"
+    assert pub_uid["display_name"] == "Gunvant Solanki"
+    assert pub_uid["username"] == "Gunvant0811"
+
+    pub_handle = client.get("/api/profile/gunvant0811").json()["profile"]
+    assert pub_handle["full_name"] == "Gunvant Solanki"
+    assert pub_handle["username"] == "Gunvant0811"
+
+    pub_legacy = client.get(f"/api/users/{uid_legacy}/public-profile").json()["profile"]
+    assert pub_legacy["full_name"] == "Legacy Dev"
+    assert pub_legacy["username"] is None
+
+    # User B attempting duplicate username with different casing ("gunvant0811") -> 409 Conflict
+    ok_b = client.put(
+        "/api/profile/me",
+        headers=headers_b,
+        json={"full_name": "Another Dev", "username": "AnotherDev01"},
+    )
+    assert ok_b.status_code == 200
+
+    dup_b = client.put(
+        "/api/profile/me",
+        headers=headers_b,
+        json={"full_name": "Another Dev", "username": "gunvant0811"},
+    )
+    assert dup_b.status_code == 409
+    assert "already taken" in dup_b.json()["detail"].lower()
+
+    # Confirm User B's profile was NOT overwritten by the failed duplicate attempt
+    me_b = client.get("/api/profile/me", headers=headers_b).json()
+    assert me_b["username"] == "AnotherDev01"
+
+
+

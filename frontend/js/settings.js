@@ -39,6 +39,7 @@ function getDefaultProfile() {
   const user = currentUser || null;
   return {
     full_name: user && typeof getDisplayUsername === "function" ? getDisplayUsername(user) : "Guest Engineer",
+    username: "",
     github: "",
     email: user?.email || "",
     location: "",
@@ -51,6 +52,7 @@ function getDefaultProfile() {
 function clearSettingsValidationErrors() {
   const fieldMap = {
     full_name: ["input-fullname", "err-fullname"],
+    username: ["input-username", "err-username"],
     github: ["input-github", "err-github"],
     location: ["input-location", "err-location"],
     bio: ["input-bio", "err-bio"],
@@ -70,6 +72,7 @@ function clearSettingsValidationErrors() {
 function showSettingsValidationErrors(errors) {
   const fieldMap = {
     full_name: ["input-fullname", "err-fullname"],
+    username: ["input-username", "err-username"],
     github: ["input-github", "err-github"],
     location: ["input-location", "err-location"],
     bio: ["input-bio", "err-bio"],
@@ -132,6 +135,20 @@ function updateProfileCardUI(profile, cloudStats = null) {
 
   if (el("card-avatar-initials")) renderAvatarElement(el("card-avatar-initials"), initials);
   if (el("card-display-name")) el("card-display-name").textContent = cleanName;
+  const cardHandleEl = el("card-username");
+  if (cardHandleEl) {
+    const formattedHandle =
+      typeof window.formatUserHandle === "function"
+        ? window.formatUserHandle(profile.username)
+        : (profile.username ? `@${String(profile.username).trim()}` : "");
+    if (formattedHandle) {
+      cardHandleEl.textContent = formattedHandle;
+      cardHandleEl.classList.remove("hidden");
+    } else {
+      cardHandleEl.textContent = "";
+      cardHandleEl.classList.add("hidden");
+    }
+  }
   if (el("card-display-bio")) el("card-display-bio").textContent = (profile.bio || "LeeIQ Bug Hunter").trim();
   if (el("card-primary-stack")) el("card-primary-stack").textContent = RUNTIME_LABELS[profile.language] || "Python 3.11";
   if (el("card-location")) el("card-location").textContent = profile.location || "Not set";
@@ -180,6 +197,7 @@ async function initProfileSettingsPage() {
 
   const populateInputs = (p) => {
     if (el("input-fullname")) el("input-fullname").value = p.full_name || "";
+    if (el("input-username")) el("input-username").value = p.username || "";
     if (el("input-github")) el("input-github").value = p.github || "";
     if (el("input-email")) {
       el("input-email").value = defaults.email || p.email || "";
@@ -198,7 +216,11 @@ async function initProfileSettingsPage() {
 
   if (currentUser?.id && currentSession?.access_token) {
     try {
-      const res = await fetch(`${API}/api/profile/me`, {
+      const doFetch =
+        typeof window.authenticatedFetch === "function"
+          ? window.authenticatedFetch
+          : fetch;
+      const res = await doFetch(`${API}/api/profile/me`, {
         cache: "no-store",
         headers: { Authorization: `Bearer ${currentSession.access_token}` },
       });
@@ -213,7 +235,8 @@ async function initProfileSettingsPage() {
         } catch (_) {}
         const mergedProfile = {
           ...profile,
-          full_name: cloudProfile.full_name || profile.full_name,
+          full_name: cloudProfile.full_name || cloudProfile.display_name || profile.full_name,
+          username: cloudProfile.username || "",
           email: cloudProfile.email || defaults.email || "",
           github: cloudProfile.github_username ?? profile.github ?? "",
           location: cloudProfile.location ?? profile.location ?? "",
@@ -221,6 +244,9 @@ async function initProfileSettingsPage() {
           website: cloudProfile.portfolio_url ?? profile.website ?? "",
           language: cloudProfile.preferred_language || profile.language || "python",
         };
+        try {
+          localStorage.setItem(getSettingsProfileKey(), JSON.stringify(mergedProfile));
+        } catch (_) {}
         populateInputs(mergedProfile);
         updateProfileCardUI(mergedProfile, cloudProfile);
       }
@@ -238,6 +264,7 @@ async function saveSettingsProfile(event) {
 
   const rawInput = {
     full_name: el("input-fullname")?.value,
+    username: el("input-username")?.value,
     github: el("input-github")?.value,
     location: el("input-location")?.value,
     bio: el("input-bio")?.value,
@@ -265,17 +292,13 @@ async function saveSettingsProfile(event) {
     email: verifiedEmail,
   };
 
-  // Sync trimmed inputs back into controls while keeping Email locked
-  if (el("input-fullname")) el("input-fullname").value = payload.full_name;
-  if (el("input-github")) el("input-github").value = payload.github;
-  if (el("input-email")) el("input-email").value = verifiedEmail;
-  if (el("input-location")) el("input-location").value = payload.location;
-  if (el("input-bio")) el("input-bio").value = payload.bio;
-  if (el("input-website")) el("input-website").value = payload.website;
-
   if (currentUser?.id && currentSession?.access_token) {
     try {
-      const res = await fetch(`${API}/api/profile/me`, {
+      const doFetch =
+        typeof window.authenticatedFetch === "function"
+          ? window.authenticatedFetch
+          : fetch;
+      const res = await doFetch(`${API}/api/profile/me`, {
         method: "PUT",
         headers: {
           "Content-Type": "application/json",
@@ -283,6 +306,7 @@ async function saveSettingsProfile(event) {
         },
         body: JSON.stringify({
           full_name: payload.full_name,
+          username: payload.username,
           github_username: payload.github,
           location: payload.location,
           bio: payload.bio,
@@ -293,6 +317,9 @@ async function saveSettingsProfile(event) {
       if (!res.ok) {
         const errBody = await res.json().catch(() => null);
         const msg = errBody?.detail || `Could not save profile (HTTP ${res.status})`;
+        if (res.status === 409 || msg.toLowerCase().includes("username")) {
+          showSettingsValidationErrors({ username: msg });
+        }
         if (statusEl) {
           statusEl.textContent = msg;
           statusEl.className = "text-xs text-rose-400";
@@ -300,13 +327,30 @@ async function saveSettingsProfile(event) {
         return;
       }
       const savedData = await res.json().catch(() => null);
-      if (savedData?.profile?.email) {
-        payload.email = savedData.profile.email;
+      if (savedData?.profile) {
+        const srv = savedData.profile;
+        payload.full_name = srv.full_name || payload.full_name;
+        payload.username = srv.username ?? payload.username ?? "";
+        if (srv.email) payload.email = srv.email;
       }
     } catch (err) {
-      console.warn("Cloud profile save skipped:", err);
+      console.warn("Cloud profile save failed:", err);
+      if (statusEl) {
+        statusEl.textContent = "Could not reach server to save profile. Please retry.";
+        statusEl.className = "text-xs text-rose-400";
+      }
+      return;
     }
   }
+
+  // Sync verified/trimmed values into controls and localStorage cache after save succeeds
+  if (el("input-fullname")) el("input-fullname").value = payload.full_name;
+  if (el("input-username")) el("input-username").value = payload.username || "";
+  if (el("input-github")) el("input-github").value = payload.github;
+  if (el("input-email")) el("input-email").value = verifiedEmail;
+  if (el("input-location")) el("input-location").value = payload.location;
+  if (el("input-bio")) el("input-bio").value = payload.bio;
+  if (el("input-website")) el("input-website").value = payload.website;
 
   localStorage.setItem(getSettingsProfileKey(), JSON.stringify(payload));
   updateProfileCardUI(payload, lastLoadedCloudStats);
@@ -501,7 +545,11 @@ async function initDashboardSettingsPage() {
 
   if (currentSession?.access_token) {
     try {
-      const res = await fetch(`${API}/api/profile/me`, {
+      const doFetch =
+        typeof window.authenticatedFetch === "function"
+          ? window.authenticatedFetch
+          : fetch;
+      const res = await doFetch(`${API}/api/profile/me`, {
         cache: "no-store",
         headers: { Authorization: `Bearer ${currentSession.access_token}` },
       });

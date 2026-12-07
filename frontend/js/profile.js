@@ -406,8 +406,14 @@ function renderRecentPatchesFeed(recentRows, catalogMap, isSignedIn) {
         : "bg-rose-500/15 text-rose-300 border-rose-500/30";
 
     const langLabel = row.language ? String(row.language) : "";
-    const elapsedSec = row.elapsed_seconds !== undefined && row.elapsed_seconds !== null
-      ? `${Number(row.elapsed_seconds)}s`
+    const hasElapsed =
+      row.elapsed_seconds !== undefined &&
+      row.elapsed_seconds !== null &&
+      Number.isFinite(Number(row.elapsed_seconds));
+    const elapsedSec = hasElapsed
+      ? (typeof window.formatDuration === "function"
+          ? window.formatDuration(row.elapsed_seconds)
+          : `${Math.max(0, Math.round(Number(row.elapsed_seconds)))}s`)
       : "";
     const ts = row.created_at || row.solved_at;
     const when = ts
@@ -488,10 +494,29 @@ async function copyGitHubBadgeMarkdown() {
 window.copyPublicProfileLink = copyPublicProfileLink;
 window.copyGitHubBadgeMarkdown = copyGitHubBadgeMarkdown;
 
+function renderProfileIdentityHeader(nameEl, handleEl, fullName, rawHandle) {
+  const safeName = String(fullName || "Engineer").trim() || "Engineer";
+  if (nameEl) nameEl.textContent = safeName;
+  if (handleEl) {
+    const formatted =
+      typeof window.formatUserHandle === "function"
+        ? window.formatUserHandle(rawHandle)
+        : "";
+    if (formatted) {
+      handleEl.textContent = formatted;
+      handleEl.classList.remove("hidden");
+    } else {
+      handleEl.textContent = "";
+      handleEl.classList.add("hidden");
+    }
+  }
+}
+
 async function loadPublicProfileMode(publicUsername, catalogMap) {
   const notFoundEl = document.getElementById("prof-not-found");
   const contentWrapper = document.getElementById("prof-content-wrapper");
   const nameEl = document.getElementById("prof-name");
+  const handleEl = document.getElementById("prof-username");
   const bioEl = document.getElementById("prof-bio");
   const avatarBox = document.getElementById("prof-avatar-box");
   const tierBadge = document.getElementById("prof-tier-badge");
@@ -524,11 +549,12 @@ async function loadPublicProfileMode(publicUsername, catalogMap) {
     notFoundEl?.classList.add("hidden");
     contentWrapper?.classList.remove("hidden");
 
-    const uname = prof.display_name || prof.username || publicUsername;
-    activeShareUsername = uname;
+    const uname = prof.full_name || prof.display_name || prof.username || publicUsername;
+    const uhandle = prof.username || "";
+    activeShareUsername = uhandle || uname;
     document.title = `${uname} — LeeIQ Public Profile`;
 
-    if (nameEl) nameEl.textContent = uname;
+    renderProfileIdentityHeader(nameEl, handleEl, uname, uhandle);
     if (avatarBox) avatarBox.textContent = getInitials(uname);
     document.getElementById("prof-avatar-controls")?.classList.add("hidden");
     document.getElementById("prof-avatar-overlay-btn")?.classList.add("hidden");
@@ -573,6 +599,7 @@ async function loadProfilePage() {
   const loggedOutGateEl = document.getElementById("prof-logged-out-gate");
   const contentWrapper = document.getElementById("prof-content-wrapper");
   const nameEl = document.getElementById("prof-name");
+  const handleEl = document.getElementById("prof-username");
   const bioEl = document.getElementById("prof-bio");
   const avatarBox = document.getElementById("prof-avatar-box");
   const tierBadge = document.getElementById("prof-tier-badge");
@@ -610,7 +637,11 @@ async function loadProfilePage() {
     ? scheduleColdStartBanner("Waking up debugging sandbox...", 3000)
     : null;
 
-  const catalogPromise = fetch(`${API}/problems?category=All&difficulty=All&limit=5000`, { headers })
+  const doFetch =
+    typeof window.authenticatedFetch === "function"
+      ? window.authenticatedFetch
+      : fetch;
+  const catalogPromise = doFetch(`${API}/problems?category=All&difficulty=All&limit=5000`, { headers })
     .then((r) => (r.ok ? r.json() : null))
     .catch((err) => {
       console.warn("Catalog lookup fallback:", err);
@@ -685,9 +716,10 @@ async function loadProfilePage() {
   }
 
   const fallbackDisplayName = userSettingsProfile.full_name || getDisplayUsername(currentUser);
-  activeShareUsername = getDisplayUsername(currentUser);
+  const fallbackHandle = userSettingsProfile.username || "";
+  activeShareUsername = fallbackHandle || fallbackDisplayName;
   shareActions?.classList.remove("hidden");
-  if (nameEl) nameEl.textContent = fallbackDisplayName;
+  renderProfileIdentityHeader(nameEl, handleEl, fallbackDisplayName, fallbackHandle);
   if (avatarBox) renderAvatarElement(avatarBox, getInitials(fallbackDisplayName));
   if (bioEl) bioEl.textContent = userSettingsProfile.bio || "Verified LeeIQ Engineer";
 
@@ -711,7 +743,7 @@ async function loadProfilePage() {
   const solvedIdSet = new Set();
   cachedSolveDates = [];
 
-  const profilePromise = fetch(`${API}/api/profile/me`, {
+  const profilePromise = doFetch(`${API}/api/profile/me`, {
     cache: "no-store",
     headers: { Authorization: `Bearer ${currentSession.access_token}` },
   })
@@ -737,10 +769,32 @@ async function loadProfilePage() {
 
   if (data) {
     const ident = data.identity || {};
-    const resolvedName = userSettingsProfile.full_name || ident.display_name || ident.username || fallbackDisplayName;
-    if (nameEl) nameEl.textContent = resolvedName;
+    const resolvedName =
+      ident.full_name ||
+      data.full_name ||
+      ident.display_name ||
+      data.display_name ||
+      userSettingsProfile.full_name ||
+      fallbackDisplayName;
+    const resolvedHandle = ident.username || data.username || "";
+    renderProfileIdentityHeader(nameEl, handleEl, resolvedName, resolvedHandle);
     if (avatarBox) renderAvatarElement(avatarBox, ident.initials || getInitials(resolvedName));
-    activeShareUsername = ident.username || activeShareUsername;
+    if (bioEl && data.bio) bioEl.textContent = data.bio;
+    activeShareUsername = resolvedHandle || activeShareUsername;
+
+    if (currentUser?.id) {
+      try {
+        const synced = {
+          ...userSettingsProfile,
+          full_name: resolvedName,
+          username: resolvedHandle,
+          bio: data.bio || userSettingsProfile.bio || "LeeIQ Bug Hunter",
+        };
+        localStorage.setItem(`lintiq_user_profile_${currentUser.id}`, JSON.stringify(synced));
+      } catch (_) {}
+      const navName = document.getElementById("user-display-name");
+      if (navName) navName.textContent = resolvedName;
+    }
 
     score = Number(data.total_xp ?? data.score ?? 0);
     streak = Number(data.current_streak ?? data.streak ?? 0);
