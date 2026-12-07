@@ -1198,6 +1198,7 @@ function hideSolveComplexityPop(resetSolveState = false) {
   if (resetSolveState) {
     lastSolveComplexityPayload = null;
     reopenBtn?.classList.add("hidden");
+    document.getElementById("inline-patch-review")?.classList.add("hidden");
   }
 }
 

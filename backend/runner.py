@@ -216,7 +216,7 @@ BANNED_MODULES = {
     "runpy", "tempfile", "glob", "builtins", "inspect", "gc",
     "sysconfig", "linecache", "pkgutil", "zipimport", "code",
     "codeop", "compileall", "mmap", "fcntl", "resource",
-    "posix", "nt", "_io", "_thread", "threading", "asyncio",
+    "posix", "nt", "_io", "_thread", "asyncio",
     "concurrent", "ssl", "httpx", "aiohttp", "fileinput",
     "shelve", "dbm", "tarfile", "zipfile", "gzip", "bz2", "lzma",
 }
