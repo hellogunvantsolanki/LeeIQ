@@ -1260,11 +1260,46 @@ async function fetchProblemSequence(
 window.fetchProblemSequence = fetchProblemSequence;
 
 let drawerSearchQuery = "";
+let drawerHideSolved = (() => {
+  try {
+    return localStorage.getItem("lintiq_hide_solved") === "1";
+  } catch (_) {
+    return false;
+  }
+})();
+
+function syncHideSolvedButtonUI() {
+  const btn = document.getElementById("drawer-hide-solved-btn");
+  if (!btn) return;
+  btn.setAttribute("aria-pressed", drawerHideSolved ? "true" : "false");
+  if (drawerHideSolved) {
+    btn.className =
+      "px-2.5 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/40 text-xs font-semibold text-emerald-300 transition cursor-pointer whitespace-nowrap shrink-0";
+    btn.textContent = "Solved Hidden";
+  } else {
+    btn.className =
+      "px-2.5 py-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.08] border border-white/[0.1] text-xs font-medium text-zinc-300 hover:text-white transition cursor-pointer whitespace-nowrap shrink-0";
+    btn.textContent = "Hide Solved";
+  }
+}
+
+function toggleHideSolvedDrawer() {
+  drawerHideSolved = !drawerHideSolved;
+  try {
+    localStorage.setItem("lintiq_hide_solved", drawerHideSolved ? "1" : "0");
+  } catch (_) {}
+  syncHideSolvedButtonUI();
+  renderDrawerRows(getFilteredDrawerList());
+}
+window.toggleHideSolvedDrawer = toggleHideSolvedDrawer;
 
 function getFilteredDrawerList() {
+  const list = drawerHideSolved
+    ? problemSequence.filter((p) => !p.solved)
+    : problemSequence;
   const q = drawerSearchQuery.trim().toLowerCase().replace(/^#/, "");
-  if (!q) return problemSequence;
-  return problemSequence.filter(
+  if (!q) return list;
+  return list.filter(
     (p, idx) =>
       String(p.title || "")
         .toLowerCase()
@@ -1275,6 +1310,7 @@ function getFilteredDrawerList() {
 }
 
 function renderDrawerRows(list) {
+  syncHideSolvedButtonUI();
   const container = document.getElementById("problem-sequence-rows");
   if (!container) return;
 
@@ -3935,7 +3971,7 @@ async function submitPatch() {
       if (seqItem && !seqItem.solved) {
         seqItem.solved = true;
         renderProblemSequence();
-        renderDrawerRows(problemSequence);
+        renderDrawerRows(getFilteredDrawerList());
       }
 
       const pm = result.patch_metrics || null;

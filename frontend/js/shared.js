@@ -620,26 +620,7 @@ function getEffectiveLocalStreak() {
   return Math.max(0, Number.isFinite(rawStreak) ? rawStreak : 0);
 }
 
-// ─── 5. THEME HANDLING ──────────────────────────────────────────────────────
-let userTheme = localStorage.getItem("lintiq_theme") || "dark";
-
-function applyTheme() {
-  if (userTheme === "dark") {
-    document.documentElement.classList.add("dark");
-  } else {
-    document.documentElement.classList.remove("dark");
-  }
-}
-
-function toggleTheme() {
-  userTheme = userTheme === "dark" ? "light" : "dark";
-  localStorage.setItem("lintiq_theme", userTheme);
-  applyTheme();
-}
-
-applyTheme();
-
-// ─── 6. AUTH: OPEN / CLOSE MODAL, VALIDATION, 2-STEP OTP & PASSWORD RESET ─────
+// ─── 5. AUTH: OPEN / CLOSE MODAL, VALIDATION, 2-STEP OTP & PASSWORD RESET ─────
 let activeAuthTab = "login";
 let pendingOtpEmail = "";
 let pendingUnconfirmedEmail = "";
@@ -3226,7 +3207,6 @@ window.initAuth = initAuth;
 window.getValidAccessToken = getValidAccessToken;
 window.authenticatedFetch = authenticatedFetch;
 window.handleAuthSessionExpired = handleAuthSessionExpired;
-window.toggleTheme = toggleTheme;
 window.toggleSettingsDropdown = toggleSettingsDropdown;
 window.closeSettingsDropdown = closeSettingsDropdown;
 window.exportLintIQData = exportLintIQData;
