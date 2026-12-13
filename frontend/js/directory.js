@@ -261,32 +261,91 @@ async function syncDirUserStats(options = {}) {
   });
 }
 
+const DEFAULT_REAL_WORLD_SECTORS = [
+  "Fintech",
+  "E-Commerce",
+  "SaaS Security",
+  "Logistics",
+  "Healthcare",
+  "Cloud & Infra",
+];
+
+function renderRealWorldSectorPills(extraSectorNames = [], countsMap = null, totalCount = null) {
+  const mode = getDirectoryMode();
+  if (mode !== "real_world") return;
+  const catBar = document.getElementById("dir-category-bar");
+  const sectorSelect = document.getElementById("dir-sector");
+
+  const mergedNames = [...DEFAULT_REAL_WORLD_SECTORS];
+  const seenLower = new Set(mergedNames.map((n) => n.toLowerCase()));
+  (extraSectorNames || []).forEach((raw) => {
+    const clean = String(raw || "").trim();
+    if (!clean || clean.toLowerCase() === "all" || clean.toLowerCase() === "general") return;
+    if (!seenLower.has(clean.toLowerCase())) {
+      seenLower.add(clean.toLowerCase());
+      mergedNames.push(clean);
+    }
+  });
+
+  if (sectorSelect) {
+    const prevVal = sectorSelect.value || activeCategory || "All";
+    sectorSelect.innerHTML = "";
+    const allOpt = document.createElement("option");
+    allOpt.value = "All";
+    allOpt.textContent = "Sector: All Sectors";
+    sectorSelect.appendChild(allOpt);
+    mergedNames.forEach((name) => {
+      const opt = document.createElement("option");
+      opt.value = name;
+      opt.textContent = name;
+      sectorSelect.appendChild(opt);
+    });
+    sectorSelect.value = mergedNames.includes(prevVal) || prevVal === "All" ? prevVal : "All";
+  }
+
+  if (!catBar) return;
+  const items = [{ key: "All", label: "All Sectors" }].concat(
+    mergedNames.map((name) => ({ key: name, label: name })),
+  );
+
+  catBar.innerHTML = "";
+  items.forEach((s, idx) => {
+    const isActive =
+      (activeCategory || "All").toLowerCase() === s.key.toLowerCase();
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.setAttribute("data-cat", s.key);
+    btn.className = isActive
+      ? "dir-cat-pill px-3 py-1.5 rounded-lg font-medium bg-white/[0.08] text-white border border-white/[0.1] shrink-0 cursor-pointer transition"
+      : "dir-cat-pill px-3 py-1.5 rounded-lg font-normal bg-transparent border border-transparent text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.04] shrink-0 cursor-pointer transition";
+    btn.addEventListener("click", () => setDirCategory(s.key));
+
+    btn.appendChild(document.createTextNode(`${s.label} `));
+    const badge = document.createElement("span");
+    badge.className = "ml-1 opacity-65 tabular-nums";
+    badge.id = `cat-count-${s.key}`;
+    if (s.key === "All") {
+      badge.textContent =
+        totalCount !== null ? Number(totalCount).toLocaleString() : "...";
+    } else if (countsMap && countsMap.has(s.key)) {
+      badge.textContent = Number(countsMap.get(s.key) || 0).toLocaleString();
+    } else {
+      badge.textContent = "";
+    }
+    btn.appendChild(badge);
+    catBar.appendChild(btn);
+  });
+}
+
 function setupRealWorldDirectoryControls() {
   const mode = getDirectoryMode();
   const sectorSelect = document.getElementById("dir-sector");
-  const catBar = document.getElementById("dir-category-bar");
   const headerSubtitle = document.getElementById("dir-header-subtitle");
   if (sectorSelect) {
     sectorSelect.classList.toggle("hidden", mode !== "real_world");
   }
-  if (mode === "real_world" && catBar) {
-    const sectors = [
-      { key: "All", label: "All Sectors" },
-      { key: "Fintech", label: "Fintech" },
-      { key: "E-Commerce", label: "E-Commerce" },
-      { key: "SaaS Security", label: "SaaS Security" },
-      { key: "Logistics", label: "Logistics" },
-      { key: "Healthcare", label: "Healthcare" },
-    ];
-    catBar.innerHTML = sectors
-      .map((s, idx) => {
-        const cls =
-          idx === 0
-            ? "dir-cat-pill px-3 py-1.5 rounded-lg font-medium bg-white/[0.08] text-white border border-white/[0.1] shrink-0 cursor-pointer transition"
-            : "dir-cat-pill px-3 py-1.5 rounded-lg font-normal bg-transparent border border-transparent text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.04] shrink-0 cursor-pointer transition";
-        return `<button onclick="setDirCategory('${s.key}')" data-cat="${s.key}" class="${cls}">${s.label} <span class="ml-1 opacity-65 tabular-nums" id="cat-count-${s.key}">${idx === 0 ? "..." : ""}</span></button>`;
-      })
-      .join("");
+  if (mode === "real_world") {
+    renderRealWorldSectorPills();
   }
   if (headerSubtitle && mode === "real_world") {
     headerSubtitle.textContent =
@@ -321,14 +380,26 @@ async function loadCategories(options = {}) {
       const data = await res.json();
       if (!isCurrent()) return false;
 
-      const allBadge = document.getElementById("cat-count-All");
-      if (allBadge)
-        allBadge.textContent = Number(data.total || 0).toLocaleString();
+      if (mode === "real_world") {
+        const countsMap = new Map();
+        const extraNames = [];
+        (data.categories || []).forEach((c) => {
+          const name = String(c.name || "").trim();
+          if (!name) return;
+          countsMap.set(name, Number(c.count || 0));
+          extraNames.push(name);
+        });
+        renderRealWorldSectorPills(extraNames, countsMap, Number(data.total || 0));
+      } else {
+        const allBadge = document.getElementById("cat-count-All");
+        if (allBadge)
+          allBadge.textContent = Number(data.total || 0).toLocaleString();
 
-      (data.categories || []).forEach((c) => {
-        const badge = document.getElementById(`cat-count-${c.name}`);
-        if (badge) badge.textContent = Number(c.count || 0).toLocaleString();
-      });
+        (data.categories || []).forEach((c) => {
+          const badge = document.getElementById(`cat-count-${c.name}`);
+          if (badge) badge.textContent = Number(c.count || 0).toLocaleString();
+        });
+      }
       return true;
     } catch (err) {
       console.warn("Could not load category counts:", err);
@@ -375,9 +446,21 @@ async function loadAllProblems(options = {}) {
       });
 
       // Update category badges from exact deduplicated catalog if /categories hasn't filled yet
-      const allCountEl = document.getElementById("cat-count-All");
-      if (allCountEl && allCountEl.textContent === "...") {
-        allCountEl.textContent = allProblems.length.toLocaleString();
+      if (mode === "real_world") {
+        const sectorCounts = new Map();
+        const sectorNames = [];
+        allProblems.forEach((p) => {
+          const sec = String(p.sector || p.category || "").trim();
+          if (!sec || sec.toLowerCase() === "general") return;
+          if (!sectorCounts.has(sec)) sectorNames.push(sec);
+          sectorCounts.set(sec, (sectorCounts.get(sec) || 0) + 1);
+        });
+        renderRealWorldSectorPills(sectorNames, sectorCounts, allProblems.length);
+      } else {
+        const allCountEl = document.getElementById("cat-count-All");
+        if (allCountEl && allCountEl.textContent === "...") {
+          allCountEl.textContent = allProblems.length.toLocaleString();
+        }
       }
 
       if (footerStatus) {
@@ -636,10 +719,12 @@ function applyFiltersAndRender() {
             const c = (p.category || "").toLowerCase();
             return c === "edge cases" || c === "off-by-one";
           })
-        : allProblems.filter(
-            (p) =>
-              (p.category || "").toLowerCase() === activeCategory.toLowerCase(),
-          );
+        : allProblems.filter((p) => {
+            const c = (p.category || "").toLowerCase();
+            const s = (p.sector || "").toLowerCase();
+            const target = activeCategory.toLowerCase();
+            return c === target || s === target;
+          });
 
   updateProficiencyCard(trackScoped);
 

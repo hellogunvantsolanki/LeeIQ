@@ -93,6 +93,9 @@ ALLOWED_CATEGORIES: Dict[str, str] = {
     "logistics & booking": "Logistics",
     "healthcare": "Healthcare",
     "healthcare & compliance": "Healthcare",
+    "cloud & infra": "Cloud & Infra",
+    "cloud": "Cloud & Infra",
+    "infra": "Cloud & Infra",
 }
 
 ALLOWED_SECTORS: Dict[str, str] = {
@@ -107,6 +110,9 @@ ALLOWED_SECTORS: Dict[str, str] = {
     "logistics & booking": "Logistics",
     "healthcare": "Healthcare",
     "healthcare & compliance": "Healthcare",
+    "cloud & infra": "Cloud & Infra",
+    "cloud": "Cloud & Infra",
+    "infra": "Cloud & Infra",
 }
 
 _SAFE_FILTER_TEXT_RE = re.compile(r"^[A-Za-z0-9 &/_()-]{1,64}$")
