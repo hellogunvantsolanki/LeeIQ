@@ -417,6 +417,8 @@ def test_generate_ai_live_daily_quota(monkeypatch):
     for idx in range(10):
         with main._AI_RATE_LOCK:
             main._AI_RATE_BUCKETS.clear()
+        with main._AI_LIVE_USER_MIN_LOCK:
+            main._AI_LIVE_USER_MIN_BUCKETS.clear()
         ok = client.post(
             "/generate-ai-problem?category=Algorithms",
             headers={"Authorization": "Bearer tok-user-a", "X-Forwarded-For": "203.0.113.77"},
@@ -426,6 +428,8 @@ def test_generate_ai_live_daily_quota(monkeypatch):
     # 11th request from User A on the same UTC day returns 429
     with main._AI_RATE_LOCK:
         main._AI_RATE_BUCKETS.clear()
+    with main._AI_LIVE_USER_MIN_LOCK:
+        main._AI_LIVE_USER_MIN_BUCKETS.clear()
     blocked = client.post(
         "/generate-ai-problem?category=Algorithms",
         headers={"Authorization": "Bearer tok-user-a", "X-Forwarded-For": "203.0.113.77"},
@@ -1244,4 +1248,350 @@ def test_supabase_errors_log_warnings_and_dockerignore_excludes_junk(caplog, mon
         "language_variants.db",
     ):
         assert not _is_ignored(catalog_db), f"Catalog DB {catalog_db} must NOT be excluded by backend/.dockerignore"
+
+
+def test_supabase_auth_outage_returns_503_not_401(monkeypatch):
+    import httpx
+    import database as db
+    import main
+
+    client = TestClient(main.app)
+
+    def _timeout_get(*args, **kwargs):
+        raise httpx.ReadTimeout("Supabase auth timed out")
+
+    monkeypatch.setattr(db._SUPABASE_HTTP, "get", _timeout_get)
+    resp = client.get(
+        "/profile/11111111-1111-1111-1111-111111111111",
+        headers={"Authorization": "Bearer " + ("a" * 40)},
+    )
+    assert resp.status_code == 503
+
+    class _Fake502:
+        status_code = 502
+        text = "Bad Gateway"
+
+        @staticmethod
+        def json():
+            return {}
+
+    monkeypatch.setattr(db._SUPABASE_HTTP, "get", lambda *a, **kw: _Fake502())
+    resp2 = client.post(
+        "/submit-patch",
+        headers={"Authorization": "Bearer " + ("b" * 40)},
+        json={"problem_id": 1, "user_code": "print(1)", "language": "python", "mode": "practice"},
+    )
+    assert resp2.status_code == 503
+
+
+def test_atomic_solve_dedup_prevents_xp_and_streak_farming(tmp_path, monkeypatch):
+    import database as db
+    import main
+
+    db_path = tmp_path / "runtime_atomic.db"
+    monkeypatch.setattr(db, "RUNTIME_DB_PATH", db_path)
+    monkeypatch.setattr(db, "SUPABASE_URL", "")
+    monkeypatch.setattr(db, "SUPABASE_KEY", "")
+    monkeypatch.setattr(db, "SUPABASE_SERVICE_ROLE_KEY", "")
+    monkeypatch.setattr(db, "_RUNTIME_WAL_INITIALIZED_PATHS", set())
+    db.ensure_runtime_db()
+
+    uid = "55555555-5555-5555-5555-555555555555"
+    first = db.record_user_solve(uid, "AtomicDev", time_seconds=10, problem_id=7, mode="practice")
+    assert first["already_solved"] is False
+    assert first["points_earned"] > 0
+    assert first["solves"] == 1
+    assert first["streak"] == 1
+
+    # Simulate next-day repeat submission of the SAME problem -> 0 XP, unchanged solves & streak
+    monkeypatch.setattr(
+        db,
+        "fetch_user_profile",
+        lambda u, access_token=None: {
+            "id": uid,
+            "full_name": "AtomicDev",
+            "username": "AtomicDev",
+            "score": first["score"],
+            "solves": first["solves"],
+            "streak": 1,
+            "max_streak": 1,
+            "last_streak_date": "2020-01-01",
+            "tier": "free",
+        },
+    )
+    # Force _get_previous_solve to return None so we verify atomic INSERT OR IGNORE wins even in a race
+    monkeypatch.setattr(db, "_get_previous_solve", lambda *a, **kw: None)
+    dup = db.record_user_solve(uid, "AtomicDev", time_seconds=10, problem_id=7, mode="practice")
+    assert dup["already_solved"] is True
+    assert dup["points_earned"] == 0
+    assert dup["score"] == first["score"]
+    assert dup["solves"] == 1
+    assert dup["streak"] == 1
+
+    # Verify top-level already_solved & points_awarded on /submit-patch
+    monkeypatch.setattr(main, "verify_supabase_token", lambda tok: {"id": uid, "username": "AtomicDev"})
+    monkeypatch.setattr(
+        main,
+        "evaluate_patch",
+        lambda **kw: {"passed": True, "message": "ok", "patch_metrics": {"grade": "Surgical", "multiplier": 1.25, "runtime_ms": 5}},
+    )
+    with main._SUBMIT_RATE_LOCK:
+        main._SUBMIT_RATE_BUCKETS.clear()
+    client = TestClient(main.app)
+    prob = client.get("/problems/7?mode=practice").json()
+    res = client.post(
+        "/submit-patch",
+        headers={"Authorization": "Bearer valid-atomic-token-123456"},
+        json={"problem_id": 7, "user_code": prob["buggy_code"], "language": "python", "mode": "practice"},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["already_solved"] is True
+    assert body["points_awarded"] == 0
+    assert body["xp_awarded"] == 0
+
+
+def test_shared_ai_pool_rpc_lifecycle(monkeypatch):
+    import main
+
+    pool_rows = []
+    seen_pairs = set()
+    llm_calls = {"count": 0}
+    next_id = {"val": 100001}
+
+    user_a = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+    user_b = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+    tok_map = {
+        "tok-user-a-1234567890": {"id": user_a, "username": "UserA"},
+        "tok-user-b-1234567890": {"id": user_b, "username": "UserB"},
+    }
+    monkeypatch.setattr(main, "verify_supabase_token", lambda tok: tok_map.get(tok))
+
+    def fake_rpc(user_id, category=None, difficulty=None, language=None):
+        for r in sorted(pool_rows, key=lambda x: x["id"]):
+            if category and r["category"] != category:
+                continue
+            if difficulty and r["difficulty"] != difficulty:
+                continue
+            if language and r["language"] != language:
+                continue
+            if (user_id, r["id"]) in seen_pairs:
+                continue
+            seen_pairs.add((user_id, r["id"]))
+            return dict(r), True
+        return None, True
+
+    def fake_save(problem_data, creator_user_id=None):
+        row = dict(problem_data)
+        row["id"] = next_id["val"]
+        next_id["val"] += 1
+        pool_rows.append(row)
+        if creator_user_id:
+            seen_pairs.add((creator_user_id, row["id"]))
+        return row
+
+    def fake_guest(exclude_ids=None, category=None, difficulty=None, language=None):
+        excl = set(exclude_ids or set())
+        for r in sorted(pool_rows, key=lambda x: x["id"]):
+            if r["id"] in excl:
+                continue
+            if category and r["category"] != category:
+                continue
+            if difficulty and r["difficulty"] != difficulty:
+                continue
+            if language and r["language"] != language:
+                continue
+            return dict(r)
+        return None
+
+    def fake_gen(category=None, difficulty=None):
+        llm_calls["count"] += 1
+        return {
+            "title": f"Generated Bug {llm_calls['count']}",
+            "description": "Find the bug",
+            "category": category or "Algorithms",
+            "difficulty": difficulty or "Medium",
+            "language": "python",
+            "buggy_code": "print(0)",
+            "test_cases": [{"input": "", "expected_output": "1"}, {"input": "x", "expected_output": "2"}],
+            "hint": "Secret hint",
+            "tags": ["algo"],
+        }
+
+    monkeypatch.setattr(main, "claim_next_unseen_ai_problem_rpc", fake_rpc)
+    monkeypatch.setattr(main, "save_ai_problem_to_pool", fake_save)
+    monkeypatch.setattr(main, "fetch_guest_pool_ai_problem", fake_guest)
+    monkeypatch.setattr(main, "generate_ai_bug_challenge", fake_gen)
+    monkeypatch.setattr(main, "_bg_refill_ai_pool", lambda *a, **kw: None)
+
+    with main._AI_RATE_LOCK:
+        main._AI_RATE_BUCKETS.clear()
+    with main._AI_LIVE_LOCK:
+        main._AI_LIVE_DAILY_BUCKETS.clear()
+        main._AI_LIVE_GLOBAL_BUCKET.clear()
+
+    # 1. User A hits empty pool -> LLM call #1 saved to pool
+    r1 = client.post(
+        "/generate-ai-problem?category=Algorithms&difficulty=Medium&language=python",
+        headers={"Authorization": "Bearer tok-user-a-1234567890", "X-Forwarded-For": "198.51.100.1"},
+    )
+    assert r1.status_code == 200
+    d1 = r1.json()
+    assert d1["pool_source"] == "llm"
+    assert d1["id"] == 100001
+    assert d1["test_count"] == 2
+    assert len(d1["test_cases"]) == 1
+    assert llm_calls["count"] == 1
+
+    # 2. User B gets User A's problem instantly from pool (0 extra LLM calls)
+    r2 = client.post(
+        "/generate-ai-problem",
+        headers={"Authorization": "Bearer tok-user-b-1234567890", "X-Forwarded-For": "198.51.100.2"},
+        json={"category": "Algorithms", "difficulty": "Medium", "language": "python"},
+    )
+    assert r2.status_code == 200
+    d2 = r2.json()
+    assert d2["pool_source"] == "pool"
+    assert d2["id"] == 100001
+    assert llm_calls["count"] == 1
+
+    # 3. User B exhausted -> LLM call #2
+    r3 = client.post(
+        "/generate-ai-problem?category=Algorithms&difficulty=Medium&language=python",
+        headers={"Authorization": "Bearer tok-user-b-1234567890", "X-Forwarded-For": "198.51.100.3"},
+    )
+    assert r3.status_code == 200
+    d3 = r3.json()
+    assert d3["pool_source"] == "llm"
+    assert d3["id"] == 100002
+    assert llm_calls["count"] == 2
+
+    # 4. Guest gets stored pool problem #100001, then #100002, then 401 when exhausted (0 LLM calls)
+    g1 = client.post(
+        "/generate-ai-problem?category=Algorithms&difficulty=Medium&language=python",
+        headers={"X-Forwarded-For": "198.51.100.4"},
+    )
+    assert g1.status_code == 200 and g1.json()["pool_source"] == "pool" and g1.json()["id"] == 100001
+    g2 = client.post(
+        "/generate-ai-problem?category=Algorithms&difficulty=Medium&language=python&exclude_ids=100001",
+        headers={"X-Forwarded-For": "198.51.100.5"},
+    )
+    assert g2.status_code == 200 and g2.json()["pool_source"] == "pool" and g2.json()["id"] == 100002
+    g3 = client.post(
+        "/generate-ai-problem?category=Algorithms&difficulty=Medium&language=python&exclude_ids=100001,100002",
+        headers={"X-Forwarded-For": "198.51.100.6"},
+    )
+    assert g3.status_code == 401
+    assert "Sign in required" in g3.json()["detail"]
+    assert llm_calls["count"] == 2
+
+    # 5. GET /get-problem never serves AI pool IDs (>= 100000)
+    gp = client.get("/get-problem?category=Algorithms&difficulty=Medium")
+    assert gp.status_code == 200
+    assert int(gp.json()["id"]) < 100000
+
+    # 6. Cache miss recovery: /get-hint falls back to durable Supabase fetch and warms bounded LRU
+    with main._AI_CACHE_LOCK:
+        main._ai_problems_cache.clear()
+    monkeypatch.setattr(main, "fetch_ai_problem_by_id", lambda pid: dict(pool_rows[0]) if pid == 100001 else None)
+    with main._HINT_RATE_LOCK:
+        main._HINT_RATE_BUCKETS.clear()
+    hr = client.post("/get-hint", json={"problem_id": 100001, "mode": "practice"})
+    assert hr.status_code == 200 and hr.json()["hint"] == "Secret hint"
+    assert main._get_cached_ai_problem(100001) is not None
+
+
+def test_unranked_ai_mode_scoring_streak_and_heatmap(tmp_path, monkeypatch):
+    import database as db
+    import main
+
+    db_path = tmp_path / "runtime_ai_unranked.db"
+    monkeypatch.setattr(db, "RUNTIME_DB_PATH", db_path)
+    monkeypatch.setattr(db, "SUPABASE_URL", "")
+    monkeypatch.setattr(db, "SUPABASE_KEY", "")
+    monkeypatch.setattr(db, "SUPABASE_SERVICE_ROLE_KEY", "")
+    monkeypatch.setattr(db, "_RUNTIME_WAL_INITIALIZED_PATHS", set())
+    db.ensure_runtime_db()
+
+    uid = "77777777-7777-7777-7777-777777777777"
+    tok = "tok-unranked-ai-1234567890"
+    monkeypatch.setattr(main, "verify_supabase_token", lambda t: {"id": uid, "username": "AiHunter"} if t == tok else None)
+
+    ai_prob = {
+        "id": 100123,
+        "title": "Off-by-One AI Sandbox Bug",
+        "description": "Unranked AI bug",
+        "category": "Algorithms",
+        "difficulty": "Medium",
+        "language": "python",
+        "buggy_code": "print(0)",
+        "test_cases": [{"input": "", "expected_output": "1"}],
+        "hint": "Print 1",
+        "tags": ["ai"],
+    }
+    monkeypatch.setattr(main, "fetch_ai_problem_by_id", lambda pid: dict(ai_prob) if pid == 100123 else None)
+    monkeypatch.setattr(
+        main,
+        "evaluate_patch",
+        lambda **kw: {"passed": True, "message": "All passed", "patch_metrics": {"grade": "Surgical", "multiplier": 1.25, "runtime_ms": 8}},
+    )
+    main._cache_ai_problem(ai_prob)
+    with main._SUBMIT_RATE_LOCK:
+        main._SUBMIT_RATE_BUCKETS.clear()
+
+    # Client sends mode='practice' trying to claim ranked XP on AI ID >= 100001 -> server enforces unranked!
+    r1 = client.post(
+        "/submit-patch",
+        headers={"Authorization": f"Bearer {tok}"},
+        json={"problem_id": 100123, "user_code": "print(1)", "language": "python", "mode": "practice"},
+    )
+    assert r1.status_code == 200
+    b1 = r1.json()
+    assert b1["passed"] is True
+    assert b1["xp_awarded"] == 0
+    assert b1["points_awarded"] == 0
+    assert b1["is_ai_problem"] is True
+    assert b1["unranked"] is True
+    assert b1["profile"]["score"] == 0
+    assert b1["profile"]["solves"] == 0
+    assert b1["profile"]["streak"] == 1
+    assert b1["profile"]["max_streak"] == 1
+
+    # Repeat submit same day -> still 0 XP, streak remains 1 (not double-counted)
+    with main._SUBMIT_RATE_LOCK:
+        main._SUBMIT_RATE_BUCKETS.clear()
+    r2 = client.post(
+        "/submit-patch",
+        headers={"Authorization": f"Bearer {tok}"},
+        json={"problem_id": 100123, "user_code": "print(1)", "language": "python", "mode": "ai"},
+    )
+    assert r2.status_code == 200
+    b2 = r2.json()
+    assert b2["passed"] is True and b2["xp_awarded"] == 0 and b2["unranked"] is True
+    assert b2["profile"]["score"] == 0 and b2["profile"]["solves"] == 0 and b2["profile"]["streak"] == 1
+
+    # Profile bundle shows heatmap green dot + Active Days=1 + Streak=1 + Recent Submissions mode='ai',
+    # while ranked XP and P/I/RW totals remain 0.
+    me = client.get("/api/profile/me", headers={"Authorization": f"Bearer {tok}"}).json()
+    assert me["score"] == 0
+    assert me["total_solved"] == 0
+    assert me["practice_solved"] == 0
+    assert me["interview_solved"] == 0
+    assert me["real_world_solved"] == 0
+    assert me["current_streak"] == 1
+    assert me["max_streak"] == 1
+    assert me["total_active_days"] >= 1
+    assert len(me["solve_dates"]) >= 1
+    assert any(s.get("mode") == "ai" and s.get("status") == "passed" and s.get("xp_awarded") == 0 for s in me["recent_submissions"])
+
+    # Leaderboard has zero score/solves pollution
+    lb = client.get("/api/leaderboard").json()["leaderboard"]
+    for row in lb:
+        if row.get("id") == uid:
+            assert row["score"] == 0
+            assert row["solves"] == 0
+            assert row.get("practice_solved", 0) == 0
+
+
+
 

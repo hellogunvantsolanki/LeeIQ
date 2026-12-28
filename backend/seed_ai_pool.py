@@ -110,7 +110,7 @@ def load_existing_titles() -> Set[str]:
         resp = _SUPABASE_HTTP.get(
             "/rest/v1/ai_problems",
             params={"select": "title", "limit": "10000"},
-            headers=_supabase_headers(),
+            headers=_supabase_headers(use_service_role=True),
         )
         if resp.status_code == 200:
             rows = resp.json()

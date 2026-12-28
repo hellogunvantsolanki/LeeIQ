@@ -439,7 +439,16 @@ def test_max_streak_persists_to_supabase_and_public_profile(tmp_path, monkeypatc
                 return _FakeResp(200, [row] if row else [])
             return _FakeResp(200, list(cloud_profiles.values()))
         if path == "/rest/v1/user_solves":
-            return _FakeResp(200, cloud_solves)
+            rows = cloud_solves
+            pid_param = params.get("problem_id")
+            if isinstance(pid_param, str) and pid_param.startswith("eq."):
+                target_pid = int(pid_param[3:])
+                rows = [r for r in rows if int(r.get("problem_id", -1)) == target_pid]
+            mode_param = params.get("mode")
+            if isinstance(mode_param, str) and mode_param.startswith("eq."):
+                target_mode = mode_param[3:]
+                rows = [r for r in rows if r.get("mode") == target_mode]
+            return _FakeResp(200, rows)
         return _FakeResp(404, [])
 
     def fake_post(path, params=None, json=None, headers=None, **kwargs):
@@ -455,8 +464,16 @@ def test_max_streak_persists_to_supabase_and_public_profile(tmp_path, monkeypatc
             cloud_profiles[json["id"]] = merged
             return _FakeResp(201, [])
         if path == "/rest/v1/user_solves" and isinstance(json, dict):
+            dup = any(
+                s.get("user_id") == json.get("user_id")
+                and s.get("mode") == json.get("mode")
+                and s.get("problem_id") == json.get("problem_id")
+                for s in cloud_solves
+            )
+            if dup:
+                return _FakeResp(201, [])
             cloud_solves.append(dict(json))
-            return _FakeResp(201, [])
+            return _FakeResp(201, [dict(json)])
         return _FakeResp(201, [])
 
     monkeypatch.setattr(database._SUPABASE_HTTP, "get", fake_get)
@@ -494,7 +511,8 @@ def test_max_streak_persists_to_supabase_and_public_profile(tmp_path, monkeypatc
     pub_by_uid = client.get(f"/api/users/{uid}/public-profile")
     assert pub_by_uid.status_code == 200
     pub_data = pub_by_uid.json()
-    assert pub_data["profile"]["current_streak"] == 0
+    # Public profile derives active streak from solve history (today's #2 solve => 1) while preserving max_streak=7
+    assert pub_data["profile"]["current_streak"] == 1
     assert pub_data["profile"]["best_streak"] == 7
     assert pub_data["profile"]["max_streak"] == 7
 

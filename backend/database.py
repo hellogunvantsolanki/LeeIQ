@@ -49,6 +49,19 @@ INTERVIEW_DEFAULT_TIME_LIMIT_SEC = 900
 INTERVIEW_GRACE_SECONDS = 10
 
 
+def is_unranked_ai_entry(mode: Optional[str], problem_id: Any = None) -> bool:
+    """Returns True for unranked AI sandbox problems (mode == 'ai' or ID >= 100000)."""
+    if str(mode or "").strip().lower() == "ai":
+        return True
+    if problem_id is not None:
+        try:
+            if int(problem_id) >= AI_PROBLEM_ID_THRESHOLD:
+                return True
+        except (TypeError, ValueError):
+            pass
+    return False
+
+
 def normalize_mode(mode: Optional[str]) -> str:
     """Canonicalizes catalog mode to 'practice', 'interview', or 'real_world'."""
     norm = str(mode or "").strip().lower()
@@ -156,9 +169,10 @@ _CATALOG_SNAPSHOTS: Dict[Tuple[str, str], Dict[str, Any]] = {}
 
 # Bounded TTL cache for leaderboard pages & global ranking reads (invalidated immediately on solve)
 _LEADERBOARD_CACHE_LOCK = threading.Lock()
+_LEADERBOARD_FETCH_LOCK = threading.Lock()
 _LEADERBOARD_CACHE_TTL_SEC = 45.0
 _LEADERBOARD_RANKINGS_CACHE: Dict[Tuple[str, bool, str], Tuple[float, List[Dict[str, Any]]]] = {}
-_LEADERBOARD_PAGE_CACHE: Dict[Tuple[str, bool, str, int, int], Tuple[float, Dict[str, Any]]] = {}
+_LEADERBOARD_PAGE_CACHE: Dict[Tuple[str, bool, str, str, int, int], Tuple[float, Dict[str, Any]]] = {}
 
 # Bounded per-user submit lock pool preventing concurrent double-submit XP/solve race conditions
 _USER_SUBMIT_LOCKS_GUARD = threading.Lock()
@@ -286,10 +300,15 @@ def _extract_jwt_exp(token: str) -> Optional[float]:
         return None
 
 
+class SupabaseAuthUnavailableError(RuntimeError):
+    """Raised when Supabase Auth cannot be reached due to network timeout or 5xx outage."""
+
+
 def verify_supabase_token(access_token: Optional[str]) -> Optional[Dict[str, Any]]:
     """
     Cryptographically verifies a user's Supabase JWT via Supabase Auth (/auth/v1/user)
-    with a 60-second bounded in-memory cache. Returns verified user dict or None.
+    with a 60-second bounded in-memory cache. Returns verified user dict, None for invalid/expired
+    tokens, or raises SupabaseAuthUnavailableError on upstream network timeout / 5xx outage.
     """
     if not access_token or not isinstance(access_token, str):
         return None
@@ -320,6 +339,11 @@ def verify_supabase_token(access_token: Optional[str]) -> Optional[Dict[str, Any
                 "Accept": "application/json",
             },
         )
+        if resp.status_code >= 500:
+            logger.warning("Supabase /auth/v1/user returned HTTP %s", resp.status_code)
+            raise SupabaseAuthUnavailableError(
+                f"Authentication service returned HTTP {resp.status_code}."
+            )
         if resp.status_code != 200:
             if resp.status_code not in (401, 403):
                 logger.warning("Supabase /auth/v1/user returned HTTP %s", resp.status_code)
@@ -360,6 +384,11 @@ def verify_supabase_token(access_token: Optional[str]) -> Optional[Dict[str, Any
                 _TOKEN_CACHE[token_hash] = (cache_until, verified_user)
 
         return dict(verified_user)
+    except SupabaseAuthUnavailableError:
+        raise
+    except (httpx.TimeoutException, httpx.RequestError) as exc:
+        logger.warning("Supabase token verification network failure (%s): %s", type(exc).__name__, exc)
+        raise SupabaseAuthUnavailableError("Authentication service temporarily unreachable.") from exc
     except Exception as exc:
         logger.warning("Supabase token verification error: %s", exc)
         return None
@@ -727,20 +756,89 @@ def _normalize_supabase_problem(row: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+_AI_WILDCARD_TOKENS = frozenset({"", "all", "any", "random"})
+
+_AI_LANG_ALIASES: Dict[str, str] = {
+    "python": "python",
+    "python3": "python",
+    "python 3": "python",
+    "python 3.11": "python",
+    "py": "python",
+    "py3": "python",
+    "javascript": "javascript",
+    "js": "javascript",
+    "node": "javascript",
+    "nodejs": "javascript",
+    "typescript": "typescript",
+    "ts": "typescript",
+    "java": "java",
+    "java21": "java",
+    "java 21": "java",
+    "cpp": "cpp",
+    "c++": "cpp",
+    "c++20": "cpp",
+    "c++17": "cpp",
+    "go": "go",
+    "golang": "go",
+    "go 1.22": "go",
+}
+
+
+def normalize_ai_wildcard(raw: Optional[str]) -> Optional[str]:
+    """Treats None, empty string, 'all', 'any', or 'random' as wildcard None."""
+    cleaned = str(raw or "").strip()
+    if cleaned.lower() in _AI_WILDCARD_TOKENS:
+        return None
+    return cleaned
+
+
+def normalize_ai_language(raw: Optional[str], default: Optional[str] = None) -> Optional[str]:
+    """Canonicalizes language aliases consistently across AI pool writes and reads."""
+    cleaned = normalize_ai_wildcard(raw)
+    if cleaned is None:
+        return default
+    low = cleaned.lower()
+    if low in _AI_LANG_ALIASES:
+        return _AI_LANG_ALIASES[low]
+    for prefix, canonical in (
+        ("python", "python"),
+        ("javascript", "javascript"),
+        ("typescript", "typescript"),
+        ("java", "java"),
+        ("c++", "cpp"),
+        ("cpp", "cpp"),
+        ("golang", "go"),
+        ("go ", "go"),
+    ):
+        if low.startswith(prefix):
+            return canonical
+    return low
+
+
+def _short_uid(user_id: Optional[str]) -> str:
+    s = str(user_id or "").strip()
+    return s[:8] if len(s) >= 8 else (s or "guest")
+
+
 def insert_ai_problem_to_supabase(problem: Dict[str, Any]) -> Optional[int]:
     """Inserts a verified AI bug into Supabase ai_problems (returns permanent ID >= 100001)."""
     if not SUPABASE_SERVICE_ROLE_KEY:
+        logger.warning(
+            "[AI_POOL] SAVE_FAILED missing SUPABASE_SERVICE_ROLE_KEY; problem '%s' will not persist in shared pool",
+            problem.get("title", "unknown"),
+        )
         return None
     try:
-        cat = validate_category_filter(problem.get("category")) or "Algorithms"
-        diff = validate_difficulty_filter(problem.get("difficulty")) or "Medium"
+        cat = validate_category_filter(normalize_ai_wildcard(problem.get("category"))) or "Algorithms"
+        diff = validate_difficulty_filter(normalize_ai_wildcard(problem.get("difficulty"))) or "Medium"
+        lang = normalize_ai_language(problem.get("language"), default="python") or "python"
         payload = {
             "title": problem["title"],
             "description": problem["description"],
             "difficulty": diff,
             "category": cat,
             "tags": problem.get("tags", []),
-            "language": problem.get("language", "python"),
+            "language": lang,
             "buggy_code": problem["buggy_code"],
             "test_cases": problem.get("test_cases", []),
             "hint": problem.get("hint", "Inspect edge cases and loop bounds."),
@@ -753,11 +851,24 @@ def insert_ai_problem_to_supabase(problem: Dict[str, Any]) -> Optional[int]:
         if 200 <= resp.status_code < 300:
             rows = resp.json()
             if isinstance(rows, list) and rows and "id" in rows[0]:
-                return int(rows[0]["id"])
+                new_id = int(rows[0]["id"])
+                logger.info(
+                    "[AI_POOL] SAVED problem_id=%s to Supabase ai_problems filters=(%s, %s, %s)",
+                    new_id,
+                    cat,
+                    diff,
+                    lang,
+                )
+                return new_id
+            logger.warning("[AI_POOL] SAVE_FAILED empty response body on HTTP %s", resp.status_code)
         else:
-            logger.warning("Supabase ai_problems insert HTTP %s", resp.status_code)
+            logger.warning(
+                "[AI_POOL] SAVE_FAILED Supabase ai_problems insert HTTP %s: %s",
+                resp.status_code,
+                (resp.text or "")[:200],
+            )
     except Exception as exc:
-        logger.warning("Supabase ai_problems insert failed: %s", exc)
+        logger.warning("[AI_POOL] SAVE_FAILED Supabase ai_problems insert error: %s", exc)
     return None
 
 
@@ -858,7 +969,7 @@ def fetch_unseen_ai_problem(
         resp = _SUPABASE_HTTP.get(
             "/rest/v1/ai_problems",
             params=params,
-            headers=_supabase_headers(),
+            headers=_supabase_headers(use_service_role=has_supabase_service_key()),
         )
         if resp.status_code == 404:
             _warn_missing_ai_table_once(404)
@@ -887,6 +998,198 @@ def fetch_unseen_ai_problem(
         return None, 0
 
 
+def claim_next_unseen_ai_problem_rpc(
+    user_id: str,
+    category: Optional[str] = None,
+    difficulty: Optional[str] = None,
+    language: Optional[str] = None,
+) -> Tuple[Optional[Dict[str, Any]], bool]:
+    """
+    Atomically claims the next unseen AI problem for a signed-in user via the Supabase RPC
+    public.get_next_unseen_ai_problem (per-user advisory lock + B-tree anti-join, NO RANDOM()).
+    Returns (problem_dict_or_None, rpc_available).
+    """
+    if not is_valid_user_id(user_id):
+        return None, False
+    if not has_supabase_service_key():
+        logger.warning(
+            "[AI_POOL] RPC_ERROR missing SUPABASE_SERVICE_ROLE_KEY; cannot claim from shared pool for user=%s",
+            _short_uid(user_id),
+        )
+        return None, False
+
+    safe_cat = validate_category_filter(normalize_ai_wildcard(category))
+    safe_diff = validate_difficulty_filter(normalize_ai_wildcard(difficulty))
+    safe_lang = normalize_ai_language(language)
+
+    try:
+        resp = _SUPABASE_HTTP.post(
+            "/rest/v1/rpc/get_next_unseen_ai_problem",
+            json={
+                "p_user_id": user_id,
+                "p_category": safe_cat,
+                "p_difficulty": safe_diff,
+                "p_language": safe_lang,
+            },
+            headers=_supabase_headers(use_service_role=True),
+        )
+        if resp.status_code == 404:
+            logger.warning(
+                "[AI_POOL] RPC_ERROR get_next_unseen_ai_problem returned 404 (run supabase_ai_pool_rpc.sql in Supabase SQL Editor): %s",
+                (resp.text or "")[:180],
+            )
+            return None, False
+        if resp.status_code != 200:
+            logger.warning(
+                "[AI_POOL] RPC_ERROR get_next_unseen_ai_problem HTTP %s: %s",
+                resp.status_code,
+                (resp.text or "")[:200],
+            )
+            return None, False
+        rows = resp.json()
+        if isinstance(rows, list) and rows:
+            claimed = _normalize_supabase_problem(rows[0])
+            logger.info(
+                "[AI_POOL] HIT user=%s problem_id=%s filters=(%s, %s, %s)",
+                _short_uid(user_id),
+                claimed["id"],
+                safe_cat or "*",
+                safe_diff or "*",
+                safe_lang or "*",
+            )
+            return claimed, True
+        if isinstance(rows, list):
+            logger.info(
+                "[AI_POOL] MISS user=%s filters=(%s, %s, %s) -> calling LLM",
+                _short_uid(user_id),
+                safe_cat or "*",
+                safe_diff or "*",
+                safe_lang or "*",
+            )
+            return None, True
+        logger.warning("[AI_POOL] RPC_ERROR unexpected JSON payload type=%s", type(rows).__name__)
+        return None, False
+    except Exception as exc:
+        logger.warning("[AI_POOL] RPC_ERROR get_next_unseen_ai_problem exception: %s", exc)
+        return None, False
+
+
+def claim_next_unseen_ai_problem(
+    user_id: str,
+    category: Optional[str] = None,
+    difficulty: Optional[str] = None,
+    language: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """Convenience wrapper returning the claimed AI problem dict or None."""
+    prob, _ = claim_next_unseen_ai_problem_rpc(
+        user_id=user_id,
+        category=category,
+        difficulty=difficulty,
+        language=language,
+    )
+    return prob
+
+
+def save_ai_problem_to_pool(
+    problem_data: Dict[str, Any],
+    creator_user_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Ensures an LLM-generated bug is saved durably in public.ai_problems (without double-inserting
+    if ai_generator already assigned a Supabase ID >= 100001) and marks it seen for the creator.
+    """
+    saved = dict(problem_data or {})
+    existing_id = saved.get("id")
+    authoritative_id: Optional[int] = None
+    try:
+        if existing_id is not None and int(existing_id) >= AI_PROBLEM_ID_THRESHOLD:
+            authoritative_id = int(existing_id)
+    except (TypeError, ValueError):
+        authoritative_id = None
+
+    if authoritative_id is None:
+        inserted_id = insert_ai_problem_to_supabase(saved)
+        if inserted_id is not None:
+            authoritative_id = inserted_id
+            saved["id"] = inserted_id
+
+    if authoritative_id is not None and is_valid_user_id(creator_user_id) and has_supabase_service_key():
+        try:
+            _SUPABASE_HTTP.post(
+                "/rest/v1/user_seen_ai_problems",
+                params={"on_conflict": "user_id,problem_id"},
+                json={
+                    "user_id": creator_user_id,
+                    "problem_id": int(authoritative_id),
+                    "seen_at": datetime.now(timezone.utc).isoformat(),
+                },
+                headers=_supabase_headers(
+                    prefer="resolution=ignore-duplicates,return=minimal",
+                    use_service_role=True,
+                ),
+            )
+        except Exception as exc:
+            logger.warning("Could not mark newly created AI problem %s seen: %s", authoritative_id, exc)
+
+    return saved
+
+
+def fetch_guest_pool_ai_problem(
+    exclude_ids: Optional[Set[int]] = None,
+    category: Optional[str] = None,
+    difficulty: Optional[str] = None,
+    language: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """
+    Fetches 1 stored AI problem for guests matching filters whose id is not in exclude_ids,
+    ordered deterministically by id ASC (LIMIT 1). Never calls the LLM.
+    """
+    safe_cat = validate_category_filter(normalize_ai_wildcard(category))
+    safe_diff = validate_difficulty_filter(normalize_ai_wildcard(difficulty))
+    safe_lang = normalize_ai_language(language)
+    clean_excludes = sorted(
+        {int(i) for i in (exclude_ids or set()) if isinstance(i, int) or str(i).isdigit()}
+    )[:300]
+
+    try:
+        params: Dict[str, str] = {
+            "select": "id,title,description,difficulty,category,tags,language,buggy_code,test_cases,hint",
+            "order": "id.asc",
+            "limit": "1",
+        }
+        if safe_cat:
+            params["category"] = f"eq.{safe_cat}"
+        if safe_diff:
+            params["difficulty"] = f"eq.{safe_diff}"
+        if safe_lang:
+            params["language"] = f"eq.{safe_lang}"
+        if clean_excludes:
+            params["id"] = f"not.in.({','.join(str(i) for i in clean_excludes)})"
+
+        resp = _SUPABASE_HTTP.get(
+            "/rest/v1/ai_problems",
+            params=params,
+            headers=_supabase_headers(use_service_role=has_supabase_service_key()),
+        )
+        if resp.status_code == 404:
+            _warn_missing_ai_table_once(404)
+            return None
+        if resp.status_code != 200:
+            logger.warning("Supabase guest AI pool query returned HTTP %s", resp.status_code)
+            return None
+        rows = resp.json()
+        if isinstance(rows, list) and rows:
+            return _normalize_supabase_problem(rows[0])
+    except Exception as exc:
+        logger.warning("Supabase fetch_guest_pool_ai_problem failed: %s", exc)
+    return None
+
+
+def fetch_ai_problem_by_id(problem_id: int) -> Optional[Dict[str, Any]]:
+    """Public helper to fetch a single durable AI problem row from Supabase by ID."""
+    return _fetch_supabase_ai_problem_by_id(problem_id)
+
+
 def count_supabase_ai_problems(
     category: Optional[str] = None,
     difficulty: Optional[str] = None,
@@ -903,7 +1206,7 @@ def count_supabase_ai_problems(
         resp = _SUPABASE_HTTP.get(
             "/rest/v1/ai_problems",
             params=params,
-            headers=_supabase_headers(prefer="count=exact"),
+            headers=_supabase_headers(prefer="count=exact", use_service_role=has_supabase_service_key()),
         )
         content_range = resp.headers.get("content-range", "")
         if "/" in content_range:
@@ -930,7 +1233,7 @@ def _fetch_supabase_ai_problem_by_id(problem_id: int) -> Optional[Dict[str, Any]
                 "select": "id,title,description,difficulty,category,tags,language,buggy_code,test_cases,hint",
                 "limit": "1",
             },
-            headers=_supabase_headers(),
+            headers=_supabase_headers(use_service_role=has_supabase_service_key()),
         )
         if resp.status_code == 200:
             rows = resp.json()
@@ -2821,11 +3124,16 @@ def _save_problem_solve(
     best_grade: str,
     access_token: Optional[str] = None,
     mode: str = "practice",
-) -> None:
-    """Persists solve record server-side via SUPABASE_SERVICE_ROLE_KEY + runtime_state.db."""
+) -> Optional[bool]:
+    """
+    Atomically claims a solve row using INSERT ... ON CONFLICT DO NOTHING (user_id, mode, problem_id)
+    in Supabase (when service_role is configured) and local SQLite runtime_state.db.
+    Returns True if a brand-new row was inserted, False if already solved (conflict/duplicate).
+    """
     if not is_valid_user_id(user_id):
-        return
+        return False
     norm_mode = normalize_mode(mode)
+    supa_inserted: Optional[bool] = None
 
     if has_supabase_service_key():
         try:
@@ -2841,7 +3149,7 @@ def _save_problem_solve(
                     "solved_at": datetime.now(timezone.utc).isoformat(),
                 },
                 headers=_supabase_headers(
-                    prefer="resolution=merge-duplicates,return=minimal",
+                    prefer="resolution=ignore-duplicates,return=representation",
                     use_service_role=True,
                 ),
             )
@@ -2858,11 +3166,19 @@ def _save_problem_solve(
                         "solved_at": datetime.now(timezone.utc).isoformat(),
                     },
                     headers=_supabase_headers(
-                        prefer="resolution=merge-duplicates,return=minimal",
+                        prefer="resolution=ignore-duplicates,return=representation",
                         use_service_role=True,
                     ),
                 )
-            if resp.status_code not in (200, 201, 204):
+            if resp.status_code in (200, 201):
+                rows = resp.json()
+                if isinstance(rows, list):
+                    supa_inserted = len(rows) > 0
+                else:
+                    supa_inserted = True
+            elif resp.status_code == 409:
+                supa_inserted = False
+            elif resp.status_code != 204:
                 logger.warning(
                     "Supabase _save_problem_solve HTTP %s: %s",
                     resp.status_code,
@@ -2871,24 +3187,32 @@ def _save_problem_solve(
         except Exception as exc:
             logger.warning("Supabase _save_problem_solve failed: %s", exc)
 
+    if supa_inserted is False:
+        return False
+
+    sqlite_inserted: Optional[bool] = None
     conn = None
     try:
         conn = get_runtime_connection()
         cursor = conn.cursor()
-        cursor.execute("""
-            INSERT INTO user_solves (user_id, mode, problem_id, best_points, best_grade, solved_at)
+        cursor.execute(
+            """
+            INSERT OR IGNORE INTO user_solves (user_id, mode, problem_id, best_points, best_grade, solved_at)
             VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-            ON CONFLICT(user_id, mode, problem_id) DO UPDATE SET
-                best_points = MAX(user_solves.best_points, excluded.best_points),
-                best_grade = excluded.best_grade,
-                solved_at = CURRENT_TIMESTAMP
-        """, (user_id, norm_mode, int(problem_id), int(best_points), best_grade))
+            """,
+            (user_id, norm_mode, int(problem_id), int(best_points), best_grade),
+        )
         conn.commit()
+        sqlite_inserted = cursor.rowcount > 0
     except Exception as exc:
         logger.warning("SQLite _save_problem_solve failed: %s", exc)
     finally:
         if conn:
             conn.close()
+
+    if supa_inserted is True:
+        return True
+    return sqlite_inserted
 
 
 @contextlib.contextmanager
@@ -3000,37 +3324,47 @@ def record_user_solve(
         upgraded_grade = False
         safe_daily_mult = 2 if int(daily_multiplier or 1) == 2 else 1
 
-        if prev_solve is not None:
-            # Strict XP idempotency: re-solving the same (user_id, mode, problem_id) awards 0 XP
-            points_earned = 0
-            new_solves = curr_solves
-            new_score = curr_score
-        else:
-            new_solves = curr_solves + 1
-            points_earned = calculate_solve_points(
+        if not already_solved:
+            candidate_points = calculate_solve_points(
                 next_streak=new_streak,
                 time_seconds=time_seconds,
                 multiplier=multiplier,
             ) * safe_daily_mult
-            new_score = curr_score + points_earned
+            inserted_new: Optional[bool] = True
             if problem_id is not None:
                 try:
-                    _save_problem_solve(
+                    inserted_new = _save_problem_solve(
                         user_id,
                         problem_id,
-                        points_earned,
+                        candidate_points,
                         grade_label,
                         access_token=access_token,
                         mode=norm_mode,
                     )
                 except TypeError:
-                    _save_problem_solve(
+                    inserted_new = _save_problem_solve(
                         user_id,
                         problem_id,
-                        points_earned,
+                        candidate_points,
                         grade_label,
                         access_token=access_token,
                     )
+            if inserted_new is False:
+                already_solved = True
+            else:
+                points_earned = candidate_points
+                new_solves = curr_solves + 1
+                new_score = curr_score + points_earned
+
+        if already_solved:
+            # Strict XP & streak idempotency: re-solving the same (user_id, mode, problem_id)
+            # awards 0 XP and leaves solves and streak unchanged.
+            points_earned = 0
+            new_solves = curr_solves
+            new_score = curr_score
+            new_streak = curr_streak
+            new_max_streak = curr_max_streak
+            new_last_streak_date = existing.get("last_streak_date") if existing else prev_last_date
 
         resolved_full, resolved_handle = _resolve_profile_identity(existing, fallback_name=clean_name)
         updated_profile = {
@@ -3058,6 +3392,82 @@ def record_user_solve(
             or new_max_streak != curr_max_streak
             or new_score != stored_score
             or new_solves != stored_solves
+        ):
+            _upsert_sqlite_profile(updated_profile)
+            cloud_ok = _upsert_supabase_profile(updated_profile)
+            updated_profile["cloud_synced"] = cloud_ok
+            invalidate_leaderboard_cache()
+        else:
+            updated_profile["cloud_synced"] = True
+
+        return updated_profile
+
+
+def record_unranked_ai_solve(
+    user_id: str,
+    username: Optional[str],
+    access_token: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """
+    Unranked AI Mode pass handler:
+    - Awards 0 XP and NEVER increments user_profiles.score or user_profiles.solves.
+    - Updates current streak, max_streak, last_streak_date, and last_active once per IST day.
+    - Never writes to ranked user_solves.
+    """
+    if not is_valid_user_id(user_id):
+        return None
+    clean_name = _sanitize_username(username)
+
+    with acquire_user_submit_lock(user_id):
+        existing = fetch_user_profile(user_id, access_token=access_token)
+        curr_streak = int(existing.get("streak") or 0) if existing else 0
+        curr_score = int(existing.get("score") or 0) if existing else 0
+        curr_solves = int(existing.get("solves") or 0) if existing else 0
+        curr_tier = existing.get("tier", "free") if existing else "free"
+        curr_max_streak = max(int(existing.get("max_streak") or 0), curr_streak) if existing else 0
+
+        if existing and existing.get("last_streak_date"):
+            prev_last_date = existing.get("last_streak_date")
+            prev_effective_streak = get_effective_streak(curr_streak, prev_last_date)
+        else:
+            hist_rows = fetch_user_solve_history(user_id, access_token=access_token, limit=500)
+            ist_info = compute_ist_streak_summary(hist_rows)
+            prev_last_date = ist_info["last_streak_date"]
+            prev_effective_streak = ist_info["current_streak"]
+            curr_max_streak = max(curr_max_streak, int(ist_info["max_streak"] or 0))
+
+        new_streak, new_max_streak, new_last_streak_date = compute_next_daily_streak(
+            stored_streak=prev_effective_streak,
+            last_streak_date=prev_last_date,
+            max_streak=curr_max_streak,
+        )
+
+        resolved_full, resolved_handle = _resolve_profile_identity(existing, fallback_name=clean_name)
+        updated_profile = {
+            "id": user_id,
+            "full_name": resolved_full,
+            "username": resolved_handle if existing else _extract_valid_handle(clean_name),
+            "streak": new_streak,
+            "current_streak": new_streak,
+            "max_streak": new_max_streak,
+            "last_streak_date": new_last_streak_date,
+            "score": curr_score,
+            "total_xp": curr_score,
+            "solves": curr_solves,
+            "total_solved": curr_solves,
+            "tier": curr_tier,
+            "points_earned": 0,
+            "already_solved": False,
+            "is_ai_problem": True,
+            "unranked": True,
+            "upgraded_grade": False,
+        }
+
+        if (
+            not existing
+            or new_streak != curr_streak
+            or new_max_streak != curr_max_streak
+            or new_last_streak_date != prev_last_date
         ):
             _upsert_sqlite_profile(updated_profile)
             cloud_ok = _upsert_supabase_profile(updated_profile)
@@ -3151,13 +3561,15 @@ def record_submission_log(
 ) -> Dict[str, Any]:
     """Logs every authenticated solve/fail/rejected/timed_out attempt strictly server-side."""
     global _SUPABASE_SUBMISSIONS_DISABLED
-    norm_mode = normalize_mode(mode)
+    raw_mode_low = str(mode or "").strip().lower()
+    is_ai = is_unranked_ai_entry(raw_mode_low, problem_id)
+    norm_mode = "ai" if is_ai else normalize_mode(mode)
     sub_id = str(uuid.uuid4())
     now_iso = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     meta = (
         {"title": problem_title, "difficulty": normalize_difficulty_label(difficulty)}
         if problem_title and difficulty
-        else _fetch_catalog_problem_meta(int(problem_id), norm_mode)
+        else _fetch_catalog_problem_meta(int(problem_id), "practice" if is_ai else norm_mode)
     )
     entry = {
         "id": sub_id,
@@ -3169,7 +3581,7 @@ def record_submission_log(
         "language": str(language or "python").strip().lower(),
         "status": str(status or "failed"),
         "elapsed_seconds": max(0, int(elapsed_seconds or 0)),
-        "xp_awarded": max(0, int(xp_awarded or 0)),
+        "xp_awarded": 0 if is_ai else max(0, int(xp_awarded or 0)),
         "patch_grade": patch_grade,
         "session_id": session_id,
         "created_at": now_iso,
@@ -3262,7 +3674,7 @@ def fetch_user_submissions(user_id: str, limit: int = 30) -> List[Dict[str, Any]
                     return [
                         {
                             "id": r.get("id"),
-                            "mode": normalize_mode(r.get("mode")),
+                            "mode": "ai" if is_unranked_ai_entry(r.get("mode"), r.get("problem_id")) else normalize_mode(r.get("mode")),
                             "problem_id": int(r.get("problem_id") or 0),
                             "problem_title": str(r.get("problem_title") or f"Challenge #{r.get('problem_id')}"),
                             "difficulty": normalize_difficulty_label(r.get("difficulty")),
@@ -3300,7 +3712,7 @@ def fetch_user_submissions(user_id: str, limit: int = 30) -> List[Dict[str, Any]
         return [
             {
                 "id": r[0],
-                "mode": normalize_mode(r[1]),
+                "mode": "ai" if is_unranked_ai_entry(r[1], r[2]) else normalize_mode(r[1]),
                 "problem_id": int(r[2] or 0),
                 "problem_title": str(r[3] or f"Challenge #{r[2]}"),
                 "difficulty": normalize_difficulty_label(r[4]),
@@ -3488,7 +3900,7 @@ def _compute_deduplicated_user_xp(
 
     for r in solve_rows or ():
         pid = int(r.get("problem_id") or 0)
-        if pid <= 0:
+        if pid <= 0 or is_unranked_ai_entry(r.get("mode"), pid):
             continue
         pair = (normalize_mode(r.get("mode")), pid)
         solve_pairs.add(pair)
@@ -3500,7 +3912,7 @@ def _compute_deduplicated_user_xp(
         if str(s.get("status") or "").lower() != "passed":
             continue
         pid = int(s.get("problem_id") or 0)
-        if pid <= 0:
+        if pid <= 0 or is_unranked_ai_entry(s.get("mode"), pid):
             continue
         pair = (normalize_mode(s.get("mode")), pid)
         xp = max(0, int(s.get("xp_awarded") or 0))
@@ -3628,10 +4040,13 @@ def _aggregate_solve_metrics_by_user(user_ids: List[str]) -> Dict[str, Dict[str,
                         uid = str(r.get("user_id") or "")
                         if uid not in out:
                             continue
-                        norm_m = normalize_mode(r.get("mode"))
+                        raw_m = r.get("mode")
+                        pid_raw = r.get("problem_id")
                         if r.get("solved_at"):
                             out[uid]["solve_rows"].append({"solved_at": _normalize_iso_utc(r.get("solved_at"))})
-                        pid_raw = r.get("problem_id")
+                        if is_unranked_ai_entry(raw_m, pid_raw):
+                            continue
+                        norm_m = normalize_mode(raw_m)
                         if pid_raw is None:
                             out[uid]["modes"][norm_m] = out[uid]["modes"].get(norm_m, 0) + 1
                             out[uid]["total_solved"] += 1
@@ -3672,14 +4087,16 @@ def _aggregate_solve_metrics_by_user(user_ids: List[str]) -> Dict[str, Dict[str,
                 """,
                 safe_ids,
             ).fetchall()
-            for uid, row_mode, _pid, pts, ts in rows:
+            for uid, row_mode, pid, pts, ts in rows:
                 if uid in out:
+                    if ts:
+                        out[uid]["solve_rows"].append({"solved_at": _normalize_iso_utc(ts)})
+                    if is_unranked_ai_entry(row_mode, pid):
+                        continue
                     norm_m = normalize_mode(row_mode)
                     out[uid]["modes"][norm_m] = out[uid]["modes"].get(norm_m, 0) + 1
                     out[uid]["total_solved"] += 1
                     out[uid]["xp"] += max(0, int(pts or 0))
-                    if ts:
-                        out[uid]["solve_rows"].append({"solved_at": _normalize_iso_utc(ts)})
     except Exception as exc:
         logger.debug("Mode solve aggregation skipped: %s", exc)
     finally:
@@ -3693,66 +4110,98 @@ def _aggregate_mode_solves_by_user(user_ids: List[str]) -> Dict[str, Dict[str, i
     return {uid: dict(data["modes"]) for uid, data in metrics.items()}
 
 
-def fetch_leaderboard_page(limit: int = 50, offset: int = 0) -> Dict[str, Any]:
-    """Returns real ranked users from Supabase / runtime SQLite with a 45s TTL cache."""
+def fetch_leaderboard_page_with_cache_status(
+    limit: int = 50,
+    offset: int = 0,
+    mode: Optional[str] = None,
+) -> Tuple[Dict[str, Any], str]:
+    """Returns (leaderboard_payload, 'HIT'|'MISS') with a 45s TTL cache and single-flight miss guard."""
     safe_limit = min(100, max(1, int(limit)))
     safe_offset = max(0, int(offset))
-    scope_key = (*_leaderboard_cache_scope_key(), safe_limit, safe_offset)
+    mode_key = normalize_mode(mode) if (mode and str(mode).strip().lower() not in ("all", "")) else "all"
+    scope_key = (*_leaderboard_cache_scope_key(), mode_key, safe_limit, safe_offset)
     now = time.monotonic()
 
     with _LEADERBOARD_CACHE_LOCK:
         cached_page = _LEADERBOARD_PAGE_CACHE.get(scope_key)
         if cached_page and (now - cached_page[0]) < _LEADERBOARD_CACHE_TTL_SEC:
             payload = cached_page[1]
-            return {
-                **payload,
-                "leaderboard": [dict(entry) for entry in payload["leaderboard"]],
-            }
+            return (
+                {
+                    **payload,
+                    "leaderboard": [dict(entry) for entry in payload["leaderboard"]],
+                },
+                "HIT",
+            )
 
-    clean_rows, _ = _load_ranked_users_list()
-    total_count = len(clean_rows)
-    page_slice = clean_rows[safe_offset : safe_offset + safe_limit]
+    with _LEADERBOARD_FETCH_LOCK:
+        now = time.monotonic()
+        with _LEADERBOARD_CACHE_LOCK:
+            cached_page = _LEADERBOARD_PAGE_CACHE.get(scope_key)
+            if cached_page and (now - cached_page[0]) < _LEADERBOARD_CACHE_TTL_SEC:
+                payload = cached_page[1]
+                return (
+                    {
+                        **payload,
+                        "leaderboard": [dict(entry) for entry in payload["leaderboard"]],
+                    },
+                    "HIT",
+                )
 
-    entries: List[Dict[str, Any]] = []
-    for idx, row in enumerate(page_slice, start=safe_offset + 1):
-        uid = row["id"]
-        mc = row.get("mode_counts") or {m: 0 for m in VALID_MODES}
-        total_solved = max(
-            row["solves"],
-            mc["practice"] + mc["interview"] + mc["real_world"],
-        )
-        entries.append({
-            "rank": idx,
-            "id": uid,
-            "user_id": uid,
-            "full_name": row.get("full_name") or row.get("username") or "Engineer",
-            "display_name": row.get("full_name") or row.get("username") or "Engineer",
-            "username": row.get("username"),
-            "score": row["score"],
-            "total_xp": row["score"],
-            "solves": total_solved,
-            "total_solved": total_solved,
-            "practice_solved": mc["practice"],
-            "interview_solved": mc["interview"],
-            "real_world_solved": mc["real_world"],
-            "streak": row["streak"],
-            "current_streak": row["streak"],
-            "max_streak": row.get("max_streak", row["streak"]),
-            "tier": row["tier"],
-        })
+        clean_rows, _ = _load_ranked_users_list()
+        total_count = len(clean_rows)
+        page_slice = clean_rows[safe_offset : safe_offset + safe_limit]
 
-    result_payload = {
-        "total": total_count,
-        "limit": safe_limit,
-        "offset": safe_offset,
-        "leaderboard": entries,
-    }
-    with _LEADERBOARD_CACHE_LOCK:
-        _LEADERBOARD_PAGE_CACHE[scope_key] = (
-            time.monotonic(),
-            {**result_payload, "leaderboard": [dict(e) for e in entries]},
-        )
-    return result_payload
+        entries: List[Dict[str, Any]] = []
+        for idx, row in enumerate(page_slice, start=safe_offset + 1):
+            uid = row["id"]
+            mc = row.get("mode_counts") or {m: 0 for m in VALID_MODES}
+            total_solved = max(
+                row["solves"],
+                mc["practice"] + mc["interview"] + mc["real_world"],
+            )
+            entries.append({
+                "rank": idx,
+                "id": uid,
+                "user_id": uid,
+                "full_name": row.get("full_name") or row.get("username") or "Engineer",
+                "display_name": row.get("full_name") or row.get("username") or "Engineer",
+                "username": row.get("username"),
+                "score": row["score"],
+                "total_xp": row["score"],
+                "solves": total_solved,
+                "total_solved": total_solved,
+                "practice_solved": mc["practice"],
+                "interview_solved": mc["interview"],
+                "real_world_solved": mc["real_world"],
+                "streak": row["streak"],
+                "current_streak": row["streak"],
+                "max_streak": row.get("max_streak", row["streak"]),
+                "tier": row["tier"],
+            })
+
+        result_payload = {
+            "total": total_count,
+            "limit": safe_limit,
+            "offset": safe_offset,
+            "leaderboard": entries,
+        }
+        with _LEADERBOARD_CACHE_LOCK:
+            _LEADERBOARD_PAGE_CACHE[scope_key] = (
+                time.monotonic(),
+                {**result_payload, "leaderboard": [dict(e) for e in entries]},
+            )
+        return result_payload, "MISS"
+
+
+def fetch_leaderboard_page(
+    limit: int = 50,
+    offset: int = 0,
+    mode: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Returns real ranked users from Supabase / runtime SQLite with a 45s TTL cache."""
+    payload, _ = fetch_leaderboard_page_with_cache_status(limit=limit, offset=offset, mode=mode)
+    return payload
 
 
 def _build_difficulty_breakdown_and_totals(
@@ -3780,7 +4229,7 @@ def _build_difficulty_breakdown_and_totals(
     seen_pairs: Set[Tuple[str, int]] = set()
     for row in solve_rows:
         pid = int(row.get("problem_id") or 0)
-        if pid <= 0:
+        if pid <= 0 or is_unranked_ai_entry(row.get("mode"), pid):
             continue
         m = normalize_mode(row.get("mode"))
         if (m, pid) in seen_pairs:
@@ -3802,23 +4251,27 @@ def _merge_solve_rows_with_passed_submissions(
     solve_rows: List[Dict[str, Any]],
     submission_rows: Optional[List[Dict[str, Any]]],
 ) -> List[Dict[str, Any]]:
-    """Backfills missing user_solves entries from passed user_submissions keyed by (mode, problem_id)."""
+    """Backfills missing entries from passed user_submissions keyed by (mode, problem_id), preserving mode='ai'."""
     merged_by_key: Dict[Tuple[str, int], Dict[str, Any]] = {}
     for row in solve_rows or []:
         if row.get("problem_id") is None:
             continue
-        key = (normalize_mode(row.get("mode")), int(row["problem_id"]))
-        merged_by_key[key] = dict(row)
+        pid = int(row["problem_id"])
+        is_ai = is_unranked_ai_entry(row.get("mode"), pid)
+        m = "ai" if is_ai else normalize_mode(row.get("mode"))
+        key = (m, pid)
+        merged_by_key[key] = {**dict(row), "mode": m}
 
     for sub in submission_rows or []:
         if str(sub.get("status") or "").lower() != "passed" or sub.get("problem_id") is None:
             continue
-        m = normalize_mode(sub.get("mode"))
         pid = int(sub["problem_id"])
+        is_ai = is_unranked_ai_entry(sub.get("mode"), pid)
+        m = "ai" if is_ai else normalize_mode(sub.get("mode"))
         key = (m, pid)
-        pts = int(sub.get("xp_awarded") or 0)
+        pts = 0 if is_ai else int(sub.get("xp_awarded") or 0)
         ts = _normalize_iso_utc(sub.get("created_at") or sub.get("solved_at"))
-        grade = str(sub.get("grade") or "Surgical")
+        grade = str(sub.get("grade") or sub.get("patch_grade") or "Surgical")
         existing = merged_by_key.get(key)
         if existing is None:
             merged_by_key[key] = {

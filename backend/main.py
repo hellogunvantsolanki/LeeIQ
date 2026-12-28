@@ -1,4 +1,5 @@
 from collections import OrderedDict, deque
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Dict, Any, Deque, Set, Tuple, List
 import hashlib
@@ -19,7 +20,7 @@ try:
 except ImportError:
     pass
 
-from fastapi import FastAPI, HTTPException, Query, Header, BackgroundTasks, Request, Response
+from fastapi import Body, FastAPI, HTTPException, Query, Header, BackgroundTasks, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
@@ -77,10 +78,21 @@ if sentry_sdk is not None and _SENTRY_DSN:
         before_send=_sentry_before_send,
     )
 
-from schemas import SubmitPatchRequest, RunCodeRequest, HintRequest, ReviewPatchRequest, StartSessionRequest, ProfileUpdateRequest
+from schemas import (
+    SubmitPatchRequest,
+    RunCodeRequest,
+    HintRequest,
+    ReviewPatchRequest,
+    StartSessionRequest,
+    ProfileUpdateRequest,
+    GenerateAIProblemRequest,
+)
 from database import (
     init_db,
     normalize_mode,
+    normalize_ai_language,
+    normalize_ai_wildcard,
+    is_unranked_ai_entry,
     UsernameConflictError,
     get_catalog_connection,
     get_cached_catalog_snapshot,
@@ -103,9 +115,12 @@ from database import (
     fetch_public_profile_by_username,
     fetch_public_profile_dossier,
     record_user_solve,
+    record_unranked_ai_solve,
     reset_user_streak,
     fetch_top_leaderboard,
     fetch_leaderboard_page,
+    fetch_leaderboard_page_with_cache_status,
+    invalidate_leaderboard_cache,
     fetch_profile_me_bundle,
     reconcile_user_xp_and_solves,
     record_submission_log,
@@ -119,8 +134,13 @@ from database import (
     INTERVIEW_GRACE_SECONDS,
     VALID_MODES,
     fetch_unseen_ai_problem,
+    claim_next_unseen_ai_problem_rpc,
+    save_ai_problem_to_pool,
+    fetch_guest_pool_ai_problem,
+    fetch_ai_problem_by_id,
     mark_ai_problem_seen,
     has_supabase_service_key,
+    SupabaseAuthUnavailableError,
     verify_supabase_token,
     validate_category_filter,
     validate_difficulty_filter,
@@ -157,6 +177,10 @@ _AI_RATE_LOCK = threading.Lock()
 _AI_RATE_BUCKETS: Dict[str, Deque[float]] = {}
 _AI_MIN_INTERVAL_SEC = 4.0
 _AI_MAX_PER_MIN = 12
+
+_AI_LIVE_USER_MIN_LOCK = threading.Lock()
+_AI_LIVE_USER_MIN_BUCKETS: Dict[str, Deque[float]] = {}
+_AI_LIVE_USER_MAX_PER_MIN = 5
 
 # Daily quota for live Gemini AI synthesis (per-user UTC day cap + optional global cap)
 _AI_LIVE_LOCK = threading.Lock()
@@ -219,7 +243,7 @@ _AI_POOL_MIN_BUFFER = 10
 
 # Thread-safe bounded LRU cache for AI problems (fast server-side lookup for /submit-patch & /get-hint)
 _AI_CACHE_LOCK = threading.Lock()
-_AI_CACHE_MAX_SIZE = 300
+_AI_CACHE_MAX_SIZE = 200
 _ai_problems_cache: "OrderedDict[int, Dict[str, Any]]" = OrderedDict()
 
 # Category summary cache keyed by mode with 60s TTL
@@ -675,11 +699,17 @@ def _require_verified_user(
     authorization: Optional[str],
     missing_detail: str = "Missing access token.",
 ) -> Tuple[Dict[str, Any], str]:
-    """Strictly verifies Supabase JWT and returns (verified_user, raw_token) or raises 401."""
+    """Strictly verifies Supabase JWT and returns (verified_user, raw_token) or raises 401/503."""
     token = _extract_bearer_token(authorization)
     if not token:
         raise HTTPException(status_code=401, detail=missing_detail)
-    user = verify_supabase_token(token)
+    try:
+        user = verify_supabase_token(token)
+    except SupabaseAuthUnavailableError:
+        raise HTTPException(
+            status_code=503,
+            detail="Authentication service temporarily unavailable. Please retry.",
+        )
     if not user:
         raise HTTPException(status_code=401, detail="Invalid or expired access token.")
     return user, token
@@ -690,7 +720,11 @@ def _get_optional_verified_user(authorization: Optional[str]) -> Tuple[Optional[
     token = _extract_bearer_token(authorization)
     if not token:
         return None, None
-    user = verify_supabase_token(token)
+    try:
+        user = verify_supabase_token(token)
+    except SupabaseAuthUnavailableError as exc:
+        logger.warning("Optional auth verification skipped due to Supabase outage: %s", exc)
+        return None, None
     if not user:
         return None, None
     return user, token
@@ -885,10 +919,19 @@ class UTF8JSONResponse(JSONResponse):
     media_type = "application/json; charset=utf-8"
 
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Initializes runtime SQLite DB & indexes at startup (never on bare module import)."""
+    init_db()
+    ensure_db_indexes()
+    yield
+
+
 app = FastAPI(
     title="LeeIQ API",
     version="1.6.2",
     default_response_class=UTF8JSONResponse,
+    lifespan=lifespan,
 )
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
@@ -998,9 +1041,6 @@ async def ensure_utf8_charset(request: Request, call_next):
         response.headers["content-type"] = f"{content_type}; charset=utf-8"
     return response
 
-init_db()
-ensure_db_indexes()
-
 
 @app.get("/")
 def root():
@@ -1013,8 +1053,10 @@ def root():
 
 
 @app.api_route("/health", methods=["GET", "HEAD"])
-def health_check():
-    """Lightweight unauthenticated health probe for Render and uptime monitors."""
+def health_check(request: Request):
+    """Lightweight unauthenticated health probe for Render and uptime monitors (<10ms, zero DB calls)."""
+    if request.method == "HEAD":
+        return Response(status_code=200)
     return {"status": "OK"}
 
 
@@ -1324,8 +1366,10 @@ async def get_problem_by_id(
 def create_ai_problem(
     request: Request,
     background_tasks: BackgroundTasks,
+    payload: Optional[GenerateAIProblemRequest] = Body(None),
     category: Optional[str] = Query(None, max_length=64),
     difficulty: Optional[str] = Query(None, max_length=32),
+    language: Optional[str] = Query(None, max_length=32),
     user_id: Optional[str] = Query(None, max_length=128),  # Ignored in favor of verified JWT
     exclude_ids: Optional[str] = Query(None, max_length=2048),
     authorization: Optional[str] = Header(None, alias="Authorization"),
@@ -1333,7 +1377,9 @@ def create_ai_problem(
     """
     Shared Unseen AI Pool:
     1) Derives user identity strictly from verified Authorization JWT (never trusts query user_id).
-    2) Serves an unseen verified AI bug from Supabase in <50ms + refills in background if low.
+    2) Signed-in users atomically claim an unseen problem via Supabase RPC get_next_unseen_ai_problem
+       (falling back to fetch_unseen_ai_problem if the RPC isn't deployed yet), only calling the LLM on miss.
+    3) Guests receive stored pool problems excluding exclude_ids (0 LLM calls), getting 401 when exhausted.
     """
     global _categories_cache
 
@@ -1348,40 +1394,111 @@ def create_ai_problem(
         cap_msg="AI bug generation rate limit reached. Try again in a minute.",
     )
 
-    safe_cat, safe_diff = _validate_filters_or_400(category, difficulty)
+    eff_category = category if category is not None else (payload.category if payload else None)
+    eff_difficulty = difficulty if difficulty is not None else (payload.difficulty if payload else None)
+    eff_language = language if language is not None else (payload.language if payload else None)
+
+    safe_cat, safe_diff = _validate_filters_or_400(
+        normalize_ai_wildcard(eff_category),
+        normalize_ai_wildcard(eff_difficulty),
+    )
+    safe_lang: Optional[str] = None
+    norm_eff_lang = normalize_ai_language(eff_language)
+    if norm_eff_lang:
+        try:
+            safe_lang, _ = _resolve_language_config(norm_eff_lang)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+    parsed_excludes = _parse_exclude_ids(exclude_ids)
+    if payload and payload.exclude_ids:
+        for eid in payload.exclude_ids:
+            if isinstance(eid, int) and eid > 0:
+                parsed_excludes.add(eid)
+
     verified_user, access_token = _get_optional_verified_user(authorization)
     verified_uid = verified_user["id"] if verified_user else None
-    parsed_excludes = _parse_exclude_ids(exclude_ids)
-
-    pooled_problem, unseen_remaining = fetch_unseen_ai_problem(
-        user_id=verified_uid,
-        category=safe_cat,
-        difficulty=safe_diff,
-        exclude_ids=parsed_excludes,
-        access_token=access_token,
-    )
-
     actor_key = f"u:{verified_uid}" if verified_uid else f"ip:{client_ip}"
 
-    if pooled_problem:
-        if safe_cat:
-            pooled_problem["category"] = safe_cat
-        _cache_ai_problem(pooled_problem)
-        _record_solve_start(actor_key, pooled_problem["id"])
-        if verified_uid:
-            background_tasks.add_task(_bg_mark_seen, verified_uid, int(pooled_problem["id"]), access_token)
-            if unseen_remaining < _AI_POOL_MIN_BUFFER:
-                background_tasks.add_task(_bg_refill_ai_pool, safe_cat, safe_diff or "Medium")
-        return {**_sanitize_problem_for_client(pooled_problem), "source": "ai_pool"}
+    # ── Path A: Authenticated user (atomic RPC claim -> fallback -> LLM on miss) ──
+    if verified_uid:
+        claimed_prob, rpc_ok = claim_next_unseen_ai_problem_rpc(
+            user_id=verified_uid,
+            category=safe_cat,
+            difficulty=safe_diff,
+            language=safe_lang,
+        )
+        if claimed_prob:
+            if safe_cat:
+                claimed_prob["category"] = safe_cat
+            _cache_ai_problem(claimed_prob)
+            _record_solve_start(actor_key, claimed_prob["id"])
+            return {
+                **_sanitize_problem_for_client(claimed_prob),
+                "source": "ai_pool",
+                "pool_source": "pool",
+                "is_ai_problem": True,
+                "unranked": True,
+            }
 
-    # Live Gemini synthesis strictly requires a verified signed-in user
-    verified_user, access_token = _require_verified_user(
-        authorization,
-        missing_detail="Sign in required to generate AI bugs.",
+        if not rpc_ok:
+            pooled_problem, unseen_remaining = fetch_unseen_ai_problem(
+                user_id=verified_uid,
+                category=safe_cat,
+                difficulty=safe_diff,
+                exclude_ids=parsed_excludes,
+                access_token=access_token,
+            )
+            if pooled_problem:
+                if safe_cat:
+                    pooled_problem["category"] = safe_cat
+                _cache_ai_problem(pooled_problem)
+                _record_solve_start(actor_key, pooled_problem["id"])
+                background_tasks.add_task(_bg_mark_seen, verified_uid, int(pooled_problem["id"]), access_token)
+                if unseen_remaining < _AI_POOL_MIN_BUFFER:
+                    background_tasks.add_task(_bg_refill_ai_pool, safe_cat, safe_diff or "Medium")
+                return {
+                    **_sanitize_problem_for_client(pooled_problem),
+                    "source": "ai_pool",
+                    "pool_source": "pool",
+                    "is_ai_problem": True,
+                    "unranked": True,
+                }
+    else:
+        # ── Path B: Guest (stored pool only; NEVER trigger paid LLM synthesis) ──
+        guest_prob = fetch_guest_pool_ai_problem(
+            exclude_ids=parsed_excludes,
+            category=safe_cat,
+            difficulty=safe_diff,
+            language=safe_lang,
+        )
+        if guest_prob:
+            if safe_cat:
+                guest_prob["category"] = safe_cat
+            _cache_ai_problem(guest_prob)
+            _record_solve_start(actor_key, guest_prob["id"])
+            return {
+                **_sanitize_problem_for_client(guest_prob),
+                "source": "ai_pool",
+                "pool_source": "pool",
+                "is_ai_problem": True,
+                "unranked": True,
+            }
+        raise HTTPException(
+            status_code=401,
+            detail="You've solved all cached AI bugs for this filter! Sign in required to generate a fresh AI challenge.",
+        )
+
+    # ── Path C: Authenticated user exhausted pool -> Fresh LLM generation ──
+    _check_bucket_rate_limit(
+        lock=_AI_LIVE_USER_MIN_LOCK,
+        buckets=_AI_LIVE_USER_MIN_BUCKETS,
+        client_ip=f"u:{verified_uid}",
+        min_interval=0.0,
+        max_per_min=_AI_LIVE_USER_MAX_PER_MIN,
+        wait_msg="Please wait a moment before generating another fresh AI bug.",
+        cap_msg="Fresh AI generation rate limit reached (5/min). Try again in a minute.",
     )
-    verified_uid = verified_user["id"]
-    actor_key = f"u:{verified_uid}"
-
     quota_key, quota_global_ts = _check_live_ai_quota(client_ip=client_ip, verified_uid=verified_uid)
 
     try:
@@ -1389,15 +1506,23 @@ def create_ai_problem(
         problem = generate_ai_bug_challenge(category=safe_cat, difficulty=target_diff)
         if safe_cat:
             problem["category"] = safe_cat
+        if safe_lang and not problem.get("language"):
+            problem["language"] = safe_lang
+        problem["language"] = normalize_ai_language(problem.get("language"), default="python") or "python"
+        problem = save_ai_problem_to_pool(problem, creator_user_id=verified_uid)
         _categories_cache.clear()
         _categories_cache_ts.clear()
         _cache_ai_problem(problem)
         if "id" in problem:
             _record_solve_start(actor_key, problem["id"])
-        if "id" in problem:
-            background_tasks.add_task(_bg_mark_seen, verified_uid, int(problem["id"]), access_token)
         background_tasks.add_task(_bg_refill_ai_pool, safe_cat, target_diff)
-        return {**_sanitize_problem_for_client(problem), "source": "live_ai"}
+        return {
+            **_sanitize_problem_for_client(problem),
+            "source": "live_ai",
+            "pool_source": "llm",
+            "is_ai_problem": True,
+            "unranked": True,
+        }
     except GeminiQuotaExhaustedError as exc:
         _rollback_live_ai_quota(quota_key, quota_global_ts)
         logger.warning("Gemini 429 during live AI generation; checking seeded AI pool fallback: %s", exc)
@@ -1410,7 +1535,13 @@ def create_ai_problem(
             _cache_ai_problem(fallback_prob)
             _record_solve_start(actor_key, fallback_prob["id"])
             background_tasks.add_task(_bg_mark_seen, verified_uid, int(fallback_prob["id"]), access_token)
-            return {**_sanitize_problem_for_client(fallback_prob), "source": "ai_pool_fallback"}
+            return {
+                **_sanitize_problem_for_client(fallback_prob),
+                "source": "ai_pool_fallback",
+                "pool_source": "pool",
+                "is_ai_problem": True,
+                "unranked": True,
+            }
         raise HTTPException(
             status_code=429,
             detail="AI generator is temporarily busy on Gemini Free Tier. Please retry in a moment or solve from the main catalog.",
@@ -1437,6 +1568,11 @@ def _resolve_problem_starter_and_cache(
 ) -> Tuple[Optional[str], Optional[List[Dict[str, Any]]], Optional[str]]:
     """Loads starter code, test cases, and cached non-Python translation off the event loop."""
     cached = _get_cached_ai_problem(problem_id) if problem_id >= 100000 else None
+    if cached is None and problem_id >= 100000:
+        durable = fetch_ai_problem_by_id(problem_id)
+        if durable:
+            _cache_ai_problem(durable)
+            cached = durable
     starter = cached.get("buggy_code") if cached else None
     eval_tests = cached.get("test_cases") if cached else None
     if not eval_tests or starter is None:
@@ -1687,8 +1823,12 @@ def _finalize_submit_result(
     active_interview_session: Optional[Dict[str, Any]],
     session_start_dt: Optional[datetime],
     client_active_seconds: Optional[int] = None,
+    raw_mode: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Persists solve, streak, daily bonus, and submission telemetry off the event loop."""
+    is_ai_problem = is_unranked_ai_entry(raw_mode, problem_id)
+    effective_log_mode = "ai" if is_ai_problem else submit_mode
+
     if submit_mode == "interview" and session_start_dt is not None:
         authoritative_elapsed = max(0, int((datetime.now(timezone.utc) - session_start_dt).total_seconds()))
         bonus_elapsed = authoritative_elapsed
@@ -1705,6 +1845,42 @@ def _finalize_submit_result(
     patch_metrics = result.get("patch_metrics") or {}
 
     if result["passed"]:
+        if is_ai_problem:
+            # Unranked AI Mode: 0 XP, ZERO leaderboard score/solves pollution, updates streak + heatmap + Recent Submissions
+            try:
+                updated_profile = record_unranked_ai_solve(
+                    user_id=verified_uid,
+                    username=verified_name,
+                    access_token=verified_token,
+                )
+                if updated_profile:
+                    result["profile"] = updated_profile
+            except Exception as exc:
+                logger.error("record_unranked_ai_solve failed: %s", exc)
+
+            result["status"] = "passed"
+            result["elapsed_seconds"] = authoritative_elapsed
+            result["xp_awarded"] = 0
+            result["points_awarded"] = 0
+            result["daily_bonus"] = False
+            result["xp_multiplier"] = 1
+            result["is_ai_problem"] = True
+            result["unranked"] = True
+            result["already_solved"] = False
+
+            _safe_record_submission_log(
+                user_id=verified_uid,
+                mode="ai",
+                problem_id=problem_id,
+                language=canonical_lang,
+                status="passed",
+                elapsed_seconds=authoritative_elapsed,
+                xp_awarded=0,
+                patch_grade=patch_metrics.get("grade"),
+                session_id=None,
+            )
+            return result
+
         with acquire_user_submit_lock(verified_uid):
             if submit_mode == "interview" and active_interview_session:
                 finalize_interview_session(
@@ -1763,6 +1939,8 @@ def _finalize_submit_result(
         result["status"] = "passed"
         result["elapsed_seconds"] = authoritative_elapsed
         result["xp_awarded"] = awarded_xp
+        result["points_awarded"] = awarded_xp
+        result["already_solved"] = bool((result.get("profile") or {}).get("already_solved", False))
 
         if submit_mode == "real_world":
             rw_details = fetch_real_world_post_solve_details(problem_id)
@@ -1778,7 +1956,7 @@ def _finalize_submit_result(
 
         _safe_record_submission_log(
             user_id=verified_uid,
-            mode=submit_mode,
+            mode=effective_log_mode,
             problem_id=problem_id,
             language=canonical_lang,
             status="passed",
@@ -1791,9 +1969,13 @@ def _finalize_submit_result(
         result["status"] = "failed"
         result["elapsed_seconds"] = authoritative_elapsed
         result["xp_awarded"] = 0
+        if is_ai_problem:
+            result["is_ai_problem"] = True
+            result["unranked"] = True
+            result["points_awarded"] = 0
         _safe_record_submission_log(
             user_id=verified_uid,
-            mode=submit_mode,
+            mode=effective_log_mode,
             problem_id=problem_id,
             language=canonical_lang,
             status="failed",
@@ -1924,6 +2106,7 @@ async def submit_patch(
         active_interview_session,
         session_start_dt,
         getattr(payload, "active_seconds", None),
+        getattr(payload, "mode", None),
     )
 
 
@@ -1958,6 +2141,13 @@ def get_hint(
         cached_prob = _get_cached_ai_problem(payload.problem_id) if payload.problem_id >= 100000 else None
         if cached_prob and cached_prob.get("hint"):
             return {"hint": cached_prob["hint"]}
+
+        if payload.problem_id >= 100000:
+            durable_prob = fetch_ai_problem_by_id(payload.problem_id)
+            if durable_prob:
+                _cache_ai_problem(durable_prob)
+                if durable_prob.get("hint"):
+                    return {"hint": durable_prob["hint"]}
 
         hint = fetch_problem_hint(payload.problem_id, mode=hint_mode)
         if hint:
@@ -2095,17 +2285,28 @@ def get_user_profile(
 
 
 @app.get("/leaderboard")
-def get_leaderboard(limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0)):
-    return fetch_leaderboard_page(limit=limit, offset=offset).get("leaderboard", [])
+def get_leaderboard(
+    response: Response,
+    limit: int = Query(50, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    mode: Optional[str] = Query(None, max_length=32),
+):
+    payload, cache_status = fetch_leaderboard_page_with_cache_status(limit=limit, offset=offset, mode=mode)
+    response.headers["X-Cache"] = cache_status
+    return payload.get("leaderboard", [])
 
 
 @app.get("/api/leaderboard")
 def get_api_leaderboard(
+    response: Response,
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
+    mode: Optional[str] = Query(None, max_length=32),
 ):
     """Live paginated global leaderboard sourced from Supabase / server runtime DB (zero PII)."""
-    return fetch_leaderboard_page(limit=limit, offset=offset)
+    payload, cache_status = fetch_leaderboard_page_with_cache_status(limit=limit, offset=offset, mode=mode)
+    response.headers["X-Cache"] = cache_status
+    return payload
 
 
 @app.get("/api/profile/me")

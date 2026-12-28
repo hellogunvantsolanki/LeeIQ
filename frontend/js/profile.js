@@ -365,19 +365,24 @@ function renderRecentPatchesFeed(recentRows, catalogMap, isSignedIn) {
     const title = row.problem_title || row.title || prob?.title || `Challenge #${pid}`;
     const diff = row.difficulty || prob?.difficulty || "";
     const rawMode = String(row.mode || "practice").toLowerCase();
-    const modeVal =
-      rawMode === "interview"
+    const isAiRow = rawMode === "ai" || pid >= 100000;
+    const modeVal = isAiRow
+      ? "ai"
+      : rawMode === "interview"
         ? "interview"
         : rawMode === "real_world"
           ? "real_world"
           : "practice";
-    const modeLabel =
-      modeVal === "interview"
+    const modeLabel = isAiRow
+      ? "AI · Unranked"
+      : modeVal === "interview"
         ? "Interview"
         : modeVal === "real_world"
           ? "Real World"
           : "Practice";
-    const modeClass = "bg-white/[0.05] text-zinc-300 border-white/[0.1]";
+    const modeClass = isAiRow
+      ? "bg-violet-500/15 text-violet-300 border-violet-500/30"
+      : "bg-white/[0.05] text-zinc-300 border-white/[0.1]";
     const diffClass = diff === "Very Easy"
       ? "bg-white/[0.04] text-zinc-400 border-white/[0.08]"
       : diff === "Easy"
@@ -430,7 +435,7 @@ function renderRecentPatchesFeed(recentRows, catalogMap, isSignedIn) {
         </div>
         <div class="flex items-center gap-3 text-xs text-zinc-400 tabular-nums shrink-0">
           ${elapsedSec ? `<span>⏱ ${escapeHtml(elapsedSec)}</span>` : ""}
-          ${xpVal > 0 ? `<span class="text-emerald-400 font-medium">+${xpVal} xp</span>` : ""}
+          ${isAiRow && statusVal === "passed" ? `<span class="text-violet-300/80 font-medium">0 XP</span>` : (xpVal > 0 ? `<span class="text-emerald-400 font-medium">+${xpVal} xp</span>` : "")}
           <span class="text-zinc-500">${escapeHtml(when)}</span>
         </div>
       </a>

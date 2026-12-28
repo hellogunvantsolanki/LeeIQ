@@ -25,15 +25,22 @@ CREATE TABLE IF NOT EXISTS public.user_profiles (
 );
 
 ALTER TABLE IF EXISTS public.user_profiles ADD COLUMN IF NOT EXISTS full_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE IF EXISTS public.user_profiles ADD COLUMN IF NOT EXISTS username TEXT;
 ALTER TABLE IF EXISTS public.user_profiles ALTER COLUMN username DROP NOT NULL;
+ALTER TABLE IF EXISTS public.user_profiles ADD COLUMN IF NOT EXISTS streak INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE IF EXISTS public.user_profiles ADD COLUMN IF NOT EXISTS max_streak INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE IF EXISTS public.user_profiles ADD COLUMN IF NOT EXISTS last_streak_date DATE;
+ALTER TABLE IF EXISTS public.user_profiles ADD COLUMN IF NOT EXISTS score INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE IF EXISTS public.user_profiles ADD COLUMN IF NOT EXISTS solves INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE IF EXISTS public.user_profiles ADD COLUMN IF NOT EXISTS tier TEXT NOT NULL DEFAULT 'free';
 ALTER TABLE IF EXISTS public.user_profiles ADD COLUMN IF NOT EXISTS avatar_url TEXT;
 ALTER TABLE IF EXISTS public.user_profiles ADD COLUMN IF NOT EXISTS github_username TEXT NOT NULL DEFAULT '';
 ALTER TABLE IF EXISTS public.user_profiles ADD COLUMN IF NOT EXISTS location TEXT NOT NULL DEFAULT '';
 ALTER TABLE IF EXISTS public.user_profiles ADD COLUMN IF NOT EXISTS bio TEXT NOT NULL DEFAULT '';
 ALTER TABLE IF EXISTS public.user_profiles ADD COLUMN IF NOT EXISTS portfolio_url TEXT NOT NULL DEFAULT '';
 ALTER TABLE IF EXISTS public.user_profiles ADD COLUMN IF NOT EXISTS preferred_language TEXT NOT NULL DEFAULT 'python';
+ALTER TABLE IF EXISTS public.user_profiles ADD COLUMN IF NOT EXISTS last_active TIMESTAMPTZ NOT NULL DEFAULT NOW();
+ALTER TABLE IF EXISTS public.user_profiles ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
 CREATE INDEX IF NOT EXISTS idx_user_profiles_score ON public.user_profiles (score DESC);
 
@@ -99,11 +106,33 @@ CREATE TABLE IF NOT EXISTS public.user_solves (
   best_grade TEXT NOT NULL DEFAULT 'Refactor',
   solved_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  PRIMARY KEY (user_id, problem_id)
+  PRIMARY KEY (user_id, mode, problem_id)
 );
 
 ALTER TABLE IF EXISTS public.user_solves ADD COLUMN IF NOT EXISTS mode TEXT NOT NULL DEFAULT 'practice';
 ALTER TABLE IF EXISTS public.user_solves ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
+-- Upgrade legacy PK (user_id, problem_id) -> (user_id, mode, problem_id) safely
+DO $$
+DECLARE
+  pk_name TEXT;
+  pk_cols TEXT[];
+BEGIN
+  SELECT c.conname, array_agg(a.attname::text ORDER BY k.ord)
+  INTO pk_name, pk_cols
+  FROM pg_constraint c
+  JOIN unnest(c.conkey) WITH ORDINALITY AS k(attnum, ord) ON true
+  JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.attnum
+  WHERE c.conrelid = 'public.user_solves'::regclass
+    AND c.contype = 'p'
+  GROUP BY c.conname;
+
+  IF pk_name IS NOT NULL AND pk_cols IS DISTINCT FROM ARRAY['user_id', 'mode', 'problem_id'] THEN
+    EXECUTE format('ALTER TABLE public.user_solves DROP CONSTRAINT %I;', pk_name);
+    ALTER TABLE public.user_solves ADD PRIMARY KEY (user_id, mode, problem_id);
+  END IF;
+END;
+$$;
 
 CREATE INDEX IF NOT EXISTS idx_user_solves_user_id
   ON public.user_solves (user_id);
@@ -256,18 +285,13 @@ CREATE TABLE IF NOT EXISTS public.ai_problems (
 );
 
 CREATE INDEX IF NOT EXISTS idx_ai_problems_cat_diff ON public.ai_problems (category, difficulty);
+CREATE INDEX IF NOT EXISTS idx_ai_problems_cat_diff_lang_id ON public.ai_problems (category, difficulty, language, id);
 
 ALTER TABLE IF EXISTS public.ai_problems ENABLE ROW LEVEL SECURITY;
 
+-- Hidden test_cases & hint must never be readable via the public anon key; FastAPI serves via service_role.
 REVOKE ALL ON TABLE public.ai_problems FROM anon, authenticated;
-GRANT SELECT ON TABLE public.ai_problems TO anon, authenticated;
-
 DROP POLICY IF EXISTS "Public read access for ai_problems" ON public.ai_problems;
-CREATE POLICY "Public read access for ai_problems"
-  ON public.ai_problems
-  FOR SELECT
-  TO anon, authenticated
-  USING (true);
 
 CREATE TABLE IF NOT EXISTS public.user_seen_ai_problems (
   user_id UUID NOT NULL,
@@ -336,57 +360,70 @@ DELETE FROM public.user_profiles
 WHERE id::text LIKE '00000000-0000-0000-0000-%'
    OR LOWER(TRIM(username)) IN ('activitytester', 'consistencytester', 'streaktester');
 
-WITH dedup_pair_xp AS (
+WITH curated_pair_xp AS (
   SELECT
     user_id,
     mode,
     problem_id,
-    MAX(pts) AS pair_xp,
-    MAX(solved_ts) AS latest_ts
+    MAX(pts) AS pair_xp
   FROM (
     SELECT
       user_id,
       COALESCE(mode, 'practice') AS mode,
       problem_id,
-      GREATEST(0, COALESCE(best_points, 0)) AS pts,
-      solved_at AS solved_ts
+      GREATEST(0, COALESCE(best_points, 0)) AS pts
     FROM public.user_solves
+    WHERE COALESCE(mode, 'practice') <> 'ai'
+      AND problem_id < 100001
     UNION ALL
     SELECT
       user_id,
       COALESCE(mode, 'practice') AS mode,
       problem_id,
-      GREATEST(0, COALESCE(xp_awarded, 0)) AS pts,
-      created_at AS solved_ts
+      GREATEST(0, COALESCE(xp_awarded, 0)) AS pts
     FROM public.user_submissions
     WHERE status = 'passed'
+      AND COALESCE(mode, 'practice') <> 'ai'
+      AND problem_id < 100001
       AND COALESCE(xp_awarded, 0) > 0
   ) raw_pts
   GROUP BY user_id, mode, problem_id
 ),
-user_totals AS (
+ranked_totals AS (
   SELECT
     user_id,
     COALESCE(SUM(pair_xp), 0)::INTEGER AS total_xp,
-    COUNT(*)::INTEGER AS total_solved,
-    MAX((latest_ts AT TIME ZONE 'Asia/Kolkata')::DATE) AS last_ist_date
-  FROM dedup_pair_xp
+    COUNT(*)::INTEGER AS total_solved
+  FROM curated_pair_xp
+  GROUP BY user_id
+),
+activity_dates AS (
+  -- Daily streak activity includes ALL verified passed submissions (INCLUDING unranked mode='ai' with xp_awarded=0)
+  SELECT
+    user_id,
+    MAX((ts AT TIME ZONE 'Asia/Kolkata')::DATE) AS last_ist_date
+  FROM (
+    SELECT user_id, solved_at AS ts FROM public.user_solves
+    UNION ALL
+    SELECT user_id, created_at AS ts FROM public.user_submissions WHERE status = 'passed'
+  ) all_passes
   GROUP BY user_id
 ),
 ist_active AS (
   SELECT
-    ut.user_id,
-    ut.total_xp,
-    ut.total_solved,
-    ut.last_ist_date,
+    COALESCE(rt.user_id, ad.user_id) AS user_id,
+    COALESCE(rt.total_xp, 0)::INTEGER AS total_xp,
+    COALESCE(rt.total_solved, 0)::INTEGER AS total_solved,
+    ad.last_ist_date,
     CASE
-      WHEN ut.last_ist_date IN (
+      WHEN ad.last_ist_date IN (
         (NOW() AT TIME ZONE 'Asia/Kolkata')::DATE,
         ((NOW() AT TIME ZONE 'Asia/Kolkata')::DATE - 1)
       ) THEN 1
       ELSE 0
     END AS min_active_streak
-  FROM user_totals ut
+  FROM activity_dates ad
+  FULL OUTER JOIN ranked_totals rt ON rt.user_id = ad.user_id
 )
 UPDATE public.user_profiles up
 SET
@@ -400,7 +437,7 @@ SET
   last_streak_date = COALESCE(up.last_streak_date, ia.last_ist_date),
   last_active = NOW()
 FROM ist_active ia
-WHERE up.id = ia.user_id
+WHERE up.id::text = ia.user_id::text
   AND (
     COALESCE(up.score, 0) < ia.total_xp
     OR COALESCE(up.solves, 0) < ia.total_solved
@@ -476,3 +513,71 @@ CREATE POLICY "Allow contact form submissions"
     AND char_length(TRIM(subject)) BETWEEN 1 AND 200
     AND char_length(TRIM(message)) BETWEEN 1 AND 2000
   );
+
+-- ─── 11. SHARED AI PROBLEM POOL ATOMIC RPC ──────────────────────────────────────
+CREATE OR REPLACE FUNCTION public.get_next_unseen_ai_problem(
+  p_user_id UUID,
+  p_category TEXT DEFAULT NULL,
+  p_difficulty TEXT DEFAULT NULL,
+  p_language TEXT DEFAULT NULL
+)
+RETURNS SETOF public.ai_problems
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_cat TEXT;
+  v_diff TEXT;
+  v_lang TEXT;
+  v_problem public.ai_problems%ROWTYPE;
+BEGIN
+  IF p_user_id IS NULL THEN
+    RETURN;
+  END IF;
+
+  v_cat := NULLIF(TRIM(COALESCE(p_category, '')), '');
+  IF v_cat IS NOT NULL AND LOWER(v_cat) IN ('all', 'any', 'random') THEN
+    v_cat := NULL;
+  END IF;
+
+  v_diff := NULLIF(TRIM(COALESCE(p_difficulty, '')), '');
+  IF v_diff IS NOT NULL AND LOWER(v_diff) IN ('all', 'any', 'random') THEN
+    v_diff := NULL;
+  END IF;
+
+  v_lang := NULLIF(TRIM(COALESCE(p_language, '')), '');
+  IF v_lang IS NOT NULL AND LOWER(v_lang) IN ('all', 'any', 'random') THEN
+    v_lang := NULL;
+  END IF;
+
+  PERFORM pg_advisory_xact_lock(hashtext(p_user_id::text));
+
+  SELECT a.*
+  INTO v_problem
+  FROM public.ai_problems a
+  WHERE (v_cat IS NULL OR LOWER(TRIM(a.category)) = LOWER(TRIM(v_cat)))
+    AND (v_diff IS NULL OR LOWER(TRIM(a.difficulty)) = LOWER(TRIM(v_diff)))
+    AND (v_lang IS NULL OR LOWER(TRIM(a.language)) = LOWER(TRIM(v_lang)))
+    AND NOT EXISTS (
+      SELECT 1
+      FROM public.user_seen_ai_problems s
+      WHERE s.user_id = p_user_id
+        AND s.problem_id = a.id
+    )
+  ORDER BY a.id ASC
+  LIMIT 1;
+
+  IF FOUND THEN
+    INSERT INTO public.user_seen_ai_problems (user_id, problem_id)
+    VALUES (p_user_id, v_problem.id)
+    ON CONFLICT (user_id, problem_id) DO NOTHING;
+    RETURN NEXT v_problem;
+  END IF;
+
+  RETURN;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.get_next_unseen_ai_problem(UUID, TEXT, TEXT, TEXT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.get_next_unseen_ai_problem(UUID, TEXT, TEXT, TEXT) TO service_role;

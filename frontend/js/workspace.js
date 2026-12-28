@@ -763,18 +763,40 @@ function renderProblemSequence() {
   }
 
   const progEl = document.getElementById("seq-progress");
+  const prevBtn = document.getElementById("btn-prev-problem");
+  const nextBtn = document.getElementById("btn-next-problem");
+  const isAiActive = Boolean(
+    currentProblem &&
+      (currentProblem.is_ai_problem ||
+        currentProblem.unranked ||
+        Number(currentProblem.id) >= 100000),
+  );
+  if (isAiActive) {
+    if (progEl) {
+      progEl.textContent = "AI Sandbox · Unranked";
+    }
+    if (prevBtn) {
+      prevBtn.disabled = true;
+      prevBtn.classList.add("hidden");
+    }
+    if (nextBtn) {
+      nextBtn.disabled = true;
+      nextBtn.classList.add("hidden");
+    }
+    return;
+  }
   const idx = activeIdx;
   const total = list.length;
   if (progEl) {
     progEl.textContent = total > 0 ? `${idx + 1} / ${total}` : "0 / 0";
   }
 
-  const prevBtn = document.getElementById("btn-prev-problem");
-  const nextBtn = document.getElementById("btn-next-problem");
   if (prevBtn) {
+    prevBtn.classList.remove("hidden");
     prevBtn.disabled = total <= 1 || idx <= 0;
   }
   if (nextBtn) {
+    nextBtn.classList.remove("hidden");
     nextBtn.disabled = total <= 1 || idx >= total - 1;
   }
 }
@@ -1502,6 +1524,14 @@ function jumpToProblemById(id) {
 window.jumpToProblemById = jumpToProblemById;
 
 function loadNextProblem() {
+  if (
+    currentProblem &&
+    (currentProblem.is_ai_problem ||
+      currentProblem.unranked ||
+      Number(currentProblem.id) >= 100000)
+  ) {
+    return;
+  }
   if (problemSequence.length > 0) {
     const idx = getResolvedSequenceIndex(problemSequence);
     if (idx + 1 < problemSequence.length) {
@@ -1516,6 +1546,14 @@ function loadNextProblem() {
 window.loadNextProblem = loadNextProblem;
 
 function loadPrevProblem() {
+  if (
+    currentProblem &&
+    (currentProblem.is_ai_problem ||
+      currentProblem.unranked ||
+      Number(currentProblem.id) >= 100000)
+  ) {
+    return;
+  }
   if (problemSequence.length > 0) {
     const idx = getResolvedSequenceIndex(problemSequence);
     if (idx - 1 >= 0) {
@@ -1800,7 +1838,9 @@ function syncProblemUrl(problemId) {
 }
 
 function getSeenAiIdsKey() {
-  return `lintiq_seen_ai_ids_${currentUser?.id || "guest"}`;
+  return currentUser?.id
+    ? `lintiq_seen_ai_ids_${currentUser.id}`
+    : "lintiq_guest_seen_ai_ids_v1";
 }
 
 function getLocalSeenAiIds() {
@@ -3425,6 +3465,16 @@ function renderProblem(problem, customConsoleMsg = null) {
   document.getElementById("problem-category").textContent =
     problem.category || "General";
 
+  const aiUnrankedBadge = document.getElementById("ai-unranked-badge");
+  if (aiUnrankedBadge) {
+    const isAiUnranked = Boolean(
+      problem.is_ai_problem ||
+      problem.unranked ||
+      Number(problem.id) >= 100000,
+    );
+    aiUnrankedBadge.classList.toggle("hidden", !isAiUnranked);
+  }
+
   const sectorEl = document.getElementById("problem-sector");
   if (sectorEl) {
     const showSector = Boolean(
@@ -4027,98 +4077,133 @@ async function submitPatch() {
       updateSharePatchButtonState();
       updateAnalyzePatchButtonState();
       const activeModeForSolved = getWorkspaceMode();
-      const solvedPidNum = Number(currentProblem.id);
-      if (Number.isFinite(solvedPidNum)) {
-        cloudSolvedIdsByMode[activeModeForSolved]?.add(solvedPidNum);
-        const seqEntry = Array.isArray(problemSequence)
-          ? problemSequence.find((p) => Number(p.id) === solvedPidNum)
-          : null;
-        if (seqEntry) seqEntry.solved = true;
-        renderDrawerRows(getFilteredDrawerList());
-        renderProblemSequence();
-      }
-      const grade = pm ? pm.grade : "Refactor";
-      const runtimeMs = pm ? pm.runtime_ms : result.runtime_ms || null;
-
-      const solvedMap = getSolvedMap();
-      const pidKey = String(currentProblem.id);
-      const prevRecord = solvedMap[pidKey];
-
-      let pointsEarned = Number(
-        result.xp_awarded ?? result.profile?.points_earned ?? 0,
+      const isAiUnrankedPass = Boolean(
+        result.unranked ||
+        result.is_ai_problem ||
+        Number(currentProblem.id) >= 100000,
       );
-      let solveNote = result.profile?.already_solved
-        ? " (Already solved — 0 duplicate XP)"
-        : "";
 
-      if (result.profile) {
-        streak = Number(
-          result.profile.current_streak ?? result.profile.streak ?? 0,
-        );
-        score = Number(
-          result.profile.total_xp ?? result.profile.score ?? score ?? 0,
-        );
-        solves = Number(
-          result.profile.total_solved ?? result.profile.solves ?? solves ?? 0,
-        );
-        const { todayStr } =
-          typeof getIstDateKeys === "function"
-            ? getIstDateKeys()
-            : { todayStr: "" };
-        if (result.profile.last_streak_date || todayStr) {
-          localStorage.setItem(
-            "lintiq_last_streak_date",
-            String(result.profile.last_streak_date || todayStr),
+      if (isAiUnrankedPass) {
+        if (result.profile) {
+          streak = Number(
+            result.profile.current_streak ?? result.profile.streak ?? streak ?? 0,
           );
+          const { todayStr } =
+            typeof getIstDateKeys === "function"
+              ? getIstDateKeys()
+              : { todayStr: "" };
+          if (result.profile.last_streak_date || todayStr) {
+            localStorage.setItem(
+              "lintiq_last_streak_date",
+              String(result.profile.last_streak_date || todayStr),
+            );
+          }
+          if (result.profile.max_streak !== undefined) {
+            localStorage.setItem(
+              "lintiq_max_streak",
+              String(result.profile.max_streak),
+            );
+          }
+          if (typeof updateHeaderStats === "function") {
+            updateHeaderStats();
+          }
         }
-        if (result.profile.max_streak !== undefined) {
-          localStorage.setItem(
-            "lintiq_max_streak",
-            String(result.profile.max_streak),
-          );
-        }
-        solvedMap[pidKey] = {
-          bestPoints: Math.max(prevRecord?.bestPoints || 0, pointsEarned),
-          bestGrade: grade,
-        };
-        saveSolvedMap(solvedMap);
-      }
-
-      const hasDailyBonus =
-        Number(result.xp_multiplier || 1) === 2 || Boolean(result.daily_bonus);
-      const dailyBonusNote = hasDailyBonus ? " | 2x Daily XP Applied!" : "";
-      if (hasDailyBonus && dailyChallengeDateUtc) {
-        try {
-          localStorage.setItem(
-            `lintiq_daily_done_${getWorkspaceMode()}_${dailyChallengeDateUtc}`,
-            String(currentProblem.id),
-          );
-        } catch (_) {}
-      }
-
-      const formattedElapsed = formatShareDuration(serverElapsed);
-      if (pm) {
-        const icon = getGradeIcon(pm.grade);
-        const multLabel = pm.multiplier > 1 ? ` (${pm.multiplier}x)` : "";
-        const summaryLine = `✓ PASSED | ${icon} ${pm.grade} Patch (+${pm.lines_added} -${pm.lines_removed} lines) | ⚡ ${pm.runtime_ms}ms | +${pointsEarned} pts${multLabel}${solveNote}${dailyBonusNote}`;
-        consoleEl.textContent = `${summaryLine}\nCleared in ${formattedElapsed} — ${result.message || ""}`;
-
-        lastDiffCardText = buildDiffCardMarkdown(
-          currentProblem,
-          pm,
-          pointsEarned,
-          serverElapsed,
-        );
-        const copyBtn = ensureCopyDiffButton();
-        if (copyBtn) {
-          copyBtn.classList.remove("hidden");
-        }
+        consoleEl.textContent = `✓ Passed · Streak & Heatmap Updated (Unranked AI Mode — 0 XP)\n${result.message || ""}`;
       } else {
-        consoleEl.textContent = `Cleared in ${formattedElapsed}! (+${pointsEarned} Points${solveNote}${dailyBonusNote})\n${result.message || ""}`;
-      }
+        const solvedPidNum = Number(currentProblem.id);
+        if (Number.isFinite(solvedPidNum)) {
+          cloudSolvedIdsByMode[activeModeForSolved]?.add(solvedPidNum);
+          const seqEntry = Array.isArray(problemSequence)
+            ? problemSequence.find((p) => Number(p.id) === solvedPidNum)
+            : null;
+          if (seqEntry) seqEntry.solved = true;
+          renderDrawerRows(getFilteredDrawerList());
+          renderProblemSequence();
+        }
+        const grade = pm ? pm.grade : "Refactor";
+        const runtimeMs = pm ? pm.runtime_ms : result.runtime_ms || null;
 
-      if (hasDailyBonus && typeof showToast === "function") {
-        showToast("2x Daily XP Applied!", "success");
+        const solvedMap = getSolvedMap();
+        const pidKey = String(currentProblem.id);
+        const prevRecord = solvedMap[pidKey];
+
+        let pointsEarned = Number(
+          result.xp_awarded ?? result.profile?.points_earned ?? 0,
+        );
+        let solveNote =
+          result.already_solved || result.profile?.already_solved
+            ? " (Already solved — 0 duplicate XP)"
+            : "";
+
+        if (result.profile) {
+          streak = Number(
+            result.profile.current_streak ?? result.profile.streak ?? 0,
+          );
+          score = Number(
+            result.profile.total_xp ?? result.profile.score ?? score ?? 0,
+          );
+          solves = Number(
+            result.profile.total_solved ?? result.profile.solves ?? solves ?? 0,
+          );
+          const { todayStr } =
+            typeof getIstDateKeys === "function"
+              ? getIstDateKeys()
+              : { todayStr: "" };
+          if (result.profile.last_streak_date || todayStr) {
+            localStorage.setItem(
+              "lintiq_last_streak_date",
+              String(result.profile.last_streak_date || todayStr),
+            );
+          }
+          if (result.profile.max_streak !== undefined) {
+            localStorage.setItem(
+              "lintiq_max_streak",
+              String(result.profile.max_streak),
+            );
+          }
+          solvedMap[pidKey] = {
+            bestPoints: Math.max(prevRecord?.bestPoints || 0, pointsEarned),
+            bestGrade: grade,
+          };
+          saveSolvedMap(solvedMap);
+        }
+
+        const hasDailyBonus =
+          Number(result.xp_multiplier || 1) === 2 || Boolean(result.daily_bonus);
+        const dailyBonusNote = hasDailyBonus ? " | 2x Daily XP Applied!" : "";
+        if (hasDailyBonus && dailyChallengeDateUtc) {
+          try {
+            localStorage.setItem(
+              `lintiq_daily_done_${getWorkspaceMode()}_${dailyChallengeDateUtc}`,
+              String(currentProblem.id),
+            );
+          } catch (_) {}
+        }
+
+        const formattedElapsed = formatShareDuration(serverElapsed);
+        if (pm) {
+          const icon = getGradeIcon(pm.grade);
+          const multLabel = pm.multiplier > 1 ? ` (${pm.multiplier}x)` : "";
+          const summaryLine = `✓ PASSED | ${icon} ${pm.grade} Patch (+${pm.lines_added} -${pm.lines_removed} lines) | ⚡ ${pm.runtime_ms}ms | +${pointsEarned} pts${multLabel}${solveNote}${dailyBonusNote}`;
+          consoleEl.textContent = `${summaryLine}\nCleared in ${formattedElapsed} — ${result.message || ""}`;
+
+          lastDiffCardText = buildDiffCardMarkdown(
+            currentProblem,
+            pm,
+            pointsEarned,
+            serverElapsed,
+          );
+          const copyBtn = ensureCopyDiffButton();
+          if (copyBtn) {
+            copyBtn.classList.remove("hidden");
+          }
+        } else {
+          consoleEl.textContent = `Cleared in ${formattedElapsed}! (+${pointsEarned} Points${solveNote}${dailyBonusNote})\n${result.message || ""}`;
+        }
+
+        if (hasDailyBonus && typeof showToast === "function") {
+          showToast("2x Daily XP Applied!", "success");
+        }
       }
 
       const rwPostPanel = document.getElementById(
@@ -4590,26 +4675,31 @@ async function generateAIChallenge(options = {}) {
         ? selectedDifficulty
         : "Medium";
     params.set("difficulty", targetDiff);
-    if (currentUser?.id) {
-      params.set("user_id", currentUser.id);
-    }
 
-    const seenIds = getLocalSeenAiIds();
-    if (seenIds.length > 0) {
-      params.set("exclude_ids", seenIds.slice(-80).join(","));
+    if (!currentUser?.id) {
+      const seenIds = getLocalSeenAiIds();
+      if (seenIds.length > 0) {
+        params.set("exclude_ids", seenIds.slice(-80).join(","));
+      }
     }
 
     const query = params.toString() ? `?${params.toString()}` : "";
     const res = await wsFetch(
       `${API}/generate-ai-problem${query}`,
       { method: "POST" },
-      { requireAuth: true },
+      { requireAuth: false },
     );
     if (res.status === 401) {
+      let authErrMsg =
+        "You've solved all cached AI bugs for this filter! Sign in to generate a fresh AI challenge.";
+      try {
+        const errPayload = await res.json();
+        if (errPayload?.detail) authErrMsg = String(errPayload.detail);
+      } catch (_) {}
       if (outEl) {
-        outEl.textContent = "🔒 Sign in required to generate AI bugs.";
+        outEl.textContent = `🔒 ${authErrMsg}`;
       }
-      promptSignInForAiFeature("Sign in required to generate AI bugs.");
+      promptSignInForAiFeature(authErrMsg);
       if (shouldFallbackToCatalog) {
         const unsolvedIdx = problemSequence.findIndex((p) => !p.solved);
         const fallbackIdx = unsolvedIdx !== -1 ? unsolvedIdx : 0;
@@ -4661,8 +4751,13 @@ async function generateAIChallenge(options = {}) {
 
     recordLocalSeenAiId(data.id);
 
-    const speedNote =
-      data.source === "ai_pool" ? "Instant AI Pool" : "Freshly Synthesized";
+    const isPoolHit =
+      data.pool_source === "pool" ||
+      data.source === "ai_pool" ||
+      data.source === "ai_pool_fallback";
+    const speedNote = isPoolHit
+      ? "Shared Pool · Unranked (Streak Only)"
+      : "Freshly Synthesized · Unranked (Streak Only)";
     renderProblem(
       data,
       `AI Challenge ${data.id} (${data.title}) ready [${speedNote}]! Click inside the editor to hunt the bug.`,
