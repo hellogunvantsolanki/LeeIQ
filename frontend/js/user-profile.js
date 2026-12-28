@@ -88,8 +88,12 @@ async function loadViewerContext() {
   try {
     const tasks = [];
     if (currentSession?.access_token) {
+      const doFetch =
+        typeof window.authenticatedFetch === "function"
+          ? window.authenticatedFetch
+          : fetch;
       tasks.push(
-        fetch(`${API}/profile/${encodeURIComponent(currentUser.id)}`, {
+        doFetch(`${API}/profile/${encodeURIComponent(currentUser.id)}`, {
           headers: { Authorization: `Bearer ${currentSession.access_token}` },
         })
           .then(r => (r.ok ? r.json() : null))
@@ -155,7 +159,11 @@ async function loadViewerContext() {
 }
 
 function renderHeroSection(profile) {
-  const displayName = profile.display_name || "Engineer";
+  const displayName = profile.full_name || profile.display_name || profile.username || "Engineer";
+  const formattedHandle =
+    typeof window.formatUserHandle === "function"
+      ? window.formatUserHandle(profile.username)
+      : "";
   const initials = profile.initials || getInitials(displayName);
   const rankNum = Number(profile.rank || 1);
   const scoreNum = Number(profile.score || 0);
@@ -170,6 +178,7 @@ function renderHeroSection(profile) {
   const avatarEl = document.getElementById("up-avatar-box");
   const rankBadgeEl = document.getElementById("up-rank-badge");
   const nameEl = document.getElementById("up-display-name");
+  const handleEl = document.getElementById("up-username");
   const rankPillEl = document.getElementById("up-rank-pill");
   const metaRowEl = document.getElementById("up-meta-row");
   const deltaRowEl = document.getElementById("up-delta-row");
@@ -184,6 +193,15 @@ function renderHeroSection(profile) {
   }
   if (rankBadgeEl) rankBadgeEl.textContent = `#${rankNum}`;
   if (nameEl) nameEl.textContent = displayName;
+  if (handleEl) {
+    if (formattedHandle) {
+      handleEl.textContent = formattedHandle;
+      handleEl.classList.remove("hidden");
+    } else {
+      handleEl.textContent = "";
+      handleEl.classList.add("hidden");
+    }
+  }
   if (rankPillEl) {
     rankPillEl.textContent = `#${rankNum} Global · ${profile.tier || "Bug Hunter I"}`;
   }

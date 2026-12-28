@@ -33,7 +33,11 @@ async function loadLeaderboardPage() {
 
     if (currentUser?.id && currentSession?.access_token) {
       try {
-        const meRes = await fetch(`${API}/api/profile/me`, {
+        const doFetch =
+          typeof window.authenticatedFetch === "function"
+            ? window.authenticatedFetch
+            : fetch;
+        const meRes = await doFetch(`${API}/api/profile/me`, {
           cache: "no-store",
           headers: { Authorization: `Bearer ${currentSession.access_token}` },
         });
@@ -76,12 +80,33 @@ async function loadLeaderboardPage() {
     seasonInfo.textContent = `Showing top ${leaders.length} of ${totalRanked.toLocaleString()} verified engineers ranked by Total XP.`;
   }
 
+  const formatHandle = (rawHandle) => {
+    if (typeof window.formatUserHandle === "function") {
+      return window.formatUserHandle(rawHandle);
+    }
+    const clean = String(rawHandle ?? "").trim().replace(/^@+/, "");
+    if (!clean || clean.toLowerCase() === "null" || clean.toLowerCase() === "undefined" || clean.toLowerCase() === "engineer") {
+      return "";
+    }
+    return /^[a-zA-Z0-9_-]{3,20}$/.test(clean) ? `@${clean}` : "";
+  };
+
   // Render Logged-in User Rank Bar (authoritative server stats only)
   if (userRankBar) {
     if (currentUser?.id) {
       const uid = currentUser.id;
       const myRow = leaders.find((p) => (p.user_id || p.id) === uid);
-      const myName = myAuthoritativeProfile?.username || myRow?.username || getDisplayUsername(currentUser);
+      const myName =
+        myAuthoritativeProfile?.full_name ||
+        myAuthoritativeProfile?.display_name ||
+        myRow?.full_name ||
+        myRow?.display_name ||
+        myAuthoritativeProfile?.username ||
+        myRow?.username ||
+        getDisplayUsername(currentUser);
+      const myHandle =
+        formatHandle(myAuthoritativeProfile?.username || myRow?.username) ||
+        (typeof window.getSavedUserHandle === "function" ? window.getSavedUserHandle(currentUser) : "");
       const serverRank = myAuthoritativeProfile?.rank ?? myRow?.rank ?? null;
       const myRankLabel = serverRank ? `#${serverRank}` : "Unranked";
       const myScore = Number(myAuthoritativeProfile?.total_xp ?? myAuthoritativeProfile?.score ?? myRow?.total_xp ?? myRow?.score ?? 0);
@@ -99,7 +124,11 @@ async function loadLeaderboardPage() {
           </div>
           <div>
             <div class="text-xs font-medium text-zinc-400">Your Standing</div>
-            <div class="text-sm font-semibold text-white">${escapeHtml(myName)} <span class="text-emerald-400 tabular-nums ml-1">${escapeHtml(myRankLabel)}</span></div>
+            <div class="text-sm font-semibold text-white flex items-center gap-1.5 flex-wrap">
+              <span>${escapeHtml(myName)}</span>
+              ${myHandle ? `<span class="text-xs font-mono font-normal text-zinc-400">${escapeHtml(myHandle)}</span>` : ""}
+              <span class="text-emerald-400 tabular-nums">${escapeHtml(myRankLabel)}</span>
+            </div>
           </div>
         </div>
         <div class="flex items-center gap-6 text-xs tabular-nums flex-wrap">
@@ -134,7 +163,8 @@ async function loadLeaderboardPage() {
 
     podiumEl.innerHTML = leaders.slice(0, 3).map((player, idx) => {
       const style = podiumColors[idx];
-      const name = player.display_name || player.username || "Engineer";
+      const name = player.full_name || player.display_name || player.username || "Engineer";
+      const handle = formatHandle(player.username);
       const profileKey = player.user_id || player.id || name;
       const safeUserParam = encodeURIComponent(profileKey).replace(/'/g, "%27");
       const profileHref = `user-profile.html?user=${safeUserParam}`;
@@ -163,6 +193,7 @@ async function loadLeaderboardPage() {
             </div>
             <div class="min-w-0">
               <div class="text-base font-semibold tracking-[-0.01em] text-white group-hover:text-emerald-300 transition truncate">${escapeHtml(name)}</div>
+              ${handle ? `<div class="text-xs font-mono text-zinc-400 truncate">${escapeHtml(handle)}</div>` : ""}
               <div class="text-xs text-zinc-400 tabular-nums mt-0.5">${streakVal} streak · ${totalSolved} solved (${pracSolved}P / ${intSolved}I / ${rwSolved}RW)</div>
             </div>
           </div>
@@ -179,7 +210,8 @@ async function loadLeaderboardPage() {
   if (rowsEl) {
     rowsEl.innerHTML = leaders.map((player, idx) => {
       const rank = Number(player.rank || (idx + 1));
-      const name = player.display_name || player.username || "Engineer";
+      const name = player.full_name || player.display_name || player.username || "Engineer";
+      const handle = formatHandle(player.username);
       const profileKey = player.user_id || player.id || name;
       const safeUserParam = encodeURIComponent(profileKey).replace(/'/g, "%27");
       const profileHref = `user-profile.html?user=${safeUserParam}`;
@@ -204,6 +236,7 @@ async function loadLeaderboardPage() {
                 ${rowAvatarHtml}
               </span>
               <a href="${escapeHtml(profileHref)}" onclick="event.stopPropagation()" class="font-medium text-zinc-100 group-hover:text-white transition truncate">${escapeHtml(name)}</a>
+              ${handle ? `<span class="text-xs font-mono text-zinc-400 truncate">${escapeHtml(handle)}</span>` : ""}
               ${isMe ? '<span class="text-[11px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-medium shrink-0">You</span>' : ""}
             </div>
           </td>

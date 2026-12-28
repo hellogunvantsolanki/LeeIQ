@@ -463,7 +463,7 @@
     });
   }
 
-  // Keep navbar auth UI synced immediately on every page load and auth state change
+  // Keep navbar auth UI synced via validated initAuth() + Supabase onAuthStateChange
   if (window.supabaseClient?.auth) {
     const syncNavbarAuth = (session) => {
       const user = session?.user || null;
@@ -473,10 +473,14 @@
         window.updateAuthUI(user);
       }
     };
-    window.supabaseClient.auth
-      .getSession()
-      .then(({ data }) => syncNavbarAuth(data?.session || null))
-      .catch(() => {});
+    if (typeof window.initAuth === "function") {
+      Promise.resolve(window.initAuth()).catch(() => {});
+    } else {
+      window.supabaseClient.auth
+        .getSession()
+        .then(({ data }) => syncNavbarAuth(data?.session || null))
+        .catch(() => {});
+    }
     window.supabaseClient.auth.onAuthStateChange((_event, session) => {
       syncNavbarAuth(session || null);
     });

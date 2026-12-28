@@ -618,8 +618,16 @@ async function saveUserProfile(event) {
   }
 
   const verifiedEmail = currentUser?.email || "";
+  let cachedUsername = "";
+  try {
+    const existingSaved = JSON.parse(localStorage.getItem(getProfileStorageKey()) || "null");
+    if (existingSaved && typeof existingSaved.username === "string") {
+      cachedUsername = existingSaved.username;
+    }
+  } catch (_) {}
   const payload = {
     ...validation.cleaned,
+    username: validation.cleaned.username || cachedUsername || "",
     email: verifiedEmail
   };
 
@@ -632,7 +640,11 @@ async function saveUserProfile(event) {
 
   if (currentUser?.id && currentSession?.access_token && typeof API === "string") {
     try {
-      const res = await fetch(`${API}/api/profile/me`, {
+      const doFetch =
+        typeof window.authenticatedFetch === "function"
+          ? window.authenticatedFetch
+          : fetch;
+      const res = await doFetch(`${API}/api/profile/me`, {
         method: "PUT",
         headers: {
           "Content-Type": "application/json",
@@ -640,6 +652,7 @@ async function saveUserProfile(event) {
         },
         body: JSON.stringify({
           full_name: payload.full_name,
+          ...(payload.username ? { username: payload.username } : {}),
           github_username: payload.github,
           location: payload.location,
           bio: payload.bio,
@@ -1173,6 +1186,22 @@ function showSolveComplexityPop(payload) {
   if (runtimeEl) {
     runtimeEl.textContent =
       typeof data.runtimeMs === "number" && data.runtimeMs > 0 ? `${data.runtimeMs}ms` : "<1ms";
+  }
+
+  const solveTimeEl = document.getElementById("complexity-solve-time");
+  if (solveTimeEl) {
+    const secs = Number(data.solveSeconds);
+    if (Number.isFinite(secs) && secs > 0) {
+      const formatted =
+        typeof window.formatDuration === "function"
+          ? window.formatDuration(secs)
+          : `${Math.round(secs)}s`;
+      solveTimeEl.textContent = `Solved in ${formatted}`;
+      solveTimeEl.classList.remove("hidden");
+    } else {
+      solveTimeEl.textContent = "";
+      solveTimeEl.classList.add("hidden");
+    }
   }
 
   const spaceEl = document.getElementById("complexity-stat-space");

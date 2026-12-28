@@ -28,6 +28,9 @@ backend/.env
 *.jsonl
 backend/prewarm*
 backend/*.bak
+backend/scripts/swebench_candidates.json
+backend/scripts/staged_real_world_bugs.json
+backend/scripts/swebench_processed.json
 *.db-wal
 *.db-shm
 *.db-journal

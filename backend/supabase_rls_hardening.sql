@@ -11,7 +11,8 @@
 -- ─── 1. PUBLIC.USER_PROFILES (Scores, Streaks & Rank) ─────────────────────────
 CREATE TABLE IF NOT EXISTS public.user_profiles (
   id UUID PRIMARY KEY,
-  username TEXT NOT NULL DEFAULT 'Engineer',
+  full_name TEXT NOT NULL DEFAULT '',
+  username TEXT,
   streak INTEGER NOT NULL DEFAULT 0,
   max_streak INTEGER NOT NULL DEFAULT 0,
   last_streak_date DATE,
@@ -23,6 +24,8 @@ CREATE TABLE IF NOT EXISTS public.user_profiles (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE IF EXISTS public.user_profiles ADD COLUMN IF NOT EXISTS full_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE IF EXISTS public.user_profiles ALTER COLUMN username DROP NOT NULL;
 ALTER TABLE IF EXISTS public.user_profiles ADD COLUMN IF NOT EXISTS max_streak INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE IF EXISTS public.user_profiles ADD COLUMN IF NOT EXISTS last_streak_date DATE;
 ALTER TABLE IF EXISTS public.user_profiles ADD COLUMN IF NOT EXISTS avatar_url TEXT;
@@ -403,4 +406,73 @@ WHERE up.id = ia.user_id
     OR COALESCE(up.solves, 0) < ia.total_solved
     OR (ia.min_active_streak > 0 AND COALESCE(up.streak, 0) < ia.min_active_streak)
     OR up.last_streak_date IS NULL
+  );
+
+-- ─── 9. USERNAME / FULL_NAME BACKFILL & CASE-INSENSITIVE UNIQUE HANDLE INDEX ──
+UPDATE public.user_profiles
+SET full_name = COALESCE(NULLIF(TRIM(username), ''), 'Engineer')
+WHERE COALESCE(TRIM(full_name), '') = '';
+
+-- Clear legacy non-handle username values (e.g., spaces or generic 'Engineer') so legacy
+-- profiles fall back cleanly to full_name without breaking handle uniqueness.
+UPDATE public.user_profiles
+SET username = NULL
+WHERE username IS NOT NULL
+  AND (
+    TRIM(username) = ''
+    OR username !~ '^[a-zA-Z0-9_-]{3,20}$'
+    OR LOWER(TRIM(username)) = 'engineer'
+  );
+
+-- Deduplicate any pre-existing case-insensitive handle collisions (keep highest-score/oldest owner)
+WITH ranked_handles AS (
+  SELECT
+    id,
+    ROW_NUMBER() OVER (
+      PARTITION BY LOWER(username)
+      ORDER BY COALESCE(score, 0) DESC, created_at ASC, id ASC
+    ) AS rn
+  FROM public.user_profiles
+  WHERE username IS NOT NULL
+)
+UPDATE public.user_profiles up
+SET username = NULL
+FROM ranked_handles rh
+WHERE up.id = rh.id
+  AND rh.rn > 1;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_user_profiles_username_lower
+  ON public.user_profiles (LOWER(username))
+  WHERE username IS NOT NULL;
+
+-- ─── 10. PUBLIC.CONTACT_MESSAGES (Support & Bug Report Submissions) ──────────
+CREATE TABLE IF NOT EXISTS public.contact_messages (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+  name TEXT NOT NULL,
+  email TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  message TEXT NOT NULL CHECK (char_length(message) BETWEEN 1 AND 2000),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_contact_messages_created_at
+  ON public.contact_messages (created_at DESC);
+
+ALTER TABLE IF EXISTS public.contact_messages ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL ON TABLE public.contact_messages FROM anon, authenticated;
+GRANT INSERT ON TABLE public.contact_messages TO anon, authenticated;
+
+DROP POLICY IF EXISTS "Allow contact form submissions" ON public.contact_messages;
+CREATE POLICY "Allow contact form submissions"
+  ON public.contact_messages
+  FOR INSERT
+  TO anon, authenticated
+  WITH CHECK (
+    (user_id IS NULL OR user_id = (SELECT auth.uid()))
+    AND char_length(TRIM(name)) BETWEEN 1 AND 120
+    AND char_length(TRIM(email)) BETWEEN 3 AND 254
+    AND char_length(TRIM(subject)) BETWEEN 1 AND 200
+    AND char_length(TRIM(message)) BETWEEN 1 AND 2000
   );
