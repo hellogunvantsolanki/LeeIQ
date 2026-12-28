@@ -250,12 +250,12 @@
   }
 
   navContainer.outerHTML = `
-  <header id="lintiq-top-header" class="${page === "landing" ? "lintiq-landing-header h-16 bg-transparent border-b-0 px-5 sm:px-8 flex items-center justify-between gap-2 shrink-0 relative z-40 select-none" : `h-12 bg-surface border-b border-white/[0.07] px-3 sm:px-5 flex items-center justify-between gap-2 shrink-0 ${page === "workspace" ? "relative z-40" : "sticky top-0 z-40"} select-none`}">
+  <header id="lintiq-top-header" class="${page === "landing" ? "lintiq-landing-header h-14 px-5 sm:px-8 lg:px-12 flex items-center justify-between gap-2 shrink-0 sticky top-0 z-40 select-none pointer-events-none" : `h-12 bg-surface border-b border-white/[0.08] px-3 sm:px-5 flex items-center justify-between gap-2 shrink-0 ${page === "workspace" ? "relative z-40" : "sticky top-0 z-40"} select-none`}">
     <!-- Left: Brand + Page Tabs -->
-    <div class="lintiq-nav-left flex items-center gap-2 sm:gap-3 shrink-0">
-      <a href="${brandHref}" class="flex items-center gap-3 text-white font-semibold tracking-[-0.02em] shrink-0" title="LeeIQ Home">
-        <span class="lintiq-brand-dot ${page === "landing" ? "w-3 h-3" : "w-2 h-2"} rounded-full bg-accent inline-block"></span>
-        <span class="lintiq-brand-name ${page === "landing" ? "text-2xl sm:text-[26px]" : "text-[15px] sm:text-base"}">Lee<span class="brand-iq text-accent">IQ</span></span>
+    <div class="lintiq-nav-left flex items-center gap-2 sm:gap-3 shrink-0 pointer-events-auto">
+      <a href="${brandHref}" class="flex items-center gap-2.5 text-white font-semibold tracking-[-0.02em] shrink-0" title="LeeIQ Home">
+        <span class="lintiq-brand-dot w-2 h-2 rounded-full bg-accent inline-block"></span>
+        <span class="lintiq-brand-name ${page === "landing" ? "text-lg" : "text-[15px] sm:text-base"}">Lee<span class="brand-iq text-accent">IQ</span></span>
       </a>
 
       <div class="flex items-center gap-1 ml-0.5 sm:ml-1 shrink-0">
@@ -324,7 +324,7 @@
     }
 
     <!-- Right: Nav Links, Streak (non-workspace), Actions & Auth -->
-    <div class="lintiq-nav-right flex items-center gap-1.5 sm:gap-2 text-xs shrink-0">
+    <div class="lintiq-nav-right flex items-center gap-1.5 sm:gap-2 text-xs shrink-0 pointer-events-auto">
       ${
         page === "directory"
           ? `

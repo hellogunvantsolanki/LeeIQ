@@ -3087,7 +3087,8 @@ def _fetch_passed_submission_xp_rows(user_id: str, limit: int = 2000) -> List[Di
                     "user_id": f"eq.{user_id}",
                     "status": "eq.passed",
                     "xp_awarded": "gt.0",
-                    "select": "mode,problem_id,xp_awarded",
+                    "select": "mode,problem_id,xp_awarded,grade,created_at",
+                    "order": "created_at.desc",
                     "limit": str(safe_limit),
                 },
                 headers=_supabase_headers(use_service_role=True),
@@ -3101,6 +3102,8 @@ def _fetch_passed_submission_xp_rows(user_id: str, limit: int = 2000) -> List[Di
                             "problem_id": int(r.get("problem_id") or 0),
                             "status": "passed",
                             "xp_awarded": int(r.get("xp_awarded") or 0),
+                            "grade": str(r.get("grade") or "Surgical"),
+                            "created_at": _normalize_iso_utc(r.get("created_at")),
                         }
                         for r in rows
                         if r.get("problem_id") is not None
@@ -3115,9 +3118,10 @@ def _fetch_passed_submission_xp_rows(user_id: str, limit: int = 2000) -> List[Di
         conn = get_runtime_connection()
         rows = conn.execute(
             """
-            SELECT COALESCE(mode, 'practice'), problem_id, xp_awarded
+            SELECT COALESCE(mode, 'practice'), problem_id, xp_awarded, grade, created_at
             FROM user_submissions
             WHERE user_id = ? AND status = 'passed' AND COALESCE(xp_awarded, 0) > 0
+            ORDER BY created_at DESC
             LIMIT ?
             """,
             (user_id, safe_limit),
@@ -3128,6 +3132,8 @@ def _fetch_passed_submission_xp_rows(user_id: str, limit: int = 2000) -> List[Di
                 "problem_id": int(r[1] or 0),
                 "status": "passed",
                 "xp_awarded": int(r[2] or 0),
+                "grade": str(r[3] or "Surgical"),
+                "created_at": _normalize_iso_utc(r[4]),
             }
             for r in rows
             if r[1] is not None
@@ -3537,6 +3543,47 @@ def _build_difficulty_breakdown_and_totals(
     return mode_counts, breakdown
 
 
+def _merge_solve_rows_with_passed_submissions(
+    solve_rows: List[Dict[str, Any]],
+    submission_rows: Optional[List[Dict[str, Any]]],
+) -> List[Dict[str, Any]]:
+    """Backfills missing user_solves entries from passed user_submissions keyed by (mode, problem_id)."""
+    merged_by_key: Dict[Tuple[str, int], Dict[str, Any]] = {}
+    for row in solve_rows or []:
+        if row.get("problem_id") is None:
+            continue
+        key = (normalize_mode(row.get("mode")), int(row["problem_id"]))
+        merged_by_key[key] = dict(row)
+
+    for sub in submission_rows or []:
+        if str(sub.get("status") or "").lower() != "passed" or sub.get("problem_id") is None:
+            continue
+        m = normalize_mode(sub.get("mode"))
+        pid = int(sub["problem_id"])
+        key = (m, pid)
+        pts = int(sub.get("xp_awarded") or 0)
+        ts = _normalize_iso_utc(sub.get("created_at") or sub.get("solved_at"))
+        grade = str(sub.get("grade") or "Surgical")
+        existing = merged_by_key.get(key)
+        if existing is None:
+            merged_by_key[key] = {
+                "problem_id": pid,
+                "mode": m,
+                "best_points": pts,
+                "best_grade": grade,
+                "solved_at": ts,
+            }
+        else:
+            if pts > int(existing.get("best_points") or 0):
+                existing["best_points"] = pts
+            if not existing.get("solved_at") and ts:
+                existing["solved_at"] = ts
+
+    result = list(merged_by_key.values())
+    result.sort(key=lambda r: str(r.get("solved_at") or ""), reverse=True)
+    return result
+
+
 def fetch_profile_me_bundle(
     user_id: str,
     username: Optional[str] = None,
@@ -3547,8 +3594,15 @@ def fetch_profile_me_bundle(
     if not profile:
         profile = ensure_user_profile(user_id=user_id, username=username)
 
-    solve_rows = fetch_user_solve_history(user_id=user_id, access_token=access_token, limit=2000)
+    raw_solve_rows = fetch_user_solve_history(user_id=user_id, access_token=access_token, limit=2000)
     submissions = fetch_user_submissions(user_id=user_id, limit=50)
+    all_passed_subs: Optional[List[Dict[str, Any]]] = None
+    if not raw_solve_rows or len(raw_solve_rows) < int(profile.get("solves") or 0):
+        all_passed_subs = _fetch_passed_submission_xp_rows(user_id, limit=2000)
+    solve_rows = _merge_solve_rows_with_passed_submissions(
+        raw_solve_rows,
+        all_passed_subs if all_passed_subs else submissions,
+    )
     activity = compute_activity_summary(solve_rows)
     effective_streak, max_streak, _ = compute_unified_streak(profile, solve_rows)
     score_val, reconciled_solves = reconcile_user_xp_and_solves(

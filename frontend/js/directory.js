@@ -440,6 +440,29 @@ function handleDirFilterChange() {
 }
 window.handleDirFilterChange = handleDirFilterChange;
 
+function syncDirLevelCards(selected) {
+  document.querySelectorAll(".dir-level-btn").forEach((btn) => {
+    const isSel = selected !== "All" && btn.getAttribute("data-level") === selected;
+    btn.classList.toggle("is-selected", isSel);
+    btn.classList.toggle("border-emerald-500/60", isSel);
+    btn.classList.toggle("bg-emerald-500/[0.07]", isSel);
+    btn.classList.toggle("border-white/[0.08]", !isSel);
+    btn.classList.toggle("bg-[#141922]", !isSel);
+    const check = btn.querySelector(".dir-level-check");
+    if (check) check.classList.toggle("hidden", !isSel);
+  });
+}
+
+function selectDirDifficulty(level) {
+  const diffEl = document.getElementById("dir-difficulty");
+  const current = diffEl ? diffEl.value : "All";
+  const next = current === level ? "All" : level;
+  if (diffEl) diffEl.value = next;
+  syncDirLevelCards(next);
+  handleDirFilterChange();
+}
+window.selectDirDifficulty = selectDirDifficulty;
+
 function resetDirFilters() {
   const searchEl = document.getElementById("dir-search");
   const diffEl = document.getElementById("dir-difficulty");
@@ -449,6 +472,7 @@ function resetDirFilters() {
   if (diffEl) diffEl.value = "All";
   if (statusEl) statusEl.value = "All";
   if (sectorEl) sectorEl.value = "All";
+  syncDirLevelCards("All");
   searchQuery = "";
   activeDifficulty = "All";
   activeStatus = "All";
@@ -462,31 +486,31 @@ function getDirDifficultyMeta(rawDiff) {
     return {
       label: "Very Easy",
       rank: 0,
-      pillClass: "bg-cyan-500/10 text-cyan-300 border-cyan-500/20",
-      tableBadgeClass: "bg-cyan-500/10 text-cyan-300",
+      pillClass: "bg-white/[0.04] text-zinc-400 border-white/[0.08]",
+      tableBadgeClass: "bg-white/[0.04] text-zinc-400 border border-white/[0.08]",
     };
   }
   if (norm === "easy") {
     return {
       label: "Easy",
       rank: 1,
-      pillClass: "bg-emerald-500/10 text-emerald-400 border-emerald-500/20",
-      tableBadgeClass: "bg-emerald-500/10 text-emerald-400",
+      pillClass: "bg-white/[0.05] text-zinc-300 border-white/[0.1]",
+      tableBadgeClass: "bg-white/[0.05] text-zinc-300 border border-white/[0.1]",
     };
   }
   if (norm === "hard") {
     return {
       label: "Hard",
       rank: 3,
-      pillClass: "bg-rose-500/10 text-rose-400 border-rose-500/20",
-      tableBadgeClass: "bg-rose-500/10 text-rose-400",
+      pillClass: "bg-white/[0.08] text-white border-white/[0.16]",
+      tableBadgeClass: "bg-white/[0.08] text-white border border-white/[0.16]",
     };
   }
   return {
     label: "Medium",
     rank: 2,
-    pillClass: "bg-amber-500/10 text-amber-400 border-amber-500/20",
-    tableBadgeClass: "bg-amber-500/10 text-amber-400",
+    pillClass: "bg-white/[0.06] text-zinc-200 border-white/[0.12]",
+    tableBadgeClass: "bg-white/[0.06] text-zinc-200 border border-white/[0.12]",
   };
 }
 
@@ -526,6 +550,26 @@ function updateProficiencyCard(trackProblems) {
   const showVeryEasy = getDirectoryMode() === "practice";
   const veryEasyOpt = document.getElementById("dir-opt-very-easy");
   if (veryEasyOpt) veryEasyOpt.hidden = !showVeryEasy;
+
+  const levelVeryEasyBtn = document.getElementById("dir-level-btn-Very Easy");
+  if (levelVeryEasyBtn) levelVeryEasyBtn.classList.toggle("hidden", !showVeryEasy);
+  const levelMetaEl = document.getElementById("level-summary-meta");
+  if (levelMetaEl) {
+    const levelCount = showVeryEasy ? 4 : 3;
+    levelMetaEl.textContent = `(${levelCount} levels, ${total.toLocaleString()} bugs)`;
+  }
+  const lvlVeryEasyCount = document.getElementById("level-count-veryeasy");
+  if (lvlVeryEasyCount) lvlVeryEasyCount.textContent = `${veryEasyTotal.toLocaleString()} problems`;
+  const lvlEasyCount = document.getElementById("level-count-easy");
+  if (lvlEasyCount) lvlEasyCount.textContent = `${easyTotal.toLocaleString()} problems`;
+  const lvlMedCount = document.getElementById("level-count-medium");
+  if (lvlMedCount) lvlMedCount.textContent = `${medTotal.toLocaleString()} problems`;
+  const lvlHardCount = document.getElementById("level-count-hard");
+  if (lvlHardCount) lvlHardCount.textContent = `${hardTotal.toLocaleString()} problems`;
+  const lvlSolvedEl = document.getElementById("level-solved-summary");
+  if (lvlSolvedEl) {
+    lvlSolvedEl.textContent = `All levels unlocked · ${totalSolved.toLocaleString()} solved`;
+  }
 
   const progSolvedEl = document.getElementById("prog-solved");
   if (!progSolvedEl) return;
@@ -672,7 +716,7 @@ function renderTablePage() {
     if (rangeInfo) rangeInfo.textContent = "Showing 0 of 0 problems";
     tbody.innerHTML = `
       <tr>
-        <td colspan="6" class="py-12 text-center text-gray-400">
+        <td colspan="5" class="py-12 text-center text-gray-400">
           No challenges match your current filter.
           <button onclick="resetDirFilters()" class="text-emerald-400 hover:underline ml-1 cursor-pointer">Reset filters</button>
         </td>
@@ -754,7 +798,6 @@ function renderTablePage() {
           </div>
         </td>
         <td class="py-3.5 px-4 text-center text-zinc-400 text-xs whitespace-nowrap">${escapeHtml(p.category || "General")}</td>
-        <td class="py-3.5 px-4 text-center whitespace-nowrap">${diffBadge}</td>
         <td class="py-3.5 px-4 text-center text-zinc-400 text-xs tabular-nums whitespace-nowrap">${assertsText}</td>
         <td class="py-3.5 pl-4 pr-6 text-center">${actionHtml}</td>
       </tr>

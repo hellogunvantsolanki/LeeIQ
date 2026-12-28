@@ -440,10 +440,10 @@ function renderSolvedTablePage() {
   const slice = filteredChallenges.slice(startIdx, endIdx);
 
   const diffClassMap = {
-    "very easy": "bg-cyan-500/15 text-cyan-300 border-cyan-500/30",
-    easy: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
-    medium: "bg-amber-500/15 text-amber-300 border-amber-500/30",
-    hard: "bg-rose-500/15 text-rose-300 border-rose-500/30",
+    "very easy": "bg-white/[0.04] text-zinc-400 border-white/[0.08]",
+    easy: "bg-white/[0.05] text-zinc-300 border-white/[0.1]",
+    medium: "bg-white/[0.06] text-zinc-200 border-white/[0.12]",
+    hard: "bg-white/[0.08] text-white border-white/[0.16]",
   };
 
   const modeLabelMap = {

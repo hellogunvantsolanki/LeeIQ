@@ -649,32 +649,32 @@ function getWorkspaceDifficultyMeta(rawDiff) {
   if (norm === "very easy") {
     return {
       label: "Very Easy",
-      textClass: "text-cyan-300",
+      textClass: "text-zinc-400",
       badgeClass:
-        "px-2 py-0.5 text-xs font-medium bg-cyan-500/10 text-cyan-300 border border-cyan-500/20 rounded",
+        "px-2 py-0.5 text-xs font-medium bg-white/[0.04] text-zinc-400 border border-white/[0.08] rounded",
     };
   }
   if (norm === "easy") {
     return {
       label: "Easy",
-      textClass: "text-emerald-400",
+      textClass: "text-zinc-300",
       badgeClass:
-        "px-2 py-0.5 text-xs font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 rounded",
+        "px-2 py-0.5 text-xs font-medium bg-white/[0.05] text-zinc-300 border border-white/[0.1] rounded",
     };
   }
   if (norm === "hard") {
     return {
       label: "Hard",
-      textClass: "text-rose-400",
+      textClass: "text-white",
       badgeClass:
-        "px-2 py-0.5 text-xs font-medium bg-rose-500/10 text-rose-400 border border-rose-500/20 rounded",
+        "px-2 py-0.5 text-xs font-medium bg-white/[0.08] text-white border border-white/[0.16] rounded",
     };
   }
   return {
     label: "Medium",
-    textClass: "text-amber-400",
+    textClass: "text-zinc-200",
     badgeClass:
-      "px-2 py-0.5 text-xs font-medium bg-amber-500/10 text-amber-400 border border-amber-500/20 rounded",
+      "px-2 py-0.5 text-xs font-medium bg-white/[0.06] text-zinc-200 border border-white/[0.12] rounded",
   };
 }
 
@@ -1244,52 +1244,37 @@ function getFilteredDrawerList() {
   );
 }
 
-function renderDrawerRows(list) {
-  syncHideSolvedButtonUI();
-  const container = document.getElementById("problem-sequence-rows");
-  if (!container) return;
+let drawerLastSourceList = [];
+let drawerVisibleLimit = 250;
 
-  const sourceList = Array.isArray(list) ? list : getFilteredDrawerList();
-  // Cap rendered DOM rows to 250 for smooth drawer scrolling; search narrows across all 1,600+
-  const visible = sourceList.slice(0, 250);
-  const moreCount = Math.max(0, sourceList.length - visible.length);
-  const activeId = currentProblem?.id ?? problemSequence[currentSeqIndex]?.id;
+function renderDrawerRowHtml(p, activeId) {
+  const isActive =
+    activeId !== undefined && Number(activeId) === Number(p.id);
+  const diffMeta = getWorkspaceDifficultyMeta(p.difficulty);
+  const diffClass = diffMeta.textClass;
+  const statusDot = p.solved
+    ? `<span class="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.75)] shrink-0" title="Solved"></span>`
+    : isActive
+      ? `<span class="w-2 h-2 rounded-full bg-emerald-400/80 ring-2 ring-emerald-400/30 shrink-0" title="Current"></span>`
+      : `<span class="w-2 h-2 rounded-full border border-zinc-500/70 group-hover:border-zinc-300 transition shrink-0" title="Unsolved"></span>`;
+  const diffLower = String(diffMeta.label || "").toLowerCase();
+  const diffPillBg =
+    diffLower === "hard"
+      ? "bg-white/[0.08] border-white/[0.16]"
+      : diffLower === "medium"
+        ? "bg-white/[0.06] border-white/[0.12]"
+        : diffLower === "very easy"
+          ? "bg-white/[0.04] border-white/[0.08]"
+          : "bg-white/[0.05] border-white/[0.1]";
+  const pid = Number(p.id);
+  const safeTitle =
+    typeof escapeHtml === "function" ? escapeHtml(p.title) : p.title;
+  const safeDiff =
+    typeof escapeHtml === "function"
+      ? escapeHtml(diffMeta.label)
+      : diffMeta.label;
 
-  if (visible.length === 0) {
-    container.innerHTML = `<div class="px-5 py-10 text-center text-xs font-mono text-gray-500">No matching challenges found.</div>`;
-    return;
-  }
-
-  container.innerHTML =
-    visible
-      .map((p) => {
-        const isActive =
-          activeId !== undefined && Number(activeId) === Number(p.id);
-        const diffMeta = getWorkspaceDifficultyMeta(p.difficulty);
-        const diffClass = diffMeta.textClass;
-        const statusDot = p.solved
-          ? `<span class="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.75)] shrink-0" title="Solved"></span>`
-          : isActive
-            ? `<span class="w-2 h-2 rounded-full bg-emerald-400/80 ring-2 ring-emerald-400/30 shrink-0" title="Current"></span>`
-            : `<span class="w-2 h-2 rounded-full border border-zinc-500/70 group-hover:border-zinc-300 transition shrink-0" title="Unsolved"></span>`;
-        const diffLower = String(diffMeta.label || "").toLowerCase();
-        const diffPillBg =
-          diffLower === "hard"
-            ? "bg-rose-500/10 border-rose-500/25"
-            : diffLower === "medium"
-              ? "bg-amber-500/10 border-amber-500/25"
-              : diffLower === "very easy"
-                ? "bg-sky-500/10 border-sky-500/25"
-                : "bg-emerald-500/10 border-emerald-500/25";
-        const pid = Number(p.id);
-        const safeTitle =
-          typeof escapeHtml === "function" ? escapeHtml(p.title) : p.title;
-        const safeDiff =
-          typeof escapeHtml === "function"
-            ? escapeHtml(diffMeta.label)
-            : diffMeta.label;
-
-        return `
+  return `
       <button
         type="button"
         onclick="jumpToProblemById(${pid})"
@@ -1307,11 +1292,57 @@ function renderDrawerRows(list) {
         <span class="px-2 py-0.5 rounded-md border text-[10px] font-mono font-semibold tracking-wide shrink-0 ${diffPillBg} ${diffClass}">${safeDiff}</span>
       </button>
     `;
-      })
-      .join("") +
+}
+
+function showAllDrawerRows() {
+  if (!drawerLastSourceList.length) return;
+  drawerVisibleLimit = drawerLastSourceList.length;
+  renderDrawerRows(drawerLastSourceList, true);
+}
+window.showAllDrawerRows = showAllDrawerRows;
+
+function renderDrawerRows(list, preserveLimit = false) {
+  syncHideSolvedButtonUI();
+  const container = document.getElementById("problem-sequence-rows");
+  if (!container) return;
+
+  const sourceList = Array.isArray(list) ? list : getFilteredDrawerList();
+  drawerLastSourceList = sourceList;
+  if (!preserveLimit) {
+    drawerVisibleLimit = 250;
+  }
+
+  const visible = sourceList.slice(0, drawerVisibleLimit);
+  const moreCount = Math.max(0, sourceList.length - visible.length);
+  const activeId = currentProblem?.id ?? problemSequence[currentSeqIndex]?.id;
+
+  if (visible.length === 0) {
+    container.innerHTML = `<div class="px-5 py-10 text-center text-xs font-mono text-gray-500">No matching challenges found.</div>`;
+    return;
+  }
+
+  container.innerHTML =
+    visible.map((p) => renderDrawerRowHtml(p, activeId)).join("") +
     (moreCount > 0
-      ? `<div class="px-4 py-3 text-center text-[11px] font-mono text-zinc-500">Use search above or <a href="${buildDirectoryHref()}" class="text-emerald-400 hover:underline">open Problem Directory</a> to browse ${moreCount} more challenges.</div>`
+      ? `<div class="px-4 py-3 text-center text-[11px] font-mono text-zinc-500 flex items-center justify-center gap-2 flex-wrap">
+           <span>Showing ${visible.length} of ${sourceList.length}.</span>
+           <button type="button" onclick="showAllDrawerRows()" class="text-emerald-400 hover:underline cursor-pointer">Load all ${moreCount} remaining</button>
+         </div>`
       : "");
+
+  if (!container.dataset.infiniteBound) {
+    container.dataset.infiniteBound = "1";
+    container.addEventListener("scroll", () => {
+      if (drawerVisibleLimit >= drawerLastSourceList.length) return;
+      if (container.scrollTop + container.clientHeight >= container.scrollHeight - 160) {
+        drawerVisibleLimit = Math.min(
+          drawerLastSourceList.length,
+          drawerVisibleLimit + 250,
+        );
+        renderDrawerRows(drawerLastSourceList, true);
+      }
+    });
+  }
 }
 window.renderDrawerRows = renderDrawerRows;
 
@@ -4188,6 +4219,28 @@ async function submitPatch() {
         {};
 
       try {
+        if (monaco.languages && monaco.languages.typescript) {
+          const tsLang = monaco.languages.typescript;
+          const tsOpts = {
+            target: tsLang.ScriptTarget.ES2022,
+            module: tsLang.ModuleKind.CommonJS,
+            moduleResolution: tsLang.ModuleResolutionKind.NodeJs,
+            allowNonTsExtensions: true,
+            allowJs: true,
+            esModuleInterop: true,
+            noEmit: true,
+          };
+          tsLang.typescriptDefaults.setCompilerOptions(tsOpts);
+          tsLang.javascriptDefaults.setCompilerOptions(tsOpts);
+          tsLang.typescriptDefaults.setDiagnosticsOptions({
+            noSemanticValidation: true,
+            noSyntaxValidation: false,
+          });
+          tsLang.javascriptDefaults.setDiagnosticsOptions({
+            noSemanticValidation: true,
+            noSyntaxValidation: false,
+          });
+        }
         const editorFontSize = savedPrefs.fontSize || 13;
         monacoEditor = monaco.editor.create(
           document.getElementById("editor-container"),
