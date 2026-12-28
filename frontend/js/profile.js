@@ -377,19 +377,14 @@ function renderRecentPatchesFeed(recentRows, catalogMap, isSignedIn) {
         : modeVal === "real_world"
           ? "Real World"
           : "Practice";
-    const modeClass =
-      modeVal === "interview"
-        ? "bg-amber-500/10 text-amber-300 border-amber-500/25"
-        : modeVal === "real_world"
-          ? "bg-sky-500/10 text-sky-300 border-sky-500/25"
-          : "bg-emerald-500/10 text-emerald-300 border-emerald-500/25";
+    const modeClass = "bg-white/[0.05] text-zinc-300 border-white/[0.1]";
     const diffClass = diff === "Very Easy"
-      ? "bg-cyan-500/10 text-cyan-300 border-cyan-500/25"
+      ? "bg-white/[0.04] text-zinc-400 border-white/[0.08]"
       : diff === "Easy"
-        ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/25"
+        ? "bg-white/[0.05] text-zinc-300 border-white/[0.1]"
         : diff === "Hard"
-          ? "bg-rose-500/10 text-rose-400 border-rose-500/25"
-          : "bg-amber-500/10 text-amber-400 border-amber-500/25";
+          ? "bg-white/[0.08] text-white border-white/[0.16]"
+          : "bg-white/[0.06] text-zinc-200 border-white/[0.12]";
 
     const statusVal = String(row.status || "passed").toLowerCase();
     const statusLabel = statusVal === "passed"

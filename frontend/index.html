@@ -84,11 +84,11 @@
       crossorigin="anonymous"
     ></script>
 
-    <!-- Fonts: Inter & JetBrains Mono -->
+    <!-- Fonts: Poppins & JetBrains Mono -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Poppins:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
 
@@ -108,14 +108,14 @@
 
       html,
       body {
-        background-color: #090b0f;
-        color: #e2e8f0;
+        background-color: #0b0d11;
+        color: #f3f4f6;
         font-family:
-          "Inter",
+          "Poppins",
           -apple-system,
           BlinkMacSystemFont,
           sans-serif;
-        font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+        line-height: 1.6;
         -webkit-font-smoothing: antialiased;
         overflow-x: clip;
       }
@@ -210,28 +210,13 @@
         }
       }
       .hero-accent-gradient {
-        background: linear-gradient(
-          110deg,
-          #ffffff 0%,
-          #6ee7b7 30%,
-          #10b981 52%,
-          #7dd3fc 72%,
-          #ffffff 100%
-        );
-        background-size: 220% auto;
-        -webkit-background-clip: text;
-        background-clip: text;
-        color: transparent;
-        animation: headlineSheen 8s ease-in-out infinite;
+        color: #10b981;
       }
 
-      /* Primary CTA shimmer sweep */
+      /* Grounded CTA elevation */
       .cta-shimmer {
         position: relative;
         overflow: hidden;
-        box-shadow:
-          0 0 26px rgba(16, 185, 129, 0.24),
-          inset 0 1px 0 rgba(255, 255, 255, 0.35);
       }
       .cta-shimmer::after {
         content: "";
@@ -604,62 +589,288 @@
         }
       }
     </style>
+    <style>
+      /* Day Mode (html.lintiq-day): Luminous Mint-to-Sky Engineering Trace Aesthetic */
+      html.lintiq-day,
+      html.lintiq-day body {
+        background: linear-gradient(135deg, #F4FAF8 0%, #ECF3F7 52%, #F1F6FB 100%) !important;
+        color: #0F172A !important;
+      }
+      .system-trace-svg {
+        opacity: 0.65;
+        transition: opacity 250ms ease;
+      }
+      .trace-pill-bg {
+        fill: #11141b;
+        fill-opacity: 0.85;
+        stroke: rgba(255, 255, 255, 0.16);
+      }
+      .trace-pill-text {
+        fill: #94a3b8;
+        fill-opacity: 0.8;
+      }
+      .trace-node-dot {
+        fill: #0b0d11;
+      }
+      .trace-code-muted {
+        fill: #94a3b8;
+        fill-opacity: 0.34;
+      }
+      .trace-code-mint {
+        fill: #34d399;
+        fill-opacity: 0.38;
+      }
+      .trace-code-sky {
+        fill: #38bdf8;
+        fill-opacity: 0.36;
+      }
+      .trace-code-rose {
+        fill: #fb7185;
+        fill-opacity: 0.38;
+      }
+      html.lintiq-day .system-trace-svg {
+        opacity: 1;
+        filter: blur(0.25px);
+      }
+      html.lintiq-day .trace-pill-bg {
+        fill: #ffffff;
+        fill-opacity: 0.78;
+        stroke: rgba(148, 163, 184, 0.38);
+      }
+      html.lintiq-day .trace-pill-text {
+        fill: #334155;
+        fill-opacity: 0.72;
+      }
+      html.lintiq-day .trace-node-dot {
+        fill: #ffffff;
+      }
+      html.lintiq-day .trace-code-muted {
+        fill: #475569;
+        fill-opacity: 0.36;
+      }
+      html.lintiq-day .trace-code-mint {
+        fill: #0f766e;
+        fill-opacity: 0.42;
+      }
+      html.lintiq-day .trace-code-sky {
+        fill: #0284c7;
+        fill-opacity: 0.38;
+      }
+      html.lintiq-day .trace-code-rose {
+        fill: #be123c;
+        fill-opacity: 0.42;
+      }
+      html.lintiq-day #hero-pill-badge {
+        background-color: rgba(255, 255, 255, 0.78) !important;
+        border-color: rgba(15, 23, 42, 0.09) !important;
+        color: #334155 !important;
+        backdrop-filter: blur(10px);
+      }
+      html.lintiq-day .hero-main-heading {
+        color: #0F172A !important;
+      }
+      html.lintiq-day .hero-mint-accent {
+        color: #059669 !important;
+      }
+      html.lintiq-day .hero-blue-accent {
+        color: #2563EB !important;
+      }
+      html.lintiq-day .hero-subcopy {
+        color: #475569 !important;
+      }
+      html.lintiq-day #hero-explore-modes-cta {
+        background-color: #10B981 !important;
+        color: #FFFFFF !important;
+      }
+      html.lintiq-day #hero-explore-modes-cta:hover {
+        background-color: #059669 !important;
+      }
+      html.lintiq-day .bg-\[\#11141b\] {
+        background-color: rgba(255, 255, 255, 0.88) !important;
+        border-color: rgba(15, 23, 42, 0.1) !important;
+        color: #0f172a !important;
+      }
+      html.lintiq-day .bg-\[\#0b0d11\],
+      html.lintiq-day footer {
+        background-color: rgba(241, 245, 249, 0.92) !important;
+        border-color: rgba(15, 23, 42, 0.1) !important;
+      }
+      html.lintiq-day #hero-code-card {
+        background-color: #FFFFFF !important;
+        border-color: rgba(15, 23, 42, 0.08) !important;
+        box-shadow: 0 22px 50px -12px rgba(15, 23, 42, 0.14) !important;
+      }
+      html.lintiq-day #hero-code-card .bg-\[\#131822\],
+      html.lintiq-day #hero-code-card .bg-\[\#0b0e14\],
+      html.lintiq-day #hero-code-card .bg-\[\#0a0d12\] {
+        background-color: #F8FAFC !important;
+        border-color: rgba(15, 23, 42, 0.08) !important;
+      }
+      html.lintiq-day #hero-code-card #landing-preview-filename {
+        color: #0F172A !important;
+      }
+      html.lintiq-day #hero-code-card .code-line-fix {
+        background-color: rgba(16, 185, 129, 0.14) !important;
+        color: #047857 !important;
+      }
+      html.lintiq-day #hero-code-card .code-body-stage,
+      html.lintiq-day #track-spec-body {
+        color: #0f172a !important;
+      }
+      html.lintiq-day .track-tab-btn[aria-selected="true"] {
+        background-color: #10b981 !important;
+        color: #ffffff !important;
+      }
+      html.lintiq-day .track-tab-btn[aria-selected="false"] {
+        color: #475569 !important;
+      }
+      html.lintiq-day .track-tab-btn[aria-selected="false"]:hover {
+        color: #0f172a !important;
+      }
+      html.lintiq-day .landing-dot-grid {
+        background-image: radial-gradient(rgba(15, 23, 42, 0.09) 1px, transparent 1px);
+      }
+      html.lintiq-day footer {
+        background-color: #ffffff !important;
+        border-top-color: rgba(15, 23, 42, 0.08) !important;
+      }
+      html.lintiq-day #workflow {
+        background-color: rgba(255, 255, 255, 0.94) !important;
+        backdrop-filter: blur(8px);
+        -webkit-backdrop-filter: blur(8px);
+      }
+      html.lintiq-day .workflow-step-card {
+        background-color: #ffffff !important;
+        border-color: rgba(15, 23, 42, 0.1) !important;
+        box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+      }
+      html.lintiq-day .lintiq-footer-heading {
+        color: #0f172a !important;
+      }
+    </style>
   </head>
   <body class="flex flex-col min-h-screen antialiased relative">
-    <!-- LIVING AMBIENT BACKDROP -->
+    <!-- SUBTLE BACKDROP + SYSTEM TRACE & NODE GRAPH (Day Mode) -->
     <div
       class="fixed inset-0 pointer-events-none overflow-hidden z-0"
       aria-hidden="true"
     >
-      <div class="landing-dot-grid absolute inset-0"></div>
-      <div class="aurora-orb-emerald"></div>
-      <div class="aurora-orb-teal"></div>
+      <div class="landing-dot-grid absolute inset-0 opacity-45"></div>
+      <svg
+        class="system-trace-svg absolute inset-0 w-full h-full"
+        viewBox="0 0 1440 900"
+        preserveAspectRatio="xMidYMid slice"
+        fill="none"
+      >
+        <!-- Top-Left & Top-Center Smooth Curved Bézier Trace Network -->
+        <path d="M40 165 H270 C315 165, 325 115, 375 115 H485 C530 115, 550 185, 610 185 H680" stroke="#10B981" stroke-opacity="0.28" stroke-width="1.25" />
+        <path d="M375 115 C420 115, 430 62, 480 62 H565" stroke="#0EA5E9" stroke-opacity="0.24" stroke-width="1.15" />
+        <path d="M745 185 H845" stroke="#64748B" stroke-opacity="0.24" stroke-width="1.1" stroke-dasharray="3 4" />
+        <path d="M712 204 V385 C712 415, 730 428, 760 428 H815" stroke="#94A3B8" stroke-opacity="0.26" stroke-width="1.1" stroke-dasharray="3 4" />
+
+        <!-- Bottom Smooth Curved Bézier Trace Network -->
+        <path d="M220 790 H375 C420 790, 440 715, 495 715 H615 C660 715, 675 765, 720 765 H785" stroke="#10B981" stroke-opacity="0.26" stroke-width="1.25" />
+        <path d="M375 790 C430 790, 455 845, 515 845 H575" stroke="#0EA5E9" stroke-opacity="0.24" stroke-width="1.15" />
+        <path d="M495 715 C530 715, 545 660, 590 660 H655" stroke="#94A3B8" stroke-opacity="0.22" stroke-width="1.1" stroke-dasharray="3 4" />
+        <path d="M1085 215 H1175" stroke="#64748B" stroke-opacity="0.24" stroke-width="1.1" stroke-dasharray="3 4" />
+        <path d="M1110 615 H1190" stroke="#64748B" stroke-opacity="0.22" stroke-width="1.1" stroke-dasharray="3 4" />
+
+        <!-- Open Junction Nodes -->
+        <g stroke-width="1.5">
+          <circle class="trace-node-dot" cx="375" cy="115" r="4.5" stroke="#10B981" stroke-opacity="0.45" />
+          <circle class="trace-node-dot" cx="485" cy="115" r="4" stroke="#0EA5E9" stroke-opacity="0.42" />
+          <circle class="trace-node-dot" cx="565" cy="62" r="4" stroke="#10B981" stroke-opacity="0.4" />
+          <circle class="trace-node-dot" cx="375" cy="790" r="4.5" stroke="#10B981" stroke-opacity="0.45" />
+          <circle class="trace-node-dot" cx="495" cy="715" r="4.5" stroke="#0EA5E9" stroke-opacity="0.45" />
+          <circle class="trace-node-dot" cx="655" cy="660" r="4" stroke="#94A3B8" stroke-opacity="0.4" />
+          <circle class="trace-node-dot" cx="785" cy="765" r="4" stroke="#10B981" stroke-opacity="0.4" />
+          <circle class="trace-node-dot" cx="1185" cy="215" r="3.5" stroke="#0EA5E9" stroke-opacity="0.45" />
+          <circle class="trace-node-dot" cx="1195" cy="615" r="3.5" stroke="#10B981" stroke-opacity="0.45" />
+        </g>
+
+        <!-- Pill-Boxed Micro-Typography Node Labels -->
+        <g font-family="JetBrains Mono, monospace" font-size="10.5">
+          <rect class="trace-pill-bg" x="295" y="152" width="54" height="22" rx="11" />
+          <text class="trace-pill-text" x="322" y="167" text-anchor="middle">trace</text>
+
+          <rect class="trace-pill-bg" x="676" y="173" width="72" height="24" rx="12" />
+          <text class="trace-pill-text" x="712" y="189" text-anchor="middle">route_01</text>
+
+          <rect class="trace-pill-bg" x="530" y="833" width="70" height="23" rx="11.5" />
+          <text class="trace-pill-text" x="565" y="848" text-anchor="middle">node_02</text>
+
+          <rect class="trace-pill-bg" x="860" y="754" width="52" height="22" rx="11" />
+          <text class="trace-pill-text" x="886" y="769" text-anchor="middle">trace</text>
+        </g>
+
+        <!-- Multi-line Drifting Stack Traces & Git Diff Markers -->
+        <g font-family="JetBrains Mono, monospace" font-size="12">
+          <text class="trace-code-mint" x="860" y="138">def patch()</text>
+          <text class="trace-code-muted" x="860" y="182">async wait()</text>
+          <text class="trace-code-muted" x="875" y="204">try {</text>
+          <text class="trace-code-sky" x="900" y="226">await dispatch({</text>
+          <text class="trace-code-mint" x="925" y="248">"webhook_retry"</text>
+          <text class="trace-code-muted" x="900" y="270">} catch (err) {</text>
+
+          <text class="trace-code-muted" x="1205" y="195">+ 0x4F2A</text>
+          <text class="trace-code-rose" x="1205" y="218">- ERR_TIMEOUT</text>
+          <text class="trace-code-mint" x="1205" y="241">+ HTTP 200</text>
+
+          <text class="trace-code-muted" x="930" y="618">return "duplicate"</text>
+          <text class="trace-code-muted" x="900" y="640">}</text>
+          <text class="trace-code-muted" x="875" y="662">for (ev of webhookQueue) {</text>
+          <text class="trace-code-muted" x="900" y="684">verify_scope(ev)</text>
+          <text class="trace-code-muted" x="875" y="706">}</text>
+
+          <text class="trace-code-rose" x="1210" y="592">- ERR_TIMEOUT</text>
+          <text class="trace-code-mint" x="1210" y="616">+ HTTP 200</text>
+          <text class="trace-code-mint" x="1210" y="640">- webhook_retry</text>
+          <text class="trace-code-muted" x="1210" y="663">- idempotency_key</text>
+        </g>
+      </svg>
     </div>
 
     <!-- SHARED TOP NAVBAR -->
     <nav id="lintiq-navbar" data-page="landing" class="relative z-40"></nav>
 
     <main class="relative z-10 flex-1 w-full">
-      <!-- HERO SECTION (Fluid full-screen across all devices) -->
+      <!-- HERO SECTION (Full-bleed responsive across all screens) -->
       <section
-        class="w-full px-4 sm:px-6 md:px-10 lg:px-12 xl:px-16 2xl:px-24 py-8 sm:py-10 lg:py-12 min-h-[calc(100dvh-3.5rem)] flex items-center"
+        class="w-full px-4 sm:px-6 md:px-10 lg:px-12 xl:px-16 2xl:px-24 py-10 sm:py-12 lg:py-14 min-h-[calc(100dvh-3.5rem)] flex items-center"
       >
         <div
-          class="w-full grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 xl:gap-16 items-center"
+          class="w-full grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center"
         >
           <!-- Left Copy -->
-          <div class="lg:col-span-6 space-y-4 sm:space-y-5">
+          <div class="lg:col-span-6 space-y-5">
             <div
-              class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/[0.04] border border-white/[0.09] text-zinc-300 text-xs font-medium"
+              id="hero-pill-badge"
+              class="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-white/[0.08] bg-[#11141b] text-zinc-300 text-xs font-medium"
             >
-              <span
-                class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"
-              ></span>
+              <span class="w-1.5 h-1.5 rounded-full bg-accent"></span>
               <span>Production Debugging Platform</span>
             </div>
 
             <h1
-              class="text-[clamp(1.85rem,4.2vw,3.35rem)] font-semibold tracking-[-0.03em] text-white leading-[1.08]"
+              class="hero-main-heading text-[clamp(2rem,4vw,3.15rem)] font-semibold tracking-[-0.03em] text-white leading-[1.1]"
             >
               Stop Shipping AI Slop.<br />
-              <span class="hero-accent-gradient">Debug Real Production.</span>
+              <span class="hero-mint-accent text-accent">Debug Real</span> <span class="hero-blue-accent text-sky-400">Production.</span>
             </h1>
 
             <p
-              class="text-sm sm:text-base lg:text-[17px] text-zinc-400 leading-relaxed max-w-xl"
+              class="hero-subcopy text-sm sm:text-base text-zinc-400 leading-[1.6] max-w-lg"
             >
               A debugging practice platform for real-world production bugs,
               webhook flaws, and edge-case failures across Python, JavaScript,
               TypeScript, Java, C++, and Go.
             </p>
 
-            <div
-              class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-1"
-            >
+            <div class="pt-1">
               <a
                 id="hero-explore-modes-cta"
                 href="problem-directory.html"
-                class="cta-shimmer inline-flex items-center justify-center gap-2 px-5 py-3 rounded-lg bg-accent hover:bg-accent-hover text-black font-semibold text-sm transition whitespace-nowrap"
+                class="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-accent hover:bg-accent-hover text-black font-semibold text-sm transition duration-200 whitespace-nowrap shadow-lg shadow-emerald-500/20"
               >
                 <span>Explore Modes</span>
                 <span aria-hidden="true">→</span>
@@ -667,11 +878,11 @@
             </div>
           </div>
 
-          <!-- Right Animated Code Card (Conic Beam + Float + Laser Scan Patch, Zero Scrollbars) -->
+          <!-- Right Asymmetric Code Preview -->
           <div class="lg:col-span-6 min-w-0">
             <div
               id="hero-code-card"
-              class="hero-card-float conic-beam-frame bg-[#0e1218]/95 border border-white/[0.08] rounded-2xl shadow-2xl shadow-black/75 overflow-hidden backdrop-blur-sm"
+              class="bg-[#11141b] border border-white/[0.08] rounded-xl overflow-hidden"
             >
               <!-- Window Top Bar -->
               <div
@@ -802,356 +1013,290 @@
         </div>
       </section>
 
-      <!-- COMPACT 44px COVERAGE TICKER -->
-      <div class="w-full px-4 sm:px-6 md:px-10 lg:px-12 xl:px-16 2xl:px-24">
-        <div
-          class="ticker-viewport border-y border-white/[0.06] bg-white/[0.015]"
-        >
-          <div
-            class="ticker-track font-mono text-[11px] tracking-[0.14em] uppercase text-zinc-400"
-          >
-            <span class="px-6 whitespace-nowrap">
-              FINTECH IDEMPOTENCY
-              <span class="text-emerald-500/70 mx-2">·</span> SAAS IDOR &amp;
-              SQLI <span class="text-emerald-500/70 mx-2">·</span> E-COMMERCE
-              PAGINATION
-              <span class="text-emerald-500/70 mx-2">·</span> LOGISTICS
-              BOUNDARIES
-              <span class="text-emerald-500/70 mx-2">·</span> HEALTHCARE PII
-              <span class="text-emerald-500/70 mx-2">·</span> PYTHON 3.11
-              <span class="text-emerald-500/70 mx-2">·</span> JAVA 21
-              <span class="text-emerald-500/70 mx-2">·</span> C++20
-              <span class="text-emerald-500/70 mx-2">·</span> GO 1.22
-              <span class="text-emerald-500/70 mx-2">·</span> TYPESCRIPT
-              <span class="text-emerald-500/70 mx-2">·</span>
-              JAVASCRIPT
-            </span>
-            <span class="px-6 whitespace-nowrap" aria-hidden="true">
-              FINTECH IDEMPOTENCY
-              <span class="text-emerald-500/70 mx-2">·</span> SAAS IDOR &amp;
-              SQLI <span class="text-emerald-500/70 mx-2">·</span> E-COMMERCE
-              PAGINATION
-              <span class="text-emerald-500/70 mx-2">·</span> LOGISTICS
-              BOUNDARIES
-              <span class="text-emerald-500/70 mx-2">·</span> HEALTHCARE PII
-              <span class="text-emerald-500/70 mx-2">·</span> PYTHON 3.11
-              <span class="text-emerald-500/70 mx-2">·</span> JAVA 21
-              <span class="text-emerald-500/70 mx-2">·</span> C++20
-              <span class="text-emerald-500/70 mx-2">·</span> GO 1.22
-              <span class="text-emerald-500/70 mx-2">·</span> TYPESCRIPT
-              <span class="text-emerald-500/70 mx-2">·</span>
-              JAVASCRIPT
-            </span>
-          </div>
-        </div>
-      </div>
-
-      <!-- THE 3 MODES SHOWCASE (56px vertical padding) -->
+      <!-- 1. PROOF STRIP (3 Concrete Metrics with Real Units) -->
       <section
-        class="w-full px-4 sm:px-6 md:px-10 lg:px-12 xl:px-16 2xl:px-24 py-10 sm:py-12 lg:py-[56px]"
+        aria-label="Platform metrics"
+        class="w-full px-4 sm:px-6 md:px-10 lg:px-12 xl:px-16 2xl:px-24 pb-16 sm:pb-24"
       >
         <div
-          class="reveal-item mb-6 flex items-end justify-between gap-4 flex-wrap"
+          class="reveal-item grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-white/[0.08] border border-white/[0.08] rounded-xl bg-[#11141b]"
         >
-          <div>
-            <span
-              class="text-xs font-medium uppercase tracking-wider text-emerald-400"
-              >3 Debugging Tracks</span
-            >
-            <h2
-              class="text-2xl sm:text-3xl font-semibold tracking-[-0.02em] text-white mt-1.5"
-            >
-              Built for Every Skill Tier
-            </h2>
+          <div class="px-6 py-5 sm:py-6">
+            <div class="text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-white tabular-nums">
+              2,400+
+            </div>
+            <div class="text-xs sm:text-sm text-zinc-400 mt-1">
+              Verified bug scenarios across 3 tracks
+            </div>
           </div>
-        </div>
-
-        <div
-          class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5"
-        >
-          <a
-            href="problem-directory.html?mode=practice"
-            class="spotlight-card tilt-card reveal-item rounded-2xl p-6 sm:p-7 flex flex-col justify-between gap-6"
-            style="transition-delay: 0ms"
-          >
-            <div class="space-y-2.5">
-              <span
-                data-track-badge="practice"
-                class="inline-flex items-center px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 text-[11px] font-medium"
-              >
-                1,650+ Bugs
-              </span>
-              <h3 class="text-lg font-semibold text-white">Practice Mode</h3>
-              <p class="text-sm text-zinc-400 leading-relaxed">
-                Very Easy to Hard challenges with Surgical Patch grading and
-                daily 2x XP hunts.
-              </p>
+          <div class="px-6 py-5 sm:py-6">
+            <div class="text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-white tabular-nums">
+              6 Runtimes
             </div>
-            <div
-              class="text-xs font-medium text-emerald-300 flex items-center gap-1.5"
-            >
-              <span>Enter</span
-              ><span class="card-arrow" aria-hidden="true">→</span>
+            <div class="text-xs sm:text-sm text-zinc-400 mt-1">
+              Python, Java, C++, JS, TS, and Go
             </div>
-          </a>
-
-          <a
-            href="problem-directory.html?mode=interview"
-            class="spotlight-card spotlight-card--amber tilt-card reveal-item rounded-2xl p-6 sm:p-7 flex flex-col justify-between gap-6"
-            style="transition-delay: 50ms"
-          >
-            <div class="space-y-2.5">
-              <span
-                data-track-badge="interview"
-                class="inline-flex items-center px-2.5 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/25 text-amber-300 text-[11px] font-medium"
-              >
-                750 Timed
-              </span>
-              <h3 class="text-lg font-semibold text-white">Interview Mode</h3>
-              <p class="text-sm text-zinc-400 leading-relaxed">
-                High-signal technical screening rounds enforced by authoritative
-                backend timers.
-              </p>
+          </div>
+          <div class="px-6 py-5 sm:py-6">
+            <div class="text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-white tabular-nums">
+              &lt; 8.0s
             </div>
-            <div
-              class="text-xs font-medium text-amber-300 flex items-center gap-1.5"
-            >
-              <span>Enter</span
-              ><span class="card-arrow" aria-hidden="true">→</span>
+            <div class="text-xs sm:text-sm text-zinc-400 mt-1">
+              Server-verified batch sandbox execution
             </div>
-          </a>
-
-          <a
-            href="problem-directory.html?mode=real_world"
-            class="spotlight-card spotlight-card--sky conic-beam-frame tilt-card reveal-item rounded-2xl p-6 sm:p-7 flex flex-col justify-between gap-6"
-            style="transition-delay: 100ms"
-          >
-            <div class="space-y-2.5">
-              <span
-                class="inline-flex items-center px-2.5 py-0.5 rounded-full bg-sky-500/10 border border-sky-500/25 text-sky-300 text-[11px] font-medium"
-              >
-                Flagship
-              </span>
-              <h3 class="text-lg font-semibold text-white">Real World Bugs</h3>
-              <p class="text-sm text-zinc-400 leading-relaxed">
-                Multi-function production incidents across Fintech, SaaS
-                security, E-Commerce, and Healthcare.
-              </p>
-            </div>
-            <div
-              class="text-xs font-medium text-sky-300 flex items-center gap-1.5"
-            >
-              <span>Enter</span
-              ><span class="card-arrow" aria-hidden="true">→</span>
-            </div>
-          </a>
+          </div>
         </div>
       </section>
 
-      <div class="w-full px-4 sm:px-6 md:px-10 lg:px-12 xl:px-16 2xl:px-24">
-        <div class="section-hairline"></div>
-      </div>
-
-      <!-- WHY LEEIQ + COUNT-UP METRICS (56px vertical padding) -->
+      <!-- 2. FEATURE / TRACK BREAKDOWN (Interactive Tab Switcher + Split Layout) -->
       <section
-        id="why-leeiq"
-        class="w-full px-4 sm:px-6 md:px-10 lg:px-12 xl:px-16 2xl:px-24 py-10 sm:py-12 lg:py-[56px]"
+        class="w-full px-4 sm:px-6 md:px-10 lg:px-12 xl:px-16 2xl:px-24 py-16 sm:py-24 border-t border-white/[0.07]"
       >
-        <div class="reveal-item mb-6">
-          <span
-            class="text-xs font-medium uppercase tracking-wider text-emerald-400"
-            >Why LeeIQ</span
+        <div class="reveal-item flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
+          <div class="space-y-2 max-w-xl">
+            <div class="text-xs font-mono uppercase tracking-[0.12em] text-accent font-medium">
+              Debugging Tracks
+            </div>
+            <h2 class="text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-white">
+              One workspace, three ways to train.
+            </h2>
+            <p class="text-sm sm:text-base text-zinc-400 leading-[1.6]">
+              Switch between daily surgical drills, server-timed technical screenings, and multi-function production incidents.
+            </p>
+          </div>
+
+          <div
+            role="tablist"
+            aria-label="Debugging Tracks"
+            class="inline-flex items-center p-1 rounded-lg bg-[#11141b] border border-white/[0.08] self-start md:self-auto"
           >
-          <h2
-            class="text-2xl sm:text-3xl font-semibold tracking-[-0.02em] text-white mt-1.5"
-          >
-            Signal Beyond Toy Puzzles
+            <button
+              type="button"
+              role="tab"
+              aria-selected="true"
+              data-track-tab="practice"
+              onclick="selectTrackTab('practice')"
+              class="track-tab-btn px-3.5 py-1.5 rounded-md text-xs font-medium bg-accent text-black transition duration-150 cursor-pointer whitespace-nowrap"
+            >
+              Practice
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected="false"
+              data-track-tab="interview"
+              onclick="selectTrackTab('interview')"
+              class="track-tab-btn px-3.5 py-1.5 rounded-md text-xs font-medium text-zinc-400 hover:text-white transition duration-150 cursor-pointer whitespace-nowrap"
+            >
+              Interview
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected="false"
+              data-track-tab="real_world"
+              onclick="selectTrackTab('real_world')"
+              class="track-tab-btn px-3.5 py-1.5 rounded-md text-xs font-medium text-zinc-400 hover:text-white transition duration-150 cursor-pointer whitespace-nowrap"
+            >
+              Real World
+            </button>
+          </div>
+        </div>
+
+        <div
+          class="reveal-item grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center border border-white/[0.08] rounded-xl bg-[#11141b] p-6 sm:p-10"
+        >
+          <div class="lg:col-span-6 space-y-5">
+            <div class="inline-flex items-center gap-2 text-xs font-mono text-zinc-400">
+              <span id="track-panel-badge" class="px-2 py-0.5 rounded bg-white/[0.05] border border-white/[0.08] text-zinc-200">
+                1,650+ Challenges
+              </span>
+              <span id="track-panel-tier">Very Easy → Hard</span>
+            </div>
+            <h3
+              id="track-panel-title"
+              class="text-xl sm:text-2xl font-semibold tracking-[-0.025em] text-white"
+            >
+              Practice Mode — Surgical Patch Drills
+            </h3>
+            <p
+              id="track-panel-desc"
+              class="text-sm sm:text-base text-zinc-400 leading-[1.6]"
+            >
+              Fix isolated logic bugs, off-by-one boundaries, and concurrency race conditions. AST diff guards prevent full-file rewrites so you practice minimal, production-safe edits.
+            </p>
+            <ul id="track-panel-points" class="space-y-2 text-sm text-zinc-300">
+              <li class="flex items-center gap-2.5">
+                <span class="w-1.5 h-1.5 rounded-full bg-accent shrink-0"></span>
+                <span>Line-budget enforcement grades surgical precision</span>
+              </li>
+              <li class="flex items-center gap-2.5">
+                <span class="w-1.5 h-1.5 rounded-full bg-accent shrink-0"></span>
+                <span>Daily 2x XP Bug of the Day with streak tracking</span>
+              </li>
+            </ul>
+            <div class="pt-1">
+              <a
+                id="track-panel-cta"
+                href="problem-directory.html?mode=practice"
+                class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-accent hover:bg-accent-hover text-black font-semibold text-xs sm:text-sm transition duration-150"
+              >
+                <span>Open Practice Catalog</span>
+                <span aria-hidden="true">→</span>
+              </a>
+            </div>
+          </div>
+
+          <div class="lg:col-span-6">
+            <div class="border border-white/[0.08] rounded-lg bg-[#0b0d11] p-5 font-mono text-xs space-y-3">
+              <div class="flex items-center justify-between text-zinc-500 pb-2.5 border-b border-white/[0.07]">
+                <span id="track-spec-file">practice_track.json</span>
+                <span class="text-accent">Verified</span>
+              </div>
+              <pre
+                id="track-spec-body"
+                class="text-zinc-300 leading-relaxed overflow-x-auto whitespace-pre-wrap"
+              >{
+  "mode": "practice",
+  "grading": "ast_minimal_patch",
+  "languages": ["py", "java", "cpp", "js", "ts", "go"],
+  "hidden_assertions": true
+}</pre>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. COMPACT WORKFLOW STEPS -->
+      <section
+        id="workflow"
+        class="w-full px-4 sm:px-6 md:px-10 lg:px-12 xl:px-16 2xl:px-24 py-16 sm:py-24 border-t border-white/[0.07] bg-[#0b0d11]/90 backdrop-blur-sm"
+      >
+        <div class="reveal-item space-y-2 max-w-xl mb-10">
+          <div class="text-xs font-mono uppercase tracking-[0.12em] text-accent font-medium">
+            Workflow
+          </div>
+          <h2 class="text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-white">
+            From failing assertion to verified patch.
           </h2>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
-          <div
-            class="spotlight-card tilt-card reveal-item rounded-2xl p-6 sm:p-7 space-y-2.5"
-            style="transition-delay: 0ms"
-          >
-            <div
-              class="why-icon-box w-9 h-9 rounded-lg bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-center text-emerald-400"
-            >
-              <svg
-                class="w-4 h-4"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"
-                />
-              </svg>
-            </div>
-            <h3 class="text-base font-semibold text-white">
-              Real Production Failures
-            </h3>
-            <p class="text-sm text-zinc-400 leading-relaxed">
-              Debug Fintech, E-Commerce, SaaS security, Logistics, and
-              Healthcare codebases.
+        <div class="reveal-item grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div class="workflow-step-card space-y-2.5 p-6 rounded-xl bg-[#11141b] border border-white/[0.08]">
+            <div class="font-mono text-xs text-accent">01</div>
+            <h3 class="text-base font-semibold text-white">Inspect the Failure</h3>
+            <p class="text-sm text-zinc-400 leading-[1.6]">
+              Read the incident brief, failing assertions, and stack context directly beside the Monaco editor.
             </p>
           </div>
-
-          <div
-            class="spotlight-card spotlight-card--sky tilt-card reveal-item rounded-2xl p-6 sm:p-7 space-y-2.5"
-            style="transition-delay: 80ms"
-          >
-            <div
-              class="why-icon-box why-icon-box--sky w-9 h-9 rounded-lg bg-sky-500/10 border border-sky-500/25 flex items-center justify-center text-sky-400"
-            >
-              <svg
-                class="w-4 h-4"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
-                />
-              </svg>
-            </div>
-            <h3 class="text-base font-semibold text-white">
-              Six Native Runtimes
-            </h3>
-            <p class="text-sm text-zinc-400 leading-relaxed">
-              Switch between Python, Java, C++, JavaScript, TypeScript, and Go
-              in one click.
+          <div class="workflow-step-card space-y-2.5 p-6 rounded-xl bg-[#11141b] border border-white/[0.08]">
+            <div class="font-mono text-xs text-accent">02</div>
+            <h3 class="text-base font-semibold text-white">Ship a Minimal Fix</h3>
+            <p class="text-sm text-zinc-400 leading-[1.6]">
+              Patch only the faulty lines within the challenge diff budget—no rewriting the entire file from scratch.
             </p>
           </div>
-
-          <div
-            id="minimal-patch-verification"
-            class="spotlight-card tilt-card reveal-item rounded-2xl p-6 sm:p-7 space-y-2.5"
-            style="transition-delay: 160ms"
-          >
-            <div
-              class="why-icon-box w-9 h-9 rounded-lg bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-center text-emerald-400"
-            >
-              <svg
-                class="w-4 h-4"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
-                />
-              </svg>
-            </div>
-            <h3 class="text-base font-semibold text-white">
-              Minimal Patch Verification
-            </h3>
-            <p class="text-sm text-zinc-400 leading-relaxed">
-              AST diff guards block full rewrites and verify surgical production
-              fixes.
+          <div class="workflow-step-card space-y-2.5 p-6 rounded-xl bg-[#11141b] border border-white/[0.08]">
+            <div class="font-mono text-xs text-accent">03</div>
+            <h3 class="text-base font-semibold text-white">Verify &amp; Debrief</h3>
+            <p class="text-sm text-zinc-400 leading-[1.6]">
+              Execute hidden edge cases in a single isolated sandbox run and review your patch diff with AI feedback.
             </p>
-          </div>
-
-          <div
-            class="spotlight-card spotlight-card--amber tilt-card reveal-item rounded-2xl p-6 sm:p-7 space-y-2.5"
-            style="transition-delay: 240ms"
-          >
-            <div
-              class="why-icon-box why-icon-box--amber w-9 h-9 rounded-lg bg-amber-500/10 border border-amber-500/25 flex items-center justify-center text-amber-400"
-            >
-              <svg
-                class="w-4 h-4"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
-                />
-              </svg>
-            </div>
-            <h3 class="text-base font-semibold text-white">
-              Tamper-Proof Screening
-            </h3>
-            <p class="text-sm text-zinc-400 leading-relaxed">
-              Server-side timers, hidden test suites, and post-solve root-cause
-              debriefs.
-            </p>
-          </div>
-        </div>
-      </section>
-
-      <div class="w-full px-4 sm:px-6 md:px-10 lg:px-12 xl:px-16 2xl:px-24">
-        <div class="section-hairline"></div>
-      </div>
-
-      <!-- CLOSING CTA CARD (56px vertical padding) -->
-      <section
-        class="w-full px-4 sm:px-6 md:px-10 lg:px-12 xl:px-16 2xl:px-24 py-10 sm:py-12 lg:py-[56px]"
-      >
-        <div
-          class="reveal-item relative overflow-hidden rounded-2xl border border-white/[0.09] bg-[#0e1218] p-7 sm:p-9 flex flex-col md:flex-row md:items-center justify-between gap-6"
-        >
-          <div
-            class="absolute -top-24 left-1/3 w-96 h-48 rounded-full pointer-events-none"
-            style="
-              background: radial-gradient(
-                circle,
-                rgba(16, 185, 129, 0.14),
-                transparent 70%
-              );
-            "
-            aria-hidden="true"
-          ></div>
-          <div class="relative space-y-1">
-            <h2
-              class="text-xl sm:text-2xl font-semibold text-white tracking-[-0.02em]"
-            >
-              Ship verified debugging signal.
-            </h2>
-            <p class="text-sm text-zinc-400">
-              Open Fintech #1 right in your browser — no signup required.
-            </p>
-          </div>
-          <div
-            class="relative flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-3 shrink-0 w-full md:w-auto"
-          >
-            <a
-              href="problem-directory.html"
-              class="cta-shimmer px-5 py-2.5 rounded-lg bg-accent hover:bg-accent-hover text-black font-semibold text-sm text-center transition whitespace-nowrap"
-            >
-              Explore Modes →
-            </a>
           </div>
         </div>
       </section>
     </main>
 
-    <!-- SHARED FOOTER -->
-    <footer id="lintiq-footer"></footer>
+    <!-- 4. FOOTER -->
+    <footer class="relative z-10 border-t border-white/[0.08] bg-[#0b0d11]">
+      <div class="w-full px-4 sm:px-6 md:px-10 lg:px-12 xl:px-16 2xl:px-24 py-14">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-10 pb-12 border-b border-white/[0.08]">
+          <!-- Brand & Status -->
+          <div class="lg:col-span-4 space-y-4">
+            <div class="flex items-center gap-2 text-white font-semibold text-base">
+              <span class="w-2 h-2 rounded-full bg-accent inline-block"></span>
+              <span>Lee<span class="brand-iq text-accent">IQ</span></span>
+            </div>
+            <p class="text-xs text-zinc-400 max-w-xs leading-[1.6]">
+              Real-world debugging practice and verified engineering signal.
+            </p>
+            <div class="space-y-2 pt-1">
+              <a
+                href="mailto:support@leeiq.com"
+                class="block font-mono text-xs text-zinc-300 hover:text-white transition"
+              >
+                support@leeiq.com
+              </a>
+              <div class="flex items-center gap-2 text-xs text-zinc-400">
+                <span class="w-1.5 h-1.5 rounded-full bg-accent inline-block"></span>
+                <span>All systems operational</span>
+              </div>
+            </div>
+          </div>
 
+          <!-- Platform -->
+          <div class="lg:col-span-2 space-y-3">
+            <div class="lintiq-footer-heading font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-200">
+              Platform
+            </div>
+            <ul class="space-y-2.5 text-xs text-zinc-400">
+              <li><a href="problem-directory.html?mode=practice" class="hover:text-white transition">Practice Mode</a></li>
+              <li><a href="problem-directory.html?mode=interview" class="hover:text-white transition">Interview Mode</a></li>
+              <li><a href="problem-directory.html?mode=real_world" class="hover:text-white transition">Real World Bugs</a></li>
+              <li><a href="leaderboard.html" class="hover:text-white transition">Leaderboard</a></li>
+              <li><a href="profile.html" class="hover:text-white transition">Profile Stats</a></li>
+            </ul>
+          </div>
+
+          <!-- Debugging Tracks -->
+          <div class="lg:col-span-2 space-y-3">
+            <div class="lintiq-footer-heading font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-200">
+              Debugging Tracks
+            </div>
+            <ul class="space-y-2.5 text-xs text-zinc-400">
+              <li><a href="problem-directory.html?mode=practice&amp;category=Algorithms" class="hover:text-white transition">Algorithms</a></li>
+              <li><a href="problem-directory.html?mode=practice&amp;category=Data+Structures" class="hover:text-white transition">Data Structures</a></li>
+              <li><a href="problem-directory.html?mode=practice&amp;category=Concurrency" class="hover:text-white transition">Concurrency</a></li>
+              <li><a href="problem-directory.html?mode=practice&amp;category=Memory+%26+State" class="hover:text-white transition">Memory &amp; State</a></li>
+              <li><a href="problem-directory.html?mode=practice&amp;category=Edge+Cases" class="hover:text-white transition">Edge Cases &amp; Off-by-One</a></li>
+            </ul>
+          </div>
+
+          <!-- Resources -->
+          <div class="lg:col-span-2 space-y-3">
+            <div class="lintiq-footer-heading font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-200">
+              Resources
+            </div>
+            <ul class="space-y-2.5 text-xs text-zinc-400">
+              <li><a href="#workflow" class="hover:text-white transition">How Patch Grading Works</a></li>
+              <li><a href="settings-profile.html" class="hover:text-white transition">Settings</a></li>
+              <li><a href="mailto:support@leeiq.com?subject=LeeIQ%20Bug%20Report" class="hover:text-white transition">Report a Bug / Feedback</a></li>
+            </ul>
+          </div>
+
+          <!-- Legal -->
+          <div class="lg:col-span-2 space-y-3">
+            <div class="lintiq-footer-heading font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-200">
+              Legal
+            </div>
+            <ul class="space-y-2.5 text-xs text-zinc-400">
+              <li><a href="privacy.html" class="hover:text-white transition">Privacy Policy</a></li>
+              <li><a href="terms.html" class="hover:text-white transition">Terms of Service</a></li>
+              <li><a href="mailto:support@leeiq.com" class="hover:text-white transition">Contact</a></li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="pt-6 text-xs text-zinc-500">
+          © 2026 LeeIQ. All rights reserved.
+        </div>
+      </div>
+    </footer>
     <div id="lintiq-auth-modal"></div>
 
     <script src="js/shared.js"></script>
     <script src="components/navbar.js"></script>
     <script src="components/auth-modal.js"></script>
-    <script src="components/footer.js"></script>
     <script>
       const PATCH_DEMOS = {
         python: {
@@ -1480,6 +1625,106 @@
         );
         items.forEach((el) => io.observe(el));
       }
+
+      const TRACK_DETAILS = {
+        practice: {
+          badge: "1,650+ Challenges",
+          tier: "Very Easy → Hard",
+          title: "Practice Mode — Surgical Patch Drills",
+          desc: "Fix isolated logic bugs, off-by-one boundaries, and concurrency race conditions. AST diff guards prevent full-file rewrites so you practice minimal, production-safe edits.",
+          points: [
+            "Line-budget enforcement grades surgical precision",
+            "Daily 2x XP Bug of the Day with streak tracking",
+          ],
+          ctaLabel: "Open Practice Catalog",
+          ctaHref: "problem-directory.html?mode=practice",
+          specFile: "practice_track.json",
+          spec: '{\n  "mode": "practice",\n  "grading": "ast_minimal_patch",\n  "languages": ["py", "java", "cpp", "js", "ts", "go"],\n  "hidden_assertions": true\n}',
+        },
+        interview: {
+          badge: "750 Timed Rounds",
+          tier: "Server-Enforced Clock",
+          title: "Interview Mode — Screening Under Pressure",
+          desc: "Simulate real technical debugging rounds with authoritative backend countdowns, locked hints until start, and hidden edge-case test suites.",
+          points: [
+            "Tamper-proof server timestamps enforce round limits",
+            "Performance and patch-diff scoring on submission",
+          ],
+          ctaLabel: "Open Interview Catalog",
+          ctaHref: "problem-directory.html?mode=interview",
+          specFile: "interview_track.json",
+          spec: '{\n  "mode": "interview",\n  "timer": "server_authoritative",\n  "languages": ["py", "java", "cpp", "js", "ts", "go"],\n  "ai_review": "post_solve"\n}',
+        },
+        real_world: {
+          badge: "Production Incidents",
+          tier: "Fintech · SaaS · E-Commerce",
+          title: "Real World Bugs — Multi-Function Postmortems",
+          desc: "Diagnose webhook double-credits, IDOR authorization bypasses, pagination drift, and PII leaks—complete with post-incident root-cause debriefs.",
+          points: [
+            "Multi-function files mirroring real service handlers",
+            "Root-cause & follow-up debrief unlocked after pass",
+          ],
+          ctaLabel: "Open Real World Bugs",
+          ctaHref: "problem-directory.html?mode=real_world",
+          specFile: "real_world_track.json",
+          spec: '{\n  "mode": "real_world",\n  "sectors": ["Fintech", "SaaS Security", "Logistics"],\n  "languages": ["py", "java", "cpp", "js", "ts", "go"],\n  "debrief": true\n}',
+        },
+      };
+
+      function selectTrackTab(key) {
+        const cfg = TRACK_DETAILS[key];
+        if (!cfg) return;
+        document.querySelectorAll(".track-tab-btn").forEach((btn) => {
+          const active = btn.getAttribute("data-track-tab") === key;
+          btn.setAttribute("aria-selected", active ? "true" : "false");
+          btn.classList.toggle("bg-accent", active);
+          btn.classList.toggle("text-black", active);
+          btn.classList.toggle("text-zinc-400", !active);
+          btn.classList.toggle("hover:text-white", !active);
+        });
+        const badgeEl = document.getElementById("track-panel-badge");
+        const tierEl = document.getElementById("track-panel-tier");
+        const titleEl = document.getElementById("track-panel-title");
+        const descEl = document.getElementById("track-panel-desc");
+        const pointsEl = document.getElementById("track-panel-points");
+        const ctaEl = document.getElementById("track-panel-cta");
+        const fileEl = document.getElementById("track-spec-file");
+        const bodyEl = document.getElementById("track-spec-body");
+
+        if (badgeEl) badgeEl.textContent = cfg.badge;
+        if (tierEl) tierEl.textContent = cfg.tier;
+        if (titleEl) titleEl.textContent = cfg.title;
+        if (descEl) descEl.textContent = cfg.desc;
+        if (pointsEl) {
+          pointsEl.innerHTML = cfg.points
+            .map(
+              (pt) =>
+                `<li class="flex items-center gap-2.5"><span class="w-1.5 h-1.5 rounded-full bg-accent shrink-0"></span><span>${pt}</span></li>`,
+            )
+            .join("");
+        }
+        if (ctaEl) {
+          ctaEl.href = cfg.ctaHref;
+          const span = ctaEl.querySelector("span");
+          if (span) span.textContent = cfg.ctaLabel;
+        }
+        if (fileEl) fileEl.textContent = cfg.specFile;
+        if (bodyEl) bodyEl.textContent = cfg.spec;
+      }
+      window.selectTrackTab = selectTrackTab;
+
+      function handleFooterSubscribe(e) {
+        e.preventDefault();
+        const input = document.getElementById("footer-email-input");
+        const msg = document.getElementById("footer-subscribe-msg");
+        if (!input || !input.value.trim()) return;
+        try {
+          localStorage.setItem("lintiq_subscribed_email", input.value.trim());
+        } catch (_) {}
+        input.value = "";
+        if (msg) msg.classList.remove("hidden");
+      }
+      window.handleFooterSubscribe = handleFooterSubscribe;
 
       window.addEventListener("DOMContentLoaded", async () => {
         if (typeof API === "string" && API) {

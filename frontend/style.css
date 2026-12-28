@@ -4,29 +4,10 @@ html {
 
 html,
 body {
-  background-color: #090b0f !important;
-  background-image:
-    radial-gradient(
-      ellipse 80% 50% at 50% -15%,
-      rgba(16, 185, 129, 0.08),
-      transparent
-    ),
-    radial-gradient(
-      ellipse 60% 40% at 85% 10%,
-      rgba(56, 189, 248, 0.05),
-      transparent
-    );
-  background-attachment: fixed;
-  color: #e2e8f0;
-  font-family:
-    "Inter",
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    Roboto,
-    Helvetica,
-    Arial,
-    sans-serif;
+  background-color: #0b0d11 !important;
+  background-image: none !important;
+  color: #f3f4f6;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -52,36 +33,29 @@ body {
   background: rgba(255, 255, 255, 0.24);
 }
 
-/* Global frosted-glass surfaces */
+/* Grounded architectural surfaces */
 .bg-surface {
-  background-color: rgba(16, 19, 26, 0.68) !important;
-  backdrop-filter: blur(18px) saturate(140%);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  background-color: #11141b !important;
 }
 
 .bg-surface-card {
-  background-color: rgba(25, 30, 41, 0.62) !important;
-  backdrop-filter: blur(16px) saturate(135%);
-  -webkit-backdrop-filter: blur(16px) saturate(135%);
+  background-color: #161a23 !important;
 }
 
 .bg-surface-container {
-  background-color: rgba(21, 25, 34, 0.66) !important;
-  backdrop-filter: blur(16px) saturate(135%);
-  -webkit-backdrop-filter: blur(16px) saturate(135%);
+  background-color: #141821 !important;
 }
 
 #lintiq-top-header {
-  background-color: rgba(10, 13, 20, 0.72) !important;
-  backdrop-filter: blur(20px) saturate(150%);
-  -webkit-backdrop-filter: blur(20px) saturate(150%);
-  border-bottom-color: rgba(255, 255, 255, 0.09) !important;
+  background-color: rgba(11, 13, 17, 0.88) !important;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom-color: rgba(255, 255, 255, 0.08) !important;
 }
 
 #lintiq-top-header.lintiq-landing-header,
 html.lintiq-day #lintiq-top-header.lintiq-landing-header {
   background-color: transparent !important;
-  background: transparent !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
   border-bottom: none !important;
@@ -131,16 +105,8 @@ html.lintiq-day,
 html.lintiq-day body {
   background-color: #eef3f9 !important;
   background-image:
-    radial-gradient(
-      ellipse 80% 50% at 50% -15%,
-      rgba(16, 185, 129, 0.12),
-      transparent
-    ),
-    radial-gradient(
-      ellipse 60% 40% at 85% 10%,
-      rgba(56, 189, 248, 0.12),
-      transparent
-    ) !important;
+    radial-gradient(ellipse 80% 50% at 50% -15%, rgba(16, 185, 129, 0.12), transparent),
+    radial-gradient(ellipse 60% 40% at 85% 10%, rgba(56, 189, 248, 0.12), transparent) !important;
   color: #0f172a !important;
 }
 
@@ -195,61 +161,11 @@ html.lintiq-day #tray-panel-output {
   background-color: rgba(241, 245, 249, 0.78) !important;
 }
 
-html.lintiq-day #tray-tab-btn-testcase:hover,
-html.lintiq-day #tray-tab-btn-output:hover {
-  color: #0f172a !important;
-}
-
-html.lintiq-day #btn-copy-diff-card {
-  background-color: #f1f5f9 !important;
-  border-color: #cbd5e1 !important;
-  color: #1e293b !important;
-}
-
-html.lintiq-day #btn-copy-diff-card:hover {
-  background-color: #e2e8f0 !important;
-  border-color: #94a3b8 !important;
-  color: #0f172a !important;
-}
-
-html.lintiq-day #drawer-hide-solved-btn[aria-pressed="true"] {
-  background-color: #ecfdf5 !important;
-  border-color: #a7f3d0 !important;
-  color: #059669 !important;
-}
-
-html.lintiq-day #drawer-hide-solved-btn[aria-pressed="false"]:hover {
-  background-color: rgba(15, 23, 42, 0.08) !important;
-  color: #0f172a !important;
-}
-
-/* Contact form inputs, legal footers, and public profile surfaces (Day Mode) */
-html.lintiq-day input.bg-\[\#090b0f\],
-html.lintiq-day textarea.bg-\[\#090b0f\],
-html.lintiq-day select.bg-\[\#090b0f\] {
-  background-color: #ffffff !important;
-  color: #111827 !important;
-  border-color: rgba(15, 23, 42, 0.16) !important;
-}
-
-html.lintiq-day .bg-\[\#07090d\] {
-  background-color: #f8fafc !important;
-  border-color: #e2e8f0 !important;
-  color: #475569 !important;
-}
-
-html.lintiq-day footer.bg-\[\#07090d\] a:hover {
-  color: #0f172a !important;
-}
-
-html.lintiq-day .bg-\[\#10131a\] {
-  background-color: #ffffff !important;
-  color: #0f172a !important;
-}
-
 html.lintiq-day #editor-container {
-  background-color: rgba(255, 255, 255, 0.9) !important;
-  border-color: rgba(15, 23, 42, 0.1) !important;
+  background-color: #ffffff !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
 }
 
 html.lintiq-day #workspace-editor-card > div:nth-child(2) {
@@ -429,6 +345,13 @@ html.lintiq-day .text-cyan-400 {
   color: #0369a1 !important;
 }
 
+html.lintiq-day .text-blue-300,
+html.lintiq-day .text-blue-400 {
+  color: #1d4ed8 !important;
+}
+
+html.lintiq-day .text-yellow-300,
+html.lintiq-day .text-yellow-400,
 html.lintiq-day .text-amber-300,
 html.lintiq-day .text-amber-400 {
   color: #b45309 !important;
@@ -444,11 +367,16 @@ html.lintiq-day .text-purple-400 {
 /* Remove colored background fills inside badges/pills in Day Mode; keep clean border + dark colored text */
 html.lintiq-day .bg-sky-500\/10,
 html.lintiq-day .bg-sky-500\/15,
+html.lintiq-day .bg-blue-500\/10,
+html.lintiq-day .bg-blue-500\/15,
 html.lintiq-day .bg-cyan-500\/10,
+html.lintiq-day .bg-cyan-500\/15,
 html.lintiq-day .bg-emerald-500\/10,
 html.lintiq-day .bg-emerald-500\/15,
 html.lintiq-day .bg-amber-500\/10,
 html.lintiq-day .bg-amber-500\/15,
+html.lintiq-day .bg-yellow-500\/10,
+html.lintiq-day .bg-yellow-500\/15,
 html.lintiq-day .bg-rose-500\/10,
 html.lintiq-day .bg-rose-500\/15,
 html.lintiq-day .bg-violet-500\/10,
@@ -493,233 +421,106 @@ html.lintiq-day #heatmap-tooltip {
   box-shadow: 0 10px 25px -8px rgba(15, 23, 42, 0.2) !important;
 }
 
-/* Post-solve Complexity / Accepted Results view + Analyze My Patch button (Day Mode) */
+/* Accepted / Time Complexity overlay in Day Mode */
 html.lintiq-day #solve-complexity-pop {
-  background-color: #ffffff !important;
-  background-image: linear-gradient(
-    to bottom,
-    #f0fdf4 0%,
-    #ffffff 32%,
-    #ffffff 100%
-  ) !important;
-  color: #0f172a !important;
+  background: rgba(255, 255, 255, 0.88) !important;
+  background-image: none !important;
+  color: #111827 !important;
 }
 
-html.lintiq-day #complexity-solve-time {
-  color: #059669 !important;
+html.lintiq-day #solve-complexity-pop .bg-\[\#0b0e16\],
+html.lintiq-day #solve-complexity-pop .bg-\[\#0d111a\],
+html.lintiq-day #solve-complexity-pop .bg-\[\#0e131d\],
+html.lintiq-day #solve-complexity-pop .bg-\[\#090d14\],
+html.lintiq-day #solve-complexity-pop .bg-surface-dim {
+  background-color: rgba(241, 245, 249, 0.92) !important;
+  border-color: rgba(15, 23, 42, 0.12) !important;
 }
 
-html.lintiq-day #complexity-circle-glow {
-  opacity: 0.14 !important;
+html.lintiq-day #solve-complexity-pop svg line,
+html.lintiq-day #solve-complexity-pop svg path[stroke*="255,255,255"] {
+  stroke: rgba(15, 23, 42, 0.2) !important;
 }
 
-html.lintiq-day #complexity-ring-track {
-  fill: #f8fafc !important;
-  stroke: #e2e8f0 !important;
-}
-
-html.lintiq-day .complexity-ring-orbit {
-  stroke: rgba(15, 23, 42, 0.16) !important;
-}
-
-html.lintiq-day #complexity-big-o {
-  color: #0f172a !important;
-}
-
-html.lintiq-day #complexity-rating-pill.text-emerald-300 {
-  background-color: #ecfdf5 !important;
-  border-color: #a7f3d0 !important;
-  color: #059669 !important;
-}
-
-html.lintiq-day #complexity-rating-pill.text-amber-300 {
-  background-color: #fffbeb !important;
-  border-color: #fcd34d !important;
-  color: #b45309 !important;
-}
-
-html.lintiq-day #complexity-rating-pill.text-rose-300 {
-  background-color: #fff1f2 !important;
-  border-color: #fda4af !important;
-  color: #be123c !important;
-}
-
-html.lintiq-day #complexity-explanation {
-  color: #475569 !important;
-}
-
-html.lintiq-day #complexity-curve-card,
-html.lintiq-day .bg-\[\#0b0e16\] {
-  background-color: #f8fafc !important;
-  border-color: #e2e8f0 !important;
-}
-
-html.lintiq-day #complexity-curve-card > div > span:first-child {
-  color: #0f172a !important;
-  font-weight: 600;
-}
-
-html.lintiq-day #complexity-curve-legend {
-  filter: brightness(0.78) saturate(1.15);
-}
-
-html.lintiq-day #complexity-curve-svg .complexity-axis-line {
-  stroke: rgba(15, 23, 42, 0.25) !important;
-}
-
-html.lintiq-day #complexity-curve-svg .complexity-grid-line {
-  stroke: rgba(15, 23, 42, 0.08) !important;
-}
-
-html.lintiq-day #complexity-curve-svg .complexity-bg-curve {
-  stroke: rgba(15, 23, 42, 0.12) !important;
-}
-
-html.lintiq-day #complexity-curve-svg .complexity-axis-label {
+html.lintiq-day #solve-complexity-pop svg text {
   fill: #475569 !important;
 }
 
-html.lintiq-day #complexity-curve-svg #complexity-active-curve {
-  filter: drop-shadow(0 0 4px rgba(5, 150, 105, 0.28)) !important;
+html.lintiq-day .bg-zinc-800,
+html.lintiq-day .bg-zinc-900,
+html.lintiq-day #btn-copy-diff-card {
+  background-color: rgba(15, 23, 42, 0.06) !important;
+  border-color: rgba(15, 23, 42, 0.16) !important;
+  color: #111827 !important;
 }
 
-html.lintiq-day .complexity-stat-card {
-  background-color: #f8fafc !important;
-  border-color: #e2e8f0 !important;
-}
-
-html.lintiq-day .complexity-stat-label {
-  color: #64748b !important;
-}
-
-html.lintiq-day #complexity-stat-runtime {
-  color: #0f172a !important;
-}
-
-html.lintiq-day #complexity-stat-space {
-  color: #0369a1 !important;
-}
-
-html.lintiq-day #complexity-stat-grade {
-  color: #059669 !important;
-}
-
-html.lintiq-day #complexity-stat-xp {
-  color: #b45309 !important;
-}
-
-html.lintiq-day .complexity-secondary-btn {
-  background-color: #f8fafc !important;
-  border-color: #cbd5e1 !important;
-  color: #1e293b !important;
-}
-
-html.lintiq-day .complexity-secondary-btn:hover {
-  background-color: #f1f5f9 !important;
-  border-color: #94a3b8 !important;
-  color: #0f172a !important;
+html.lintiq-day .hover\:bg-zinc-700:hover,
+html.lintiq-day #btn-copy-diff-card:hover {
+  background-color: rgba(15, 23, 42, 0.12) !important;
 }
 
 html.lintiq-day .text-cyan-200 {
-  color: #0e7490 !important;
+  color: #0369a1 !important;
 }
 
 html.lintiq-day #analyze-patch-btn:not(:disabled) {
-  background-color: #ecfeff !important;
-  border-color: #0891b2 !important;
-  color: #0e7490 !important;
-  box-shadow: 0 1px 3px rgba(8, 145, 178, 0.14) !important;
+  background-color: rgba(15, 23, 42, 0.05) !important;
+  border-color: rgba(3, 105, 161, 0.35) !important;
+  color: #0369a1 !important;
 }
 
-html.lintiq-day #analyze-patch-btn:not(:disabled):hover {
-  background-color: #cffafe !important;
-  border-color: #0e7490 !important;
-  color: #155e75 !important;
+/* Senior Engineer Code Review (inline below graph) in Day Mode */
+@keyframes reviewSlowReveal {
+  0% {
+    opacity: 0;
+    transform: translateX(-20px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
 }
 
-html.lintiq-day #analyze-patch-btn:disabled {
-  background-color: #f1f5f9 !important;
-  border-color: #cbd5e1 !important;
-  color: #475569 !important;
-  opacity: 0.75 !important;
+#inline-patch-review:not(.hidden) {
+  animation: reviewSlowReveal 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-/* Workspace Share Patch button (Day Mode) */
-html.lintiq-day #share-patch-btn:disabled {
-  background-color: #f8fafc !important;
-  border: 1px solid #cbd5e1 !important;
-  color: #475569 !important;
-  opacity: 0.78 !important;
-  box-shadow: none !important;
+#inline-patch-review .review-section-card {
+  animation: reviewSlowReveal 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-html.lintiq-day #share-patch-btn:not(:disabled) {
-  background-color: #ecfdf5 !important;
-  border-color: #059669 !important;
-  color: #065f46 !important;
-  box-shadow: 0 1px 3px rgba(5, 150, 105, 0.14) !important;
+#inline-patch-review .review-section-card:nth-child(2) {
+  animation-delay: 0.1s;
 }
 
-html.lintiq-day #share-patch-btn:not(:disabled):hover {
-  background-color: #d1fae5 !important;
-  border-color: #047857 !important;
-  color: #064e3b !important;
+#inline-patch-review .review-section-card:nth-child(3) {
+  animation-delay: 0.2s;
 }
 
-/* Home page Footer (Day Mode) */
-html.lintiq-day #lintiq-footer {
-  background-color: #f8fafc !important;
-  background-image: none !important;
-  border-top-color: #e2e8f0 !important;
-  color: #475569 !important;
+html.lintiq-day #inline-patch-review {
+  background-color: rgba(248, 250, 252, 0.92) !important;
+  border-color: rgba(15, 23, 42, 0.12) !important;
 }
 
-html.lintiq-day #lintiq-footer a[href="index.html"] {
-  color: #0f172a !important;
+html.lintiq-day #inline-patch-review .review-section-card {
+  background-color: #ffffff !important;
+  border-color: rgba(15, 23, 42, 0.1) !important;
 }
 
-html.lintiq-day #lintiq-footer .brand-iq {
-  color: #059669 !important;
+html.lintiq-day #inline-patch-review .review-section-card p {
+  color: #1e293b !important;
 }
 
-html.lintiq-day #lintiq-footer h3 {
-  color: #0f172a !important;
+/* Console PASSED summary card in Day Mode */
+html.lintiq-day .console-pass-card {
+  background-color: rgba(255, 255, 255, 0.92) !important;
+  border-color: rgba(15, 23, 42, 0.12) !important;
 }
 
-html.lintiq-day #lintiq-footer p,
-html.lintiq-day #lintiq-footer .text-zinc-400,
-html.lintiq-day #lintiq-footer .text-zinc-500 {
-  color: #475569 !important;
-}
-
-html.lintiq-day #lintiq-footer .bg-emerald-400 {
-  background-color: #10b981 !important;
-}
-
-html.lintiq-day #lintiq-footer #footer-copy-email-btn {
-  color: #334155 !important;
-}
-
-html.lintiq-day #lintiq-footer #footer-copy-email-btn:hover {
-  color: #059669 !important;
-}
-
-html.lintiq-day #lintiq-footer #footer-email-copied-badge {
-  background-color: #ecfdf5 !important;
-  border-color: #a7f3d0 !important;
-  color: #065f46 !important;
-}
-
-html.lintiq-day #lintiq-footer ul a {
-  color: #475569 !important;
-}
-
-html.lintiq-day #lintiq-footer ul a:hover {
-  color: #0f172a !important;
-}
-
-html.lintiq-day #lintiq-footer .border-t {
-  border-top-color: #e2e8f0 !important;
+html.lintiq-day .console-pass-card .console-metric-pill {
+  background-color: rgba(15, 23, 42, 0.04) !important;
+  border-color: rgba(15, 23, 42, 0.12) !important;
+  color: #1e293b !important;
 }
 
 .tabular-nums,
@@ -751,15 +552,11 @@ pre,
 kbd,
 #editor-container,
 .monaco-editor {
-  font-family:
-    "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
-    monospace;
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 .brand-iq {
-  font-family:
-    "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Monaco,
-    Consolas, monospace;
+  font-family: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   letter-spacing: 0.04em;
   font-weight: 700;
 }
@@ -803,9 +600,7 @@ kbd,
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
-  transition:
-    background 0.15s ease,
-    border-color 0.15s ease;
+  transition: background 0.15s ease, border-color 0.15s ease;
 }
 
 .lintiq-btn-secondary:hover {
@@ -860,9 +655,7 @@ kbd,
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 14px;
   color: #e6edf3;
-  box-shadow:
-    0 24px 64px rgba(0, 0, 0, 0.7),
-    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   z-index: 1;
 }
 
@@ -1058,8 +851,8 @@ kbd,
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 4px 9px; /* Reduced from standard button padding */
-  font-size: 12px; /* Compact text */
+  padding: 4px 9px;          /* Reduced from standard button padding */
+  font-size: 12px;           /* Compact text */
   line-height: 1.2;
   border-radius: 6px;
   background: #161b22;
@@ -1089,10 +882,7 @@ kbd,
   opacity: 0;
   visibility: hidden;
   transform: translateY(-6px);
-  transition:
-    opacity 0.18s ease,
-    transform 0.18s ease,
-    visibility 0.18s;
+  transition: opacity 0.18s ease, transform 0.18s ease, visibility 0.18s;
   z-index: 1000;
 }
 
@@ -1387,8 +1177,7 @@ body.dir-animate-enter #lintiq-top-header {
 }
 
 .complexity-badge-pop {
-  animation: complexityBadgePop 1200ms cubic-bezier(0.22, 1, 0.36, 1) 300ms
-    backwards;
+  animation: complexityBadgePop 1200ms cubic-bezier(0.22, 1, 0.36, 1) 300ms backwards;
 }
 
 .complexity-ring-orbit {
@@ -1404,8 +1193,7 @@ body.dir-animate-enter #lintiq-top-header {
 .complexity-curve-active {
   stroke-dasharray: 420;
   stroke-dashoffset: 420;
-  animation: complexityCurveDraw 5000ms cubic-bezier(0.22, 1, 0.36, 1) 250ms
-    forwards;
+  animation: complexityCurveDraw 5000ms cubic-bezier(0.22, 1, 0.36, 1) 250ms forwards;
   filter: drop-shadow(0 0 6px rgba(16, 185, 129, 0.55));
 }
 

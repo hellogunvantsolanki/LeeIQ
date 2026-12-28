@@ -53,11 +53,11 @@
     <!-- Sentry Browser SDK (Error Tracking, Ad-Blocker Safe) -->
     <script src="https://browser.sentry-cdn.com/8.34.0/bundle.min.js" crossorigin="anonymous"></script>
 
-    <!-- Fonts -->
+    <!-- Fonts: Poppins & JetBrains Mono -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap"
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Poppins:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
 
@@ -70,14 +70,15 @@
       html,
       body {
         min-height: 100vh;
-        background-color: #090b0f;
-        color: #e2e8f0;
+        background-color: #0b0d11;
+        color: #f3f4f6;
         font-family:
-          "Inter",
+          "Poppins",
           -apple-system,
           BlinkMacSystemFont,
           sans-serif;
-        font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+        line-height: 1.5;
+        -webkit-font-smoothing: antialiased;
       }
       ::-webkit-scrollbar {
         width: 6px;
@@ -92,6 +93,143 @@
       }
       ::-webkit-scrollbar-thumb:hover {
         background: #333c52;
+      }
+    </style>
+    <style>
+      /* Keep sidebar track pills single-row flex even when directory.js updates className */
+      aside .dir-cat-pill {
+        display: flex !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+        gap: 0.5rem !important;
+        width: 100% !important;
+        text-align: left !important;
+      }
+      @media (max-width: 1023px) {
+        aside .dir-cat-pill {
+          width: auto !important;
+        }
+      }
+
+      /* Day Mode (html.lintiq-day) overrides for Sidebar, Banner, Filters & Code Preview */
+      html.lintiq-day aside {
+        background-color: rgba(255, 255, 255, 0.86) !important;
+        border-color: rgba(15, 23, 42, 0.09) !important;
+        backdrop-filter: blur(14px);
+      }
+      html.lintiq-day aside > div:last-child,
+      html.lintiq-day aside .border-b,
+      html.lintiq-day aside .border-t {
+        background-color: transparent !important;
+        border-color: rgba(15, 23, 42, 0.08) !important;
+      }
+      html.lintiq-day aside .dir-cat-pill {
+        color: #475569 !important;
+      }
+      html.lintiq-day aside .dir-cat-pill:hover {
+        background-color: rgba(15, 23, 42, 0.05) !important;
+        color: #0f172a !important;
+      }
+      html.lintiq-day aside .dir-cat-pill.bg-white\/\[0\.08\],
+      html.lintiq-day aside .dir-cat-pill.bg-zinc-800\/80 {
+        background-color: rgba(15, 23, 42, 0.07) !important;
+        color: #0f172a !important;
+        border-color: rgba(15, 23, 42, 0.14) !important;
+      }
+      html.lintiq-day aside .dir-cat-pill > span:last-child {
+        background-color: rgba(15, 23, 42, 0.06) !important;
+        color: #475569 !important;
+      }
+      html.lintiq-day main.dir-grid-main {
+        background-image:
+          linear-gradient(to right, rgba(15, 23, 42, 0.04) 1px, transparent 1px),
+          linear-gradient(to bottom, rgba(15, 23, 42, 0.04) 1px, transparent 1px) !important;
+      }
+      html.lintiq-day #daily-bug-banner,
+      html.lintiq-day #dir-search,
+      html.lintiq-day #dir-sector,
+      html.lintiq-day #dir-difficulty,
+      html.lintiq-day #dir-status,
+      html.lintiq-day .dir-cascade-filters button {
+        background-color: rgba(255, 255, 255, 0.9) !important;
+        border-color: rgba(15, 23, 42, 0.12) !important;
+        color: #0f172a !important;
+      }
+      html.lintiq-day .dir-code-preview {
+        background-color: #f8fafc !important;
+        border-color: rgba(15, 23, 42, 0.12) !important;
+      }
+      html.lintiq-day .dir-code-preview-bar {
+        background-color: #f1f5f9 !important;
+        border-color: rgba(15, 23, 42, 0.08) !important;
+      }
+      html.lintiq-day #track-preview-lines .text-rose-300 {
+        background-color: rgba(244, 63, 94, 0.1) !important;
+        color: #be123c !important;
+      }
+      html.lintiq-day #track-preview-lines .text-emerald-300 {
+        background-color: rgba(16, 185, 129, 0.12) !important;
+        color: #047857 !important;
+      }
+      html.lintiq-day .dir-mode-status {
+        background-color: rgba(15, 23, 42, 0.06) !important;
+        border-color: rgba(15, 23, 42, 0.12) !important;
+        color: #475569 !important;
+      }
+      html.lintiq-day #dir-mode-switcher,
+      html.lintiq-day #dir-mode-picker > a,
+      html.lintiq-day #dir-mode-picker > div > a,
+      html.lintiq-day #dir-level-card {
+        background-color: rgba(255, 255, 255, 0.92) !important;
+        border-color: rgba(15, 23, 42, 0.1) !important;
+      }
+      html.lintiq-day .dir-level-btn {
+        background-color: #f8fafc !important;
+        border-color: rgba(15, 23, 42, 0.1) !important;
+      }
+      html.lintiq-day .dir-level-btn.is-selected {
+        background-color: rgba(16, 185, 129, 0.08) !important;
+        border-color: rgba(16, 185, 129, 0.5) !important;
+      }
+      html.lintiq-day .dir-level-pill,
+      html.lintiq-day .dir-mode-meta-pill {
+        background-color: rgba(15, 23, 42, 0.06) !important;
+        border-color: rgba(15, 23, 42, 0.12) !important;
+        color: #475569 !important;
+      }
+      html.lintiq-day #dir-mode-pills-wrap {
+        background-color: #f1f5f9 !important;
+        border-color: rgba(15, 23, 42, 0.1) !important;
+      }
+      html.lintiq-day #dir-mode-pills-wrap .dir-mode-pill {
+        color: #475569 !important;
+      }
+      html.lintiq-day #dir-mode-pills-wrap .dir-mode-pill.is-active-mode {
+        background-color: #ffffff !important;
+        color: #0f172a !important;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+      }
+      html.lintiq-day .dir-cascade-table,
+      html.lintiq-day footer {
+        background-color: rgba(255, 255, 255, 0.92) !important;
+        border-color: rgba(15, 23, 42, 0.1) !important;
+      }
+      html.lintiq-day .dir-cascade-table thead,
+      html.lintiq-day .dir-cascade-table > div:last-child {
+        background-color: rgba(15, 23, 42, 0.03) !important;
+        border-color: rgba(15, 23, 42, 0.08) !important;
+      }
+      html.lintiq-day .dir-cascade-table tbody tr:hover {
+        background-color: rgba(15, 23, 42, 0.03) !important;
+      }
+      html.lintiq-day .bg-zinc-800\/90,
+      html.lintiq-day aside .bg-zinc-800 {
+        background-color: rgba(15, 23, 42, 0.1) !important;
+      }
+      html.lintiq-day #dir-sidebar-expand-btn {
+        background-color: rgba(255, 255, 255, 0.92) !important;
+        border-color: rgba(15, 23, 42, 0.14) !important;
+        color: #0f172a !important;
       }
     </style>
   </head>
@@ -124,296 +262,538 @@
     <!-- SHARED NAVBAR -->
     <nav id="lintiq-navbar" data-page="directory"></nav>
 
-    <main
-      class="flex-1 w-full max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 xl:px-10 py-5 lg:py-6 space-y-5 lg:space-y-6"
-    >
-      <!-- BUG OF THE DAY BANNER -->
-      <section
-        id="daily-bug-banner"
-        class="dir-cascade-daily hidden bg-surface border border-white/[0.08] rounded-xl p-6 shadow-lg"
+    <div class="relative flex-1 flex flex-col lg:flex-row min-h-0">
+      <!-- FLOATING EXPAND SIDEBAR BUTTON (visible when collapsed on desktop) -->
+      <button
+        id="dir-sidebar-expand-btn"
+        type="button"
+        onclick="toggleDirSidebar(false)"
+        title="Show Tracks Sidebar"
+        aria-label="Show Tracks Sidebar"
+        class="hidden fixed left-3 top-16 z-30 w-8 h-8 rounded-lg bg-[#0B0E12]/90 border border-zinc-700/80 text-zinc-300 hover:text-white flex items-center justify-center shadow-lg transition cursor-pointer"
       >
-        <div
-          class="flex flex-col lg:flex-row lg:items-center justify-between gap-4"
-        >
-          <div class="space-y-1.5 min-w-0">
-            <div class="flex items-center gap-2 flex-wrap text-xs">
-              <span
-                class="px-2.5 py-0.5 font-medium bg-amber-500/10 text-amber-300 border border-amber-500/25 rounded-full"
-                >Bug of the Day</span
-              >
-              <span
-                class="px-2 py-0.5 font-medium bg-white/[0.05] text-emerald-300 border border-white/[0.08] rounded"
-                >2x XP</span
-              >
-              <span
-                id="daily-bug-diff"
-                class="px-2 py-0.5 text-xs font-medium rounded border"
-                >Hard</span
-              >
-              <span id="daily-bug-category" class="text-xs text-zinc-400"
-                >Algorithms</span
-              >
-            </div>
-            <h2
-              class="text-lg font-semibold text-white tracking-[-0.02em] truncate"
-            >
-              <a
-                id="daily-bug-title-link"
-                href="workspace.html"
-                class="hover:text-emerald-300 transition"
-                >Loading daily bug...</a
-              >
-            </h2>
-          </div>
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+        </svg>
+      </button>
 
-          <div class="flex flex-wrap items-center gap-3 shrink-0">
-            <div
-              class="px-3 py-1.5 rounded-lg bg-white/[0.03] border border-white/[0.07] text-xs text-zinc-400 tabular-nums whitespace-nowrap"
-            >
-              <span id="daily-bug-countdown">Resets in --h --m --s</span>
+      <!-- LEFT VERTICAL SIDEBAR -->
+      <aside id="dir-sidebar" class="w-full lg:w-64 shrink-0 border-b lg:border-b-0 lg:border-r border-zinc-800/80 bg-[#0B0E12] flex flex-col justify-between">
+        <div>
+          <!-- Brand Header -->
+          <div class="hidden lg:flex px-5 py-5 items-center justify-between gap-2 border-b border-zinc-800/60">
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="w-8 h-8 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                </svg>
+              </div>
+              <div class="text-xs font-bold tracking-wider truncate">
+                <span class="text-white">LEEIq</span>
+                <span class="text-zinc-600 mx-1">//</span>
+                <span class="text-zinc-400">CORE</span>
+              </div>
             </div>
-            <div id="daily-bug-action" class="shrink-0">
-              <a
-                id="daily-bug-cta"
-                href="workspace.html"
-                class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-white/[0.08] hover:bg-white/[0.12] border border-white/[0.1] text-white text-xs font-medium transition whitespace-nowrap"
-                >Solve Daily Bug →</a
-              >
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- 3-MODE SWITCHER CARDS -->
-      <div id="dir-mode-switcher" class="grid grid-cols-1 md:grid-cols-3 gap-4 py-1">
-        <a
-          href="problem-directory.html?mode=practice"
-          data-dir-mode="practice"
-          class="dir-mode-pill group rounded-2xl p-5 border bg-surface/75 backdrop-blur-xl transition flex flex-col justify-between gap-3 cursor-pointer"
-        >
-          <div class="space-y-1.5">
-            <div class="flex items-center justify-between gap-2">
-              <span data-track-badge="practice" class="px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 text-[11px] font-medium">1,650+ Bugs</span>
-              <span class="dir-mode-status text-[11px] font-medium text-zinc-500">Select</span>
-            </div>
-            <h3 class="text-base font-semibold text-white tracking-[-0.01em]">Practice Mode</h3>
-            <p class="text-xs text-zinc-400 leading-relaxed">Very Easy to Hard challenges with surgical patch grading and daily 2x XP hunts.</p>
-          </div>
-          <div class="text-xs font-medium text-emerald-300 flex items-center gap-1">
-            <span>View Questions</span><span class="group-hover:translate-x-0.5 transition-transform">→</span>
-          </div>
-        </a>
-
-        <a
-          href="problem-directory.html?mode=interview"
-          data-dir-mode="interview"
-          class="dir-mode-pill group rounded-2xl p-5 border bg-surface/75 backdrop-blur-xl transition flex flex-col justify-between gap-3 cursor-pointer"
-        >
-          <div class="space-y-1.5">
-            <div class="flex items-center justify-between gap-2">
-              <span data-track-badge="interview" class="px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/25 text-amber-300 text-[11px] font-medium">750 Timed</span>
-              <span class="dir-mode-status text-[11px] font-medium text-zinc-500">Select</span>
-            </div>
-            <h3 class="text-base font-semibold text-white tracking-[-0.01em]">Interview Mode</h3>
-            <p class="text-xs text-zinc-400 leading-relaxed">High-signal technical screening rounds enforced by authoritative backend timers.</p>
-          </div>
-          <div class="text-xs font-medium text-amber-300 flex items-center gap-1">
-            <span>View Questions</span><span class="group-hover:translate-x-0.5 transition-transform">→</span>
-          </div>
-        </a>
-
-        <a
-          href="problem-directory.html?mode=real_world"
-          data-dir-mode="real_world"
-          class="dir-mode-pill group rounded-2xl p-5 border bg-surface/75 backdrop-blur-xl transition flex flex-col justify-between gap-3 cursor-pointer"
-        >
-          <div class="space-y-1.5">
-            <div class="flex items-center justify-between gap-2">
-              <span class="px-2 py-0.5 rounded-full bg-sky-500/10 border border-sky-500/25 text-sky-300 text-[11px] font-medium">Production</span>
-              <span class="dir-mode-status text-[11px] font-medium text-zinc-500">Select</span>
-            </div>
-            <h3 class="text-base font-semibold text-white tracking-[-0.01em]">Real World Bugs</h3>
-            <p class="text-xs text-zinc-400 leading-relaxed">Multi-function incidents across Fintech, SaaS security, E-Commerce, and Healthcare.</p>
-          </div>
-          <div class="text-xs font-medium text-sky-300 flex items-center gap-1">
-            <span>View Questions</span><span class="group-hover:translate-x-0.5 transition-transform">→</span>
-          </div>
-        </a>
-      </div>
-
-      <!-- TRACK PILLS + SEARCH & FILTERS -->
-      <div class="dir-cascade-filters space-y-3">
-        <div
-          id="dir-category-bar"
-          class="flex items-center gap-1.5 overflow-x-auto pb-1.5 text-[13px]"
-        >
-          <button
-            onclick="setDirCategory('All')"
-            data-cat="All"
-            class="dir-cat-pill px-3 py-1.5 rounded-lg font-medium bg-white/[0.08] text-white border border-white/[0.1] shrink-0 cursor-pointer transition"
-          >
-            All Tracks
-            <span
-              class="ml-1 opacity-70 font-normal tabular-nums"
-              id="cat-count-All"
-              >...</span
-            >
-          </button>
-          <button
-            onclick="setDirCategory('Algorithms')"
-            data-cat="Algorithms"
-            class="dir-cat-pill px-3 py-1.5 rounded-lg font-normal bg-transparent border border-transparent text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.04] shrink-0 cursor-pointer transition"
-          >
-            Algorithms
-            <span
-              class="ml-1 opacity-65 tabular-nums"
-              id="cat-count-Algorithms"
-            ></span>
-          </button>
-          <button
-            onclick="setDirCategory('Data Structures')"
-            data-cat="Data Structures"
-            class="dir-cat-pill px-3 py-1.5 rounded-lg font-normal bg-transparent border border-transparent text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.04] shrink-0 cursor-pointer transition"
-          >
-            Data Structures
-            <span
-              class="ml-1 opacity-65 tabular-nums"
-              id="cat-count-Data Structures"
-            ></span>
-          </button>
-          <button
-            onclick="setDirCategory('Off-by-One')"
-            data-cat="Off-by-One"
-            class="dir-cat-pill px-3 py-1.5 rounded-lg font-normal bg-transparent border border-transparent text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.04] shrink-0 cursor-pointer transition"
-          >
-            Off-by-One
-            <span
-              class="ml-1 opacity-65 tabular-nums"
-              id="cat-count-Off-by-One"
-            ></span>
-          </button>
-          <button
-            onclick="setDirCategory('Edge Cases')"
-            data-cat="Edge Cases"
-            class="dir-cat-pill px-3 py-1.5 rounded-lg font-normal bg-transparent border border-transparent text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.04] shrink-0 cursor-pointer transition"
-          >
-            Edge Cases
-            <span
-              class="ml-1 opacity-65 tabular-nums"
-              id="cat-count-Edge Cases"
-            ></span>
-          </button>
-          <button
-            onclick="setDirCategory('Type Coercion')"
-            data-cat="Type Coercion"
-            class="dir-cat-pill px-3 py-1.5 rounded-lg font-normal bg-transparent border border-transparent text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.04] shrink-0 cursor-pointer transition"
-          >
-            Type Coercion
-            <span
-              class="ml-1 opacity-65 tabular-nums"
-              id="cat-count-Type Coercion"
-            ></span>
-          </button>
-          <button
-            onclick="setDirCategory('Memory &amp; State')"
-            data-cat="Memory &amp; State"
-            class="dir-cat-pill px-3 py-1.5 rounded-lg font-normal bg-transparent border border-transparent text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.04] shrink-0 cursor-pointer transition"
-          >
-            Memory &amp; State
-            <span
-              class="ml-1 opacity-65 tabular-nums"
-              id="cat-count-Memory &amp; State"
-            ></span>
-          </button>
-          <button
-            onclick="setDirCategory('Concurrency')"
-            data-cat="Concurrency"
-            class="dir-cat-pill px-3 py-1.5 rounded-lg font-normal bg-transparent border border-transparent text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.04] shrink-0 cursor-pointer transition"
-          >
-            Concurrency
-            <span
-              class="ml-1 opacity-65 tabular-nums"
-              id="cat-count-Concurrency"
-            ></span>
-          </button>
-        </div>
-
-        <div
-          class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5"
-        >
-          <div class="relative flex-1 sm:max-w-lg lg:max-w-xl">
-            <input
-              id="dir-search"
-              type="text"
-              placeholder="Search challenges by title, category, or tag..."
-              oninput="handleDirFilterChange()"
-              class="w-full bg-surface border border-white/[0.08] rounded-lg pl-9 pr-3 py-2 text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-white/25"
-            />
-            <svg
-              class="w-3.5 h-3.5 absolute left-3 top-2.5 text-zinc-500"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="2"
-                d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
-              />
-            </svg>
-          </div>
-          <div class="flex items-center gap-2 flex-wrap">
-            <select
-              id="dir-sector"
-              onchange="handleDirSectorChange(this.value)"
-              class="hidden bg-surface border border-white/[0.08] text-zinc-300 text-xs rounded-lg px-2.5 py-2 focus:outline-none focus:border-white/25 cursor-pointer"
-              aria-label="Filter by Real World Sector"
-            >
-              <option value="All">Sector: All Sectors</option>
-              <option value="Fintech">Fintech</option>
-              <option value="E-Commerce">E-Commerce</option>
-              <option value="SaaS Security">SaaS Security</option>
-              <option value="Logistics">Logistics</option>
-              <option value="Healthcare">Healthcare</option>
-              <option value="Cloud &amp; Infra">Cloud &amp; Infra</option>
-            </select>
-            <select
-              id="dir-difficulty"
-              onchange="handleDirFilterChange()"
-              class="bg-surface border border-white/[0.08] text-zinc-300 text-xs rounded-lg px-2.5 py-2 focus:outline-none focus:border-white/25 cursor-pointer"
-            >
-              <option value="All">Difficulty: All Levels</option>
-              <option id="dir-opt-very-easy" value="Very Easy">Very Easy</option>
-              <option value="Easy">Easy</option>
-              <option value="Medium">Medium</option>
-              <option value="Hard">Hard</option>
-            </select>
-            <select
-              id="dir-status"
-              onchange="handleDirFilterChange()"
-              class="bg-surface border border-white/[0.08] text-zinc-300 text-xs rounded-lg px-2.5 py-2 focus:outline-none focus:border-white/25 cursor-pointer"
-            >
-              <option value="All">Status: All</option>
-              <option value="Solved">Solved</option>
-              <option value="Todo">Todo</option>
-            </select>
             <button
-              onclick="resetDirFilters()"
-              class="px-3 py-2 text-xs text-zinc-400 hover:text-white bg-surface border border-white/[0.08] rounded-lg transition cursor-pointer"
+              id="dir-sidebar-collapse-btn"
+              type="button"
+              onclick="toggleDirSidebar(true)"
+              title="Hide Tracks Sidebar"
+              aria-label="Hide Tracks Sidebar"
+              class="w-7 h-7 rounded-md text-zinc-400 hover:text-white hover:bg-white/[0.06] flex items-center justify-center transition cursor-pointer shrink-0"
             >
-              Reset
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
+              </svg>
             </button>
           </div>
+
+          <!-- Tracks Navigation -->
+          <div class="px-3 py-4 lg:py-5">
+            <p class="hidden lg:block px-3 mb-2.5 text-[11px] font-semibold tracking-widest text-zinc-500 uppercase">
+              Tracks
+            </p>
+            <nav
+              id="dir-category-bar"
+              class="flex lg:flex-col items-center lg:items-stretch gap-1 overflow-x-auto lg:overflow-x-visible pb-1 lg:pb-0 text-[13px]"
+            >
+              <button
+                onclick="setDirCategory('All'); updateTrackPreview('All')"
+                data-cat="All"
+                class="dir-cat-pill shrink-0 lg:w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs sm:text-[13px] font-medium bg-zinc-800/80 text-white border border-zinc-700/70 cursor-pointer transition"
+              >
+                <span class="flex items-center gap-2.5 whitespace-nowrap">
+                  <svg class="w-4 h-4 text-emerald-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" /></svg>
+                  <span>All Tracks</span>
+                </span>
+                <span class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-zinc-700/80 text-zinc-200 tabular-nums" id="cat-count-All">...</span>
+              </button>
+              <button
+                onclick="setDirCategory('Algorithms'); updateTrackPreview('Algorithms')"
+                data-cat="Algorithms"
+                class="dir-cat-pill shrink-0 lg:w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs sm:text-[13px] font-normal text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/70 border border-transparent cursor-pointer transition"
+              >
+                <span class="flex items-center gap-2.5 whitespace-nowrap">
+                  <svg class="w-4 h-4 text-zinc-500 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 3v12m0 0a3 3 0 103 3H6zm0-12a3 3 0 113-3m9 6a3 3 0 10-3 3m3-3v6" /></svg>
+                  <span>Algorithms</span>
+                </span>
+                <span class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-zinc-900 text-zinc-500 tabular-nums" id="cat-count-Algorithms"></span>
+              </button>
+              <button
+                onclick="setDirCategory('Data Structures'); updateTrackPreview('Data Structures')"
+                data-cat="Data Structures"
+                class="dir-cat-pill shrink-0 lg:w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs sm:text-[13px] font-normal text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/70 border border-transparent cursor-pointer transition"
+              >
+                <span class="flex items-center gap-2.5 whitespace-nowrap">
+                  <svg class="w-4 h-4 text-zinc-500 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4" /></svg>
+                  <span>Data Structures</span>
+                </span>
+                <span class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-zinc-900 text-zinc-500 tabular-nums" id="cat-count-Data Structures"></span>
+              </button>
+              <button
+                onclick="setDirCategory('Off-by-One'); updateTrackPreview('Off-by-One')"
+                data-cat="Off-by-One"
+                class="dir-cat-pill shrink-0 lg:w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs sm:text-[13px] font-normal text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/70 border border-transparent cursor-pointer transition"
+              >
+                <span class="flex items-center gap-2.5 whitespace-nowrap">
+                  <svg class="w-4 h-4 text-zinc-500 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 9l3 3-3 3m5 0h3" /></svg>
+                  <span>Off-by-One</span>
+                </span>
+                <span class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-zinc-900 text-zinc-500 tabular-nums" id="cat-count-Off-by-One"></span>
+              </button>
+              <button
+                onclick="setDirCategory('Edge Cases'); updateTrackPreview('Edge Cases')"
+                data-cat="Edge Cases"
+                class="dir-cat-pill shrink-0 lg:w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs sm:text-[13px] font-normal text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/70 border border-transparent cursor-pointer transition"
+              >
+                <span class="flex items-center gap-2.5 whitespace-nowrap">
+                  <svg class="w-4 h-4 text-zinc-500 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" /></svg>
+                  <span>Edge Cases</span>
+                </span>
+                <span class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-zinc-900 text-zinc-500 tabular-nums" id="cat-count-Edge Cases"></span>
+              </button>
+              <button
+                onclick="setDirCategory('Type Coercion'); updateTrackPreview('Type Coercion')"
+                data-cat="Type Coercion"
+                class="dir-cat-pill shrink-0 lg:w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs sm:text-[13px] font-normal text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/70 border border-transparent cursor-pointer transition"
+              >
+                <span class="flex items-center gap-2.5 whitespace-nowrap">
+                  <svg class="w-4 h-4 text-zinc-500 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 7V4h16v3M9 20h6M12 4v16" /></svg>
+                  <span>Type Coercion</span>
+                </span>
+                <span class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-zinc-900 text-zinc-500 tabular-nums" id="cat-count-Type Coercion"></span>
+              </button>
+              <button
+                onclick="setDirCategory('Memory &amp; State'); updateTrackPreview('Memory & State')"
+                data-cat="Memory &amp; State"
+                class="dir-cat-pill shrink-0 lg:w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs sm:text-[13px] font-normal text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/70 border border-transparent cursor-pointer transition"
+              >
+                <span class="flex items-center gap-2.5 whitespace-nowrap">
+                  <svg class="w-4 h-4 text-zinc-500 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2z" /></svg>
+                  <span>Memory &amp; State</span>
+                </span>
+                <span class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-zinc-900 text-zinc-500 tabular-nums" id="cat-count-Memory &amp; State"></span>
+              </button>
+              <button
+                onclick="setDirCategory('Concurrency'); updateTrackPreview('Concurrency')"
+                data-cat="Concurrency"
+                class="dir-cat-pill shrink-0 lg:w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs sm:text-[13px] font-normal text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/70 border border-transparent cursor-pointer transition"
+              >
+                <span class="flex items-center gap-2.5 whitespace-nowrap">
+                  <svg class="w-4 h-4 text-zinc-500 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" /></svg>
+                  <span>Concurrency</span>
+                </span>
+                <span class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-zinc-900 text-zinc-500 tabular-nums" id="cat-count-Concurrency"></span>
+              </button>
+            </nav>
+
+            <!-- DIFFICULTY LEVEL SELECTOR CARD -->
+            <div id="dir-level-card" class="hidden lg:block mt-5 rounded-xl bg-[#0E1216] border border-white/[0.08] p-3.5 space-y-3">
+              <div class="space-y-1.5 pb-2.5 border-b border-white/[0.07]">
+                <span class="inline-block px-2 py-0.5 rounded-full text-[9.5px] font-mono uppercase tracking-[0.08em] bg-white/[0.05] border border-white/[0.08] text-zinc-400">
+                  Difficulty Level
+                </span>
+                <div class="flex items-baseline gap-1.5 flex-wrap">
+                  <span class="text-sm font-bold text-white">Select Level</span>
+                  <span id="level-summary-meta" class="text-[11px] text-zinc-500 tabular-nums">(4 levels, -- bugs)</span>
+                </div>
+              </div>
+
+              <div class="space-y-2">
+                <button
+                  type="button"
+                  id="dir-level-btn-Very Easy"
+                  data-level="Very Easy"
+                  onclick="selectDirDifficulty('Very Easy')"
+                  class="dir-level-btn w-full flex items-center justify-between gap-2.5 p-2.5 rounded-lg bg-[#141922] border border-white/[0.08] hover:border-emerald-500/40 transition text-left cursor-pointer"
+                >
+                  <div class="flex items-center gap-2.5 min-w-0">
+                    <span class="w-8 h-8 rounded-lg bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
+                      <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" /></svg>
+                    </span>
+                    <div class="min-w-0">
+                      <div class="text-xs font-semibold text-white">Very Easy</div>
+                      <div class="flex items-center gap-1.5 mt-1">
+                        <span id="level-count-veryeasy" class="dir-level-pill px-1.5 py-0.5 rounded text-[10px] bg-white/[0.05] text-zinc-400 tabular-nums">-- problems</span>
+                        <span class="px-1.5 py-0.5 rounded text-[10px] bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 tabular-nums">10 XP</span>
+                      </div>
+                    </div>
+                  </div>
+                  <svg class="dir-level-check hidden w-4 h-4 text-emerald-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" /></svg>
+                </button>
+
+                <button
+                  type="button"
+                  id="dir-level-btn-Easy"
+                  data-level="Easy"
+                  onclick="selectDirDifficulty('Easy')"
+                  class="dir-level-btn w-full flex items-center justify-between gap-2.5 p-2.5 rounded-lg bg-[#141922] border border-white/[0.08] hover:border-emerald-500/40 transition text-left cursor-pointer"
+                >
+                  <div class="flex items-center gap-2.5 min-w-0">
+                    <span class="w-8 h-8 rounded-lg bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
+                      <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="3" /></svg>
+                    </span>
+                    <div class="min-w-0">
+                      <div class="text-xs font-semibold text-white">Easy</div>
+                      <div class="flex items-center gap-1.5 mt-1">
+                        <span id="level-count-easy" class="dir-level-pill px-1.5 py-0.5 rounded text-[10px] bg-white/[0.05] text-zinc-400 tabular-nums">-- problems</span>
+                        <span class="px-1.5 py-0.5 rounded text-[10px] bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 tabular-nums">25 XP</span>
+                      </div>
+                    </div>
+                  </div>
+                  <svg class="dir-level-check hidden w-4 h-4 text-emerald-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" /></svg>
+                </button>
+
+                <button
+                  type="button"
+                  id="dir-level-btn-Medium"
+                  data-level="Medium"
+                  onclick="selectDirDifficulty('Medium')"
+                  class="dir-level-btn w-full flex items-center justify-between gap-2.5 p-2.5 rounded-lg bg-[#141922] border border-white/[0.08] hover:border-amber-500/40 transition text-left cursor-pointer"
+                >
+                  <div class="flex items-center gap-2.5 min-w-0">
+                    <span class="w-8 h-8 rounded-lg bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0">
+                      <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8" /><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v4l2 2M9 3h6" /></svg>
+                    </span>
+                    <div class="min-w-0">
+                      <div class="text-xs font-semibold text-white">Medium</div>
+                      <div class="flex items-center gap-1.5 mt-1">
+                        <span id="level-count-medium" class="dir-level-pill px-1.5 py-0.5 rounded text-[10px] bg-white/[0.05] text-zinc-400 tabular-nums">-- problems</span>
+                        <span class="px-1.5 py-0.5 rounded text-[10px] bg-amber-500/10 text-amber-400 border border-amber-500/20 tabular-nums">50 XP</span>
+                      </div>
+                    </div>
+                  </div>
+                  <svg class="dir-level-check hidden w-4 h-4 text-emerald-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" /></svg>
+                </button>
+
+                <button
+                  type="button"
+                  id="dir-level-btn-Hard"
+                  data-level="Hard"
+                  onclick="selectDirDifficulty('Hard')"
+                  class="dir-level-btn w-full flex items-center justify-between gap-2.5 p-2.5 rounded-lg bg-[#141922] border border-white/[0.08] hover:border-rose-500/40 transition text-left cursor-pointer"
+                >
+                  <div class="flex items-center gap-2.5 min-w-0">
+                    <span class="w-8 h-8 rounded-lg bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400 shrink-0">
+                      <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3c.5 3.5 3.5 5 3.5 8.5a3.5 3.5 0 11-7 0c0-1.6.7-3 1.5-4-.2 1.2.5 2 1.5 2 .5-2 1.5-4 2.5-6.5z" /></svg>
+                    </span>
+                    <div class="min-w-0">
+                      <div class="text-xs font-semibold text-white">Hard</div>
+                      <div class="flex items-center gap-1.5 mt-1">
+                        <span id="level-count-hard" class="dir-level-pill px-1.5 py-0.5 rounded text-[10px] bg-white/[0.05] text-zinc-400 tabular-nums">-- problems</span>
+                        <span class="px-1.5 py-0.5 rounded text-[10px] bg-rose-500/10 text-rose-400 border border-rose-500/20 tabular-nums">100 XP</span>
+                      </div>
+                    </div>
+                  </div>
+                  <svg class="dir-level-check hidden w-4 h-4 text-emerald-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" /></svg>
+                </button>
+              </div>
+
+              <div class="pt-2 border-t border-white/[0.07] space-y-1.5">
+                <div id="level-solved-summary" class="text-[11px] text-zinc-400 tabular-nums">
+                  All levels unlocked · 0 solved
+                </div>
+                <div class="h-1.5 w-full rounded-full bg-zinc-800/90 overflow-hidden flex gap-0.5">
+                  <div class="h-full bg-emerald-500" style="width: 15%"></div>
+                  <div class="h-full bg-emerald-400" style="width: 28%"></div>
+                  <div class="h-full bg-amber-400" style="width: 37%"></div>
+                  <div class="h-full bg-rose-500" style="width: 20%"></div>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
-      </div>
+
+        <!-- User Profile Footer -->
+        <div class="hidden lg:block p-4 border-t border-zinc-800/60 bg-[#090C10]">
+          <p class="text-[10px] font-semibold tracking-widest text-zinc-500 uppercase mb-2.5">
+            Active Session
+          </p>
+          <a href="profile.html" class="flex items-center gap-3 group">
+            <div class="w-9 h-9 rounded-full bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-xs font-bold text-emerald-300 shrink-0">
+              IQ
+            </div>
+            <div class="flex-1 min-w-0">
+              <div class="flex items-center justify-between text-xs mb-1.5">
+                <span class="font-semibold text-zinc-200 group-hover:text-white transition">Debugger</span>
+                <span class="font-mono text-zinc-500">XP</span>
+              </div>
+              <div class="h-1.5 w-full rounded-full bg-zinc-800 overflow-hidden">
+                <div class="h-full w-3/4 rounded-full bg-emerald-500"></div>
+              </div>
+            </div>
+          </a>
+        </div>
+      </aside>
+
+      <!-- MAIN CONTENT AREA WITH SUBTLE GRID -->
+      <main
+        class="dir-grid-main flex-1 min-w-0 p-4 sm:p-5 lg:p-6 space-y-4"
+        style="
+          background-image:
+            linear-gradient(to right, rgba(255,255,255,0.025) 1px, transparent 1px),
+            linear-gradient(to bottom, rgba(255,255,255,0.025) 1px, transparent 1px);
+          background-size: 40px 40px;
+        "
+      >
+        <!-- BUG OF THE DAY BANNER -->
+        <section
+          id="daily-bug-banner"
+          class="dir-cascade-daily hidden bg-[#0E1216]/95 border border-zinc-800/90 rounded-2xl p-5 sm:p-6"
+        >
+          <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div class="space-y-1.5 min-w-0">
+              <div class="flex items-center gap-2 flex-wrap text-xs">
+                <span class="px-2.5 py-0.5 font-medium bg-white/[0.05] text-zinc-200 border border-white/[0.1] rounded-full">Bug of the Day</span>
+                <span class="px-2 py-0.5 font-medium bg-white/[0.05] text-emerald-300 border border-white/[0.08] rounded">2x XP</span>
+                <span id="daily-bug-diff" class="px-2 py-0.5 text-xs font-medium rounded border">Hard</span>
+                <span id="daily-bug-category" class="text-xs text-zinc-400">Algorithms</span>
+              </div>
+              <h2 class="text-lg sm:text-xl font-semibold text-white tracking-[-0.025em] truncate">
+                <a id="daily-bug-title-link" href="workspace.html" class="hover:text-emerald-300 transition">Loading daily bug...</a>
+              </h2>
+            </div>
+            <div class="flex flex-wrap items-center gap-3 shrink-0">
+              <div class="px-3 py-1.5 rounded-lg bg-white/[0.03] border border-white/[0.07] text-xs text-zinc-400 tabular-nums whitespace-nowrap">
+                <span id="daily-bug-countdown">Resets in --h --m --s</span>
+              </div>
+              <div id="daily-bug-action" class="shrink-0">
+                <a id="daily-bug-cta" href="workspace.html" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-[#05110B] text-xs font-semibold transition whitespace-nowrap">Solve Daily Bug →</a>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- STARTING MODE PICKER (Shown only before clicking into a mode) -->
+        <section id="dir-mode-picker" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <!-- HERO CARD: Practice Mode (Left 7 cols) -->
+          <a
+            href="problem-directory.html?mode=practice"
+            class="lg:col-span-7 relative overflow-hidden rounded-xl p-5 sm:p-6 transition-all duration-300 bg-[#0E1216]/95 border border-emerald-500/45 hover:border-emerald-400/70 flex flex-col justify-between cursor-pointer"
+          >
+            <div class="pointer-events-none absolute -top-24 -left-24 w-64 h-64 rounded-full bg-emerald-500/12 blur-3xl" aria-hidden="true"></div>
+            <div class="relative">
+              <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <span class="inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/25">
+                  <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                  Active
+                </span>
+                <div class="flex items-center gap-1.5">
+                  <span class="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">1,650+ Bugs</span>
+                  <span class="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/20">2x XP Active</span>
+                </div>
+              </div>
+
+              <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-white mb-1">Practice Mode</h1>
+              <p class="text-xs text-zinc-400 leading-relaxed max-w-md mb-4">
+                Very Easy to Hard challenges with surgical patch grading and daily 2x XP hunts.
+              </p>
+
+              <!-- Progress Bar -->
+              <div class="mb-3.5">
+                <div class="flex items-center justify-between text-[11px] mb-1.5">
+                  <span id="track-preview-solved" class="font-semibold text-zinc-200 font-mono">1,240 / 1,650 Solved</span>
+                  <span id="track-preview-pct" class="text-zinc-400 font-mono">75.2% Complete</span>
+                </div>
+                <div class="h-1.5 w-full rounded-full bg-zinc-800/90 overflow-hidden">
+                  <div id="track-preview-bar" class="h-full rounded-full bg-emerald-500 transition-all duration-500" style="width: 75.2%"></div>
+                </div>
+              </div>
+
+              <!-- Code Diff Preview Window -->
+              <div class="dir-code-preview rounded-lg bg-[#0A0D10] border border-zinc-800/80 overflow-hidden mb-4">
+                <div class="dir-code-preview-bar px-3 py-1.5 bg-zinc-900/60 border-b border-zinc-800/80 flex items-center justify-between">
+                  <div class="flex items-center gap-1.5">
+                    <span class="w-2 h-2 rounded-full bg-rose-500/80"></span>
+                    <span class="w-2 h-2 rounded-full bg-amber-500/80"></span>
+                    <span class="w-2 h-2 rounded-full bg-emerald-500/80"></span>
+                  </div>
+                  <span id="track-preview-filename" class="text-[10.5px] font-mono text-zinc-500">all_tracks.patch</span>
+                </div>
+                <div id="track-preview-lines" class="p-3 font-mono text-[11px] leading-snug space-y-0.5 overflow-x-auto"></div>
+                <div class="dir-code-preview-bar px-3 py-1.5 bg-zinc-900/40 border-t border-zinc-800/80 flex items-center justify-between text-[10.5px] font-mono text-zinc-500">
+                  <span>Expected: <strong id="track-preview-expected" class="text-emerald-400">O(1)</strong></span>
+                  <span>Found: <strong id="track-preview-found" class="text-rose-400">O(N)</strong></span>
+                </div>
+              </div>
+            </div>
+
+            <div class="relative w-full py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-[#05110B] font-semibold text-xs flex items-center justify-center gap-1.5 transition">
+              <span>Start Debugging</span>
+              <span aria-hidden="true">→</span>
+            </div>
+          </a>
+
+          <!-- RIGHT COLUMN: Two Stacked Mode Cards (Right 5 cols) -->
+          <div class="lg:col-span-5 flex flex-col gap-4">
+            <!-- Interview Mode Card -->
+            <a
+              href="problem-directory.html?mode=interview"
+              class="flex-1 relative overflow-hidden rounded-xl p-5 transition-all duration-300 bg-[#0E1216]/95 border border-zinc-800/90 hover:border-amber-500/40 flex flex-col justify-between cursor-pointer"
+            >
+              <div class="pointer-events-none absolute -top-20 -right-20 w-48 h-48 rounded-full bg-amber-500/10 blur-3xl" aria-hidden="true"></div>
+              <div class="relative">
+                <div class="flex items-start justify-between gap-2 mb-3">
+                  <div class="w-9 h-9 rounded-lg bg-amber-500/10 border border-amber-500/25 flex items-center justify-center text-amber-400">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                  </div>
+                  <div class="flex flex-wrap justify-end gap-1.5">
+                    <span class="text-[10.5px] font-mono px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/20">750 Timed</span>
+                    <span class="dir-mode-meta-pill text-[10.5px] font-mono px-2 py-0.5 rounded-full bg-white/[0.05] text-zinc-300 border border-white/[0.1]">45m rounds</span>
+                  </div>
+                </div>
+                <h2 class="text-lg font-bold tracking-tight text-white mb-1">Interview Mode</h2>
+                <p class="text-xs text-zinc-400 leading-relaxed mb-3">
+                  High-signal technical screening rounds enforced by authoritative backend timers.
+                </p>
+                <p class="text-[11px] font-mono text-zinc-500 mb-4">
+                  Average Score: <span class="text-zinc-300">88%</span> · 12 Active Tracks
+                </p>
+              </div>
+              <div class="relative w-fit inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/30">
+                <span>Start Assessment</span>
+                <span aria-hidden="true">→</span>
+              </div>
+            </a>
+
+            <!-- Real World Bugs Card -->
+            <a
+              href="problem-directory.html?mode=real_world"
+              class="flex-1 relative overflow-hidden rounded-xl p-5 transition-all duration-300 bg-[#0E1216]/95 border border-zinc-800/90 hover:border-sky-500/40 flex flex-col justify-between cursor-pointer"
+            >
+              <div class="pointer-events-none absolute -top-20 -right-20 w-48 h-48 rounded-full bg-sky-500/10 blur-3xl" aria-hidden="true"></div>
+              <div class="relative">
+                <div class="flex items-start justify-between gap-2 mb-3">
+                  <div class="w-9 h-9 rounded-lg bg-sky-500/10 border border-sky-500/25 flex items-center justify-center text-sky-400">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2" /></svg>
+                  </div>
+                  <div class="flex flex-wrap justify-end gap-1.5">
+                    <span class="text-[10.5px] font-mono px-2 py-0.5 rounded-full bg-sky-500/10 text-sky-400 border border-sky-500/20">Production</span>
+                    <span class="dir-mode-meta-pill text-[10.5px] font-mono px-2 py-0.5 rounded-full bg-white/[0.05] text-zinc-300 border border-white/[0.1]">4 Industries</span>
+                  </div>
+                </div>
+                <h2 class="text-lg font-bold tracking-tight text-white mb-1">Real World Bugs</h2>
+                <p class="text-xs text-zinc-400 leading-relaxed mb-3">
+                  Multi-function incidents across Fintech, SaaS security, E-Commerce, and Healthcare.
+                </p>
+                <p class="text-[11px] font-mono text-zinc-500 mb-4">
+                  Active Incidents: <span class="text-zinc-300">42</span> · Incidents Solved: 118
+                </p>
+              </div>
+              <div class="relative w-fit inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-sky-500/10 text-sky-400 border border-sky-500/30">
+                <span>Inspect Incidents</span>
+                <span aria-hidden="true">→</span>
+              </div>
+            </a>
+          </div>
+        </section>
+
+        <!-- COMPACT ACTIVE MODE HEADER (Shown only after clicking into a mode) -->
+        <section
+          id="dir-mode-switcher"
+          class="hidden bg-[#0E1216]/95 border border-zinc-800/90 rounded-xl px-4 py-3 sm:px-5 sm:py-3.5 flex items-center justify-between gap-3"
+        >
+          <div class="flex items-center gap-3 min-w-0">
+            <div
+              id="active-mode-icon"
+              class="w-9 h-9 rounded-lg bg-white/[0.05] border border-white/[0.1] flex items-center justify-center text-emerald-400 shrink-0"
+            >
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
+            </div>
+            <div class="min-w-0">
+              <div class="flex items-center gap-2 flex-wrap">
+                <h1 id="active-mode-title" class="text-base sm:text-lg font-bold tracking-tight text-white">Practice Mode</h1>
+                <span id="active-mode-badge" data-track-badge="practice" class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-white/[0.05] text-zinc-300 border border-white/[0.1]">1,650+ Bugs</span>
+              </div>
+              <p id="active-mode-desc" class="text-xs text-zinc-400 truncate">
+                Very Easy to Hard challenges with surgical patch grading and daily 2x XP hunts.
+              </p>
+            </div>
+          </div>
+
+          <a
+            href="problem-directory.html"
+            class="text-xs font-medium text-zinc-400 hover:text-white transition whitespace-nowrap shrink-0"
+          >
+            ← Modes
+          </a>
+        </section>
+
+        <!-- SEARCH & FILTERS -->
+        <div class="dir-cascade-filters space-y-3">
+          <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
+            <div class="relative flex-1 sm:max-w-lg lg:max-w-xl">
+              <input
+                id="dir-search"
+                type="text"
+                placeholder="Search challenges by title, category, or tag..."
+                oninput="handleDirFilterChange()"
+                class="w-full bg-[#0E1216] border border-white/[0.08] rounded-lg pl-9 pr-3 py-2 text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-white/25"
+              />
+              <svg class="w-3.5 h-3.5 absolute left-3 top-2.5 text-zinc-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+              </svg>
+            </div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <select
+                id="dir-sector"
+                onchange="handleDirSectorChange(this.value)"
+                class="hidden bg-[#0E1216] border border-white/[0.08] text-zinc-300 text-xs rounded-lg px-2.5 py-2 focus:outline-none focus:border-white/25 cursor-pointer"
+                aria-label="Filter by Real World Sector"
+              >
+                <option value="All">Sector: All Sectors</option>
+                <option value="Fintech">Fintech</option>
+                <option value="E-Commerce">E-Commerce</option>
+                <option value="SaaS Security">SaaS Security</option>
+                <option value="Logistics">Logistics</option>
+                <option value="Healthcare">Healthcare</option>
+              </select>
+              <input type="hidden" id="dir-difficulty" value="All" />
+              <select
+                id="dir-status"
+                onchange="handleDirFilterChange()"
+                class="bg-[#0E1216] border border-white/[0.08] text-zinc-300 text-xs rounded-lg px-2.5 py-2 focus:outline-none focus:border-white/25 cursor-pointer"
+              >
+                <option value="All">Status: All</option>
+                <option value="Solved">Solved</option>
+                <option value="Todo">Todo</option>
+              </select>
+              <button
+                onclick="resetDirFilters()"
+                class="px-3 py-2 text-xs text-zinc-400 hover:text-white bg-[#0E1216] border border-white/[0.08] rounded-lg transition cursor-pointer"
+              >
+                Reset
+              </button>
+            </div>
+          </div>
+        </div>
 
       <!-- FULL DYNAMIC PROBLEMS TABLE -->
       <div
-        class="dir-cascade-table bg-surface border border-white/[0.07] rounded-xl overflow-hidden"
+        class="dir-cascade-table bg-[#11141b] border border-white/[0.08] rounded-xl overflow-hidden"
       >
         <div
-          class="px-6 py-4 border-b border-white/[0.07] flex items-center justify-between gap-2 flex-wrap text-xs"
+          class="px-6 py-4 border-b border-white/[0.08] flex items-center justify-between gap-2 flex-wrap text-xs"
         >
           <div class="flex items-center gap-2.5">
             <span class="font-semibold text-white text-base tracking-[-0.02em]"
@@ -421,7 +801,7 @@
             >
             <span
               id="table-match-badge"
-              class="text-xs tabular-nums bg-white/[0.04] border border-white/[0.07] text-zinc-400 px-2 py-0.5 rounded"
+              class="text-xs font-mono tabular-nums bg-white/[0.04] border border-white/[0.08] text-zinc-400 px-2 py-0.5 rounded"
               >Loading...</span
             >
           </div>
@@ -443,7 +823,7 @@
         <div class="overflow-x-auto">
           <table class="w-full text-left text-[13px]">
             <thead
-              class="bg-white/[0.02] text-zinc-400 text-xs font-medium border-b border-white/[0.07]"
+              class="bg-white/[0.02] text-zinc-400 font-mono text-[11px] uppercase tracking-[0.06em] border-b border-white/[0.08]"
             >
               <tr>
                 <th class="py-3 pl-6 pr-3 w-20 text-center font-medium">
@@ -459,7 +839,6 @@
                   >
                 </th>
                 <th class="py-3 px-4 text-center font-medium">Track</th>
-                <th class="py-3 px-4 text-center font-medium">Difficulty</th>
                 <th class="py-3 px-4 text-center font-medium">Assertions</th>
                 <th class="py-3 pl-4 pr-6 text-center font-medium">Action</th>
               </tr>
@@ -469,7 +848,7 @@
               class="divide-y divide-white/[0.06] text-zinc-300"
             >
               <tr>
-                <td colspan="6" class="py-12 text-center text-zinc-400 text-xs">
+                <td colspan="5" class="py-12 text-center text-zinc-400 text-xs">
                   Loading challenge catalog...
                 </td>
               </tr>
@@ -530,18 +909,322 @@
         </div>
       </div>
     </main>
+    </div>
 
-    <!-- INJECTED COMPONENTS -->
+    <footer
+      class="h-8 bg-surface-dim border-t border-white/[0.06] px-6 flex items-center justify-between text-xs text-zinc-500 shrink-0 mt-auto"
+    >
+      <div>Lee<span class="brand-iq text-accent">IQ</span></div>
+      <div id="dir-sync-footer">Connected</div>
+    </footer>
+
     <div id="lintiq-auth-modal"></div>
 
-    <!-- Shared JS -->
     <script src="js/shared.js"></script>
-
-    <!-- Components -->
     <script src="components/navbar.js"></script>
     <script src="components/auth-modal.js"></script>
-
-    <!-- Directory Logic -->
     <script src="js/directory.js"></script>
+    <script>
+      const TRACK_PREVIEW_SNIPPETS = {
+        All: {
+          file: "all_tracks.patch",
+          solved: 1240,
+          total: 1650,
+          expected: "O(1)",
+          found: "O(N)",
+          lines: [
+            { num: 1, text: "function patchBug() {", type: "neutral" },
+            { num: 2, text: "  const cache = new Map();", type: "neutral" },
+            { num: 3, text: "  const result = items.find(x => x.id === id);", type: "remove" },
+            { num: 4, text: "  const result = cache.get(id);", type: "add" },
+            { num: 5, text: "  return result;", type: "neutral" },
+            { num: 6, text: "}", type: "neutral" },
+          ],
+        },
+        Algorithms: {
+          file: "algorithms.patch",
+          solved: 412,
+          total: 640,
+          expected: "O(log N)",
+          found: "O(N)",
+          lines: [
+            { num: 1, text: "function binarySearch(arr, target) {", type: "neutral" },
+            { num: 2, text: "  let left = 0, right = arr.length - 1;", type: "neutral" },
+            { num: 3, text: "  const mid = (left + right) / 2;", type: "remove" },
+            { num: 4, text: "  const mid = Math.floor((left + right) / 2);", type: "add" },
+            { num: 5, text: "  return arr[mid] === target ? mid : -1;", type: "neutral" },
+            { num: 6, text: "}", type: "neutral" },
+          ],
+        },
+        "Data Structures": {
+          file: "data_structures.patch",
+          solved: 310,
+          total: 480,
+          expected: "No Cycle",
+          found: "Infinite Loop",
+          lines: [
+            { num: 1, text: "function reverseList(head) {", type: "neutral" },
+            { num: 2, text: "  let prev = null, curr = head;", type: "neutral" },
+            { num: 3, text: "  curr.next = prev;", type: "remove" },
+            { num: 4, text: "  const next = curr.next; curr.next = prev;", type: "add" },
+            { num: 5, text: "  return prev;", type: "neutral" },
+            { num: 6, text: "}", type: "neutral" },
+          ],
+        },
+        "Off-by-One": {
+          file: "off_by_one.patch",
+          solved: 158,
+          total: 210,
+          expected: "Index 0..N-1",
+          found: "undefined",
+          lines: [
+            { num: 1, text: "function sumArray(nums) {", type: "neutral" },
+            { num: 2, text: "  let total = 0;", type: "neutral" },
+            { num: 3, text: "  for (let i = 0; i <= nums.length; i++) {", type: "remove" },
+            { num: 4, text: "  for (let i = 0; i < nums.length; i++) {", type: "add" },
+            { num: 5, text: "    total += nums[i];", type: "neutral" },
+            { num: 6, text: "  }", type: "neutral" },
+          ],
+        },
+        "Edge Cases": {
+          file: "edge_cases.patch",
+          solved: 204,
+          total: 350,
+          expected: "0",
+          found: "NaN",
+          lines: [
+            { num: 1, text: "function average(scores) {", type: "neutral" },
+            { num: 2, text: "  const sum = scores.reduce((a, b) => a + b, 0);", type: "neutral" },
+            { num: 3, text: "  return sum / scores.length;", type: "remove" },
+            { num: 4, text: "  return scores.length ? sum / scores.length : 0;", type: "add" },
+            { num: 5, text: "}", type: "neutral" },
+          ],
+        },
+        "Type Coercion": {
+          file: "type_coercion.patch",
+          solved: 120,
+          total: 190,
+          expected: "false",
+          found: "true",
+          lines: [
+            { num: 1, text: "function isAdmin(role) {", type: "neutral" },
+            { num: 2, text: "  // Guard against loose equality", type: "neutral" },
+            { num: 3, text: "  return role == 0 || role == false;", type: "remove" },
+            { num: 4, text: '  return role === "admin";', type: "add" },
+            { num: 5, text: "}", type: "neutral" },
+          ],
+        },
+        "Memory & State": {
+          file: "memory_state.patch",
+          solved: 165,
+          total: 280,
+          expected: "Cleaned Up",
+          found: "Memory Leak",
+          lines: [
+            { num: 1, text: "useEffect(() => {", type: "neutral" },
+            { num: 2, text: "  const id = setInterval(tick, 1000);", type: "neutral" },
+            { num: 3, text: "  // missing cleanup handler", type: "remove" },
+            { num: 4, text: "  return () => clearInterval(id);", type: "add" },
+            { num: 5, text: "}, []);", type: "neutral" },
+          ],
+        },
+        Concurrency: {
+          file: "concurrency.patch",
+          solved: 98,
+          total: 250,
+          expected: "Atomic Write",
+          found: "Race Condition",
+          lines: [
+            { num: 1, text: "async function transfer(amount) {", type: "neutral" },
+            { num: 2, text: "  const bal = await db.getBalance();", type: "neutral" },
+            { num: 3, text: "  await db.setBalance(bal - amount);", type: "remove" },
+            { num: 4, text: "  await db.decrementAtomic(amount);", type: "add" },
+            { num: 5, text: "}", type: "neutral" },
+          ],
+        },
+      };
+
+      const MODE_PREVIEW_SNIPPETS = {
+        interview: {
+          file: "timed_assessment.patch",
+          solved: 412,
+          total: 750,
+          expected: "O(N) Window",
+          found: "Infinite / TLE",
+          lines: [
+            { num: 1, text: "function minWindow(s, t) {", type: "neutral" },
+            { num: 2, text: "  let left = 0, missing = t.length;", type: "neutral" },
+            { num: 3, text: "  while (missing === 0) { left++; }", type: "remove" },
+            { num: 4, text: "  while (missing === 0) { if (need[s[left++]]++ === 0) missing++; }", type: "add" },
+            { num: 5, text: "  return bestWindow;", type: "neutral" },
+            { num: 6, text: "}", type: "neutral" },
+          ],
+        },
+        real_world: {
+          file: "webhook_ledger.py",
+          solved: 118,
+          total: 200,
+          expected: "Idempotent",
+          found: "Double Credit",
+          lines: [
+            { num: 1, text: "def handle_event(conn, ev):", type: "neutral" },
+            { num: 2, text: '  if seen(conn, ev["id"]):', type: "neutral" },
+            { num: 3, text: "    return credit_wallet(conn, ev)", type: "remove" },
+            { num: 4, text: '    return "duplicate"', type: "add" },
+            { num: 5, text: '  mark_processed(conn, ev["id"])', type: "neutral" },
+            { num: 6, text: "  return credit_wallet(conn, ev)", type: "neutral" },
+          ],
+        },
+      };
+
+      function getActivePreviewMode() {
+        try {
+          const p = new URLSearchParams(window.location.search).get("mode");
+          const raw =
+            p === "interview" || p === "practice" || p === "real_world" || p === "real-world"
+              ? p
+              : (sessionStorage.getItem("lintiq_mode") || "practice");
+          return raw === "real-world" ? "real_world" : raw;
+        } catch (_) {
+          return "practice";
+        }
+      }
+
+      function updateTrackPreview(cat) {
+        const mode = getActivePreviewMode();
+        const cfg =
+          (cat === "All" && MODE_PREVIEW_SNIPPETS[mode]) ||
+          TRACK_PREVIEW_SNIPPETS[cat] ||
+          TRACK_PREVIEW_SNIPPETS.All;
+        const pct = ((cfg.solved / cfg.total) * 100).toFixed(1);
+        const solvedEl = document.getElementById("track-preview-solved");
+        const pctEl = document.getElementById("track-preview-pct");
+        const barEl = document.getElementById("track-preview-bar");
+        const fnEl = document.getElementById("track-preview-filename");
+        const linesEl = document.getElementById("track-preview-lines");
+        const expEl = document.getElementById("track-preview-expected");
+        const fndEl = document.getElementById("track-preview-found");
+
+        if (solvedEl) solvedEl.textContent = `${cfg.solved.toLocaleString()} / ${cfg.total.toLocaleString()} Solved`;
+        if (pctEl) pctEl.textContent = `${pct}% Complete`;
+        if (barEl) {
+          barEl.style.width = `${pct}%`;
+          barEl.classList.remove("bg-emerald-500", "bg-amber-500", "bg-sky-500");
+          barEl.classList.add(
+            mode === "interview"
+              ? "bg-amber-500"
+              : mode === "real_world"
+                ? "bg-sky-500"
+                : "bg-emerald-500"
+          );
+        }
+        if (fnEl) fnEl.textContent = cfg.file;
+        if (expEl) expEl.textContent = cfg.expected;
+        if (fndEl) fndEl.textContent = cfg.found;
+        if (linesEl) {
+          linesEl.innerHTML = cfg.lines
+            .map((line) => {
+              const cls =
+                line.type === "remove"
+                  ? "bg-rose-500/10 text-rose-300"
+                  : line.type === "add"
+                    ? "bg-emerald-500/10 text-emerald-300"
+                    : "text-zinc-300";
+              const safe = line.text
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;");
+              return `<div class="px-2 py-0.5 rounded ${cls}"><span class="text-zinc-600 select-none mr-4">${line.num}</span><span>${safe}</span></div>`;
+            })
+            .join("");
+        }
+      }
+      window.updateTrackPreview = updateTrackPreview;
+      function toggleDirSidebar(collapse) {
+        const aside = document.getElementById("dir-sidebar");
+        const expandBtn = document.getElementById("dir-sidebar-expand-btn");
+        if (!aside || !expandBtn) return;
+        const isHidden = typeof collapse === "boolean" ? collapse : !aside.classList.contains("lg:hidden");
+        aside.classList.toggle("lg:hidden", isHidden);
+        expandBtn.classList.toggle("hidden", !isHidden);
+        expandBtn.classList.toggle("lg:flex", isHidden);
+        try {
+          localStorage.setItem("lintiq_dir_sidebar_hidden", isHidden ? "1" : "0");
+        } catch (_) {}
+      }
+      window.toggleDirSidebar = toggleDirSidebar;
+
+      const ACTIVE_MODE_META = {
+        practice: {
+          title: "Practice Mode",
+          badge: "1,650+ Bugs",
+          desc: "Very Easy to Hard challenges with surgical patch grading and daily 2x XP hunts.",
+          iconClass: "w-9 h-9 rounded-lg bg-white/[0.05] border border-white/[0.1] flex items-center justify-center text-emerald-400 shrink-0",
+          badgeClass: "text-[11px] font-mono px-2 py-0.5 rounded-full bg-white/[0.05] text-zinc-300 border border-white/[0.1]",
+          iconSvg: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>',
+        },
+        interview: {
+          title: "Interview Mode",
+          badge: "750 Timed",
+          desc: "High-signal technical screening rounds enforced by authoritative backend timers.",
+          iconClass: "w-9 h-9 rounded-lg bg-white/[0.05] border border-white/[0.1] flex items-center justify-center text-emerald-400 shrink-0",
+          badgeClass: "text-[11px] font-mono px-2 py-0.5 rounded-full bg-white/[0.05] text-zinc-300 border border-white/[0.1]",
+          iconSvg: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>',
+        },
+        real_world: {
+          title: "Real World Bugs",
+          badge: "Production",
+          desc: "Multi-function incidents across Fintech, SaaS security, E-Commerce, and Healthcare.",
+          iconClass: "w-9 h-9 rounded-lg bg-white/[0.05] border border-white/[0.1] flex items-center justify-center text-emerald-400 shrink-0",
+          badgeClass: "text-[11px] font-mono px-2 py-0.5 rounded-full bg-white/[0.05] text-zinc-300 border border-white/[0.1]",
+          iconSvg: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2" /></svg>',
+        },
+      };
+
+      function renderActiveModeHeader() {
+        const pickerEl = document.getElementById("dir-mode-picker");
+        const headerEl = document.getElementById("dir-mode-switcher");
+        const params = new URLSearchParams(window.location.search);
+        const hasExplicitMode = params.has("mode");
+
+        if (!hasExplicitMode) {
+          if (pickerEl) pickerEl.classList.remove("hidden");
+          if (headerEl) headerEl.classList.add("hidden");
+          updateTrackPreview("All");
+          return;
+        }
+
+        if (pickerEl) pickerEl.classList.add("hidden");
+        if (headerEl) headerEl.classList.remove("hidden");
+
+        const active = getActivePreviewMode();
+        const meta = ACTIVE_MODE_META[active] || ACTIVE_MODE_META.practice;
+        const iconEl = document.getElementById("active-mode-icon");
+        const titleEl = document.getElementById("active-mode-title");
+        const badgeEl = document.getElementById("active-mode-badge");
+        const descEl = document.getElementById("active-mode-desc");
+
+        if (iconEl) {
+          iconEl.className = meta.iconClass;
+          iconEl.innerHTML = meta.iconSvg;
+        }
+        if (titleEl) titleEl.textContent = meta.title;
+        if (badgeEl) {
+          badgeEl.className = meta.badgeClass;
+          badgeEl.textContent = meta.badge;
+          badgeEl.setAttribute("data-track-badge", active);
+        }
+        if (descEl) descEl.textContent = meta.desc;
+      }
+
+      window.addEventListener("DOMContentLoaded", () => {
+        renderActiveModeHeader();
+        try {
+          if (localStorage.getItem("lintiq_dir_sidebar_hidden") === "1") {
+            toggleDirSidebar(true);
+          }
+        } catch (_) {}
+      });
+    </script>
   </body>
 </html>
