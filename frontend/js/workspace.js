@@ -1838,14 +1838,14 @@ function syncProblemUrl(problemId) {
 }
 
 function getSeenAiIdsKey() {
-  return currentUser?.id
-    ? `lintiq_seen_ai_ids_${currentUser.id}`
-    : "lintiq_guest_seen_ai_ids_v1";
+  return currentUser?.id ? `lintiq_seen_ai_ids_${currentUser.id}` : null;
 }
 
 function getLocalSeenAiIds() {
+  const key = getSeenAiIdsKey();
+  if (!key) return [];
   try {
-    const arr = JSON.parse(localStorage.getItem(getSeenAiIdsKey()) || "[]");
+    const arr = JSON.parse(localStorage.getItem(key) || "[]");
     return Array.isArray(arr) ? arr.filter(Number.isFinite) : [];
   } catch (_) {
     return [];
@@ -1853,13 +1853,14 @@ function getLocalSeenAiIds() {
 }
 
 function recordLocalSeenAiId(problemId) {
+  const key = getSeenAiIdsKey();
   const numId = Number(problemId);
-  if (!Number.isFinite(numId) || numId < 100000) return;
+  if (!key || !Number.isFinite(numId) || numId < 100000) return;
   try {
     const existing = getLocalSeenAiIds().filter((id) => id !== numId);
     existing.push(numId);
     const trimmed = existing.slice(-150);
-    localStorage.setItem(getSeenAiIdsKey(), JSON.stringify(trimmed));
+    localStorage.setItem(key, JSON.stringify(trimmed));
   } catch (_) {}
 }
 
@@ -4653,13 +4654,38 @@ async function submitPatch() {
 async function generateAIChallenge(options = {}) {
   const shouldFallbackToCatalog =
     Boolean(options?.fallbackOnError) || !currentProblem;
+  const authMsg =
+    "Sign in required to unlock AI Sandbox challenges and track your daily streak.";
+  const outEl = document.getElementById("console-output");
+
+  const activeToken =
+    typeof window.getValidAccessToken === "function"
+      ? await window.getValidAccessToken()
+      : currentSession?.access_token || null;
+
+  if (!activeToken) {
+    if (outEl) {
+      outEl.textContent = authMsg;
+    }
+    promptSignInForAiFeature(authMsg);
+    if (shouldFallbackToCatalog) {
+      const unsolvedIdx = problemSequence.findIndex((p) => !p.solved);
+      const fallbackIdx = unsolvedIdx !== -1 ? unsolvedIdx : 0;
+      if (problemSequence.length > 0) {
+        await loadSequentialProblem(fallbackIdx);
+      } else {
+        await loadNewProblem();
+      }
+    }
+    return;
+  }
+
   const btn = document.getElementById("ai-generate-btn");
   if (btn) {
     btn.disabled = true;
     btn.textContent = "Loading AI Bug...";
   }
 
-  const outEl = document.getElementById("console-output");
   if (outEl) {
     outEl.textContent = "Fetching a verified unseen AI bug challenge...";
   }
@@ -4676,30 +4702,17 @@ async function generateAIChallenge(options = {}) {
         : "Medium";
     params.set("difficulty", targetDiff);
 
-    if (!currentUser?.id) {
-      const seenIds = getLocalSeenAiIds();
-      if (seenIds.length > 0) {
-        params.set("exclude_ids", seenIds.slice(-80).join(","));
-      }
-    }
-
     const query = params.toString() ? `?${params.toString()}` : "";
     const res = await wsFetch(
       `${API}/generate-ai-problem${query}`,
       { method: "POST" },
-      { requireAuth: false },
+      { requireAuth: true },
     );
     if (res.status === 401) {
-      let authErrMsg =
-        "You've solved all cached AI bugs for this filter! Sign in to generate a fresh AI challenge.";
-      try {
-        const errPayload = await res.json();
-        if (errPayload?.detail) authErrMsg = String(errPayload.detail);
-      } catch (_) {}
       if (outEl) {
-        outEl.textContent = `🔒 ${authErrMsg}`;
+        outEl.textContent = authMsg;
       }
-      promptSignInForAiFeature(authErrMsg);
+      promptSignInForAiFeature(authMsg);
       if (shouldFallbackToCatalog) {
         const unsolvedIdx = problemSequence.findIndex((p) => !p.solved);
         const fallbackIdx = unsolvedIdx !== -1 ? unsolvedIdx : 0;

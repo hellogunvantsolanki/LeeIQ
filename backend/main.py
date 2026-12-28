@@ -136,7 +136,6 @@ from database import (
     fetch_unseen_ai_problem,
     claim_next_unseen_ai_problem_rpc,
     save_ai_problem_to_pool,
-    fetch_guest_pool_ai_problem,
     fetch_ai_problem_by_id,
     mark_ai_problem_seen,
     has_supabase_service_key,
@@ -1371,17 +1370,22 @@ def create_ai_problem(
     difficulty: Optional[str] = Query(None, max_length=32),
     language: Optional[str] = Query(None, max_length=32),
     user_id: Optional[str] = Query(None, max_length=128),  # Ignored in favor of verified JWT
-    exclude_ids: Optional[str] = Query(None, max_length=2048),
     authorization: Optional[str] = Header(None, alias="Authorization"),
 ):
     """
-    Shared Unseen AI Pool:
-    1) Derives user identity strictly from verified Authorization JWT (never trusts query user_id).
-    2) Signed-in users atomically claim an unseen problem via Supabase RPC get_next_unseen_ai_problem
+    Shared Unseen AI Pool (Authenticated Only):
+    1) Strictly requires a valid Supabase Bearer token before any pool lookup or LLM call.
+    2) Atomically claims an unseen problem via Supabase RPC get_next_unseen_ai_problem
        (falling back to fetch_unseen_ai_problem if the RPC isn't deployed yet), only calling the LLM on miss.
-    3) Guests receive stored pool problems excluding exclude_ids (0 LLM calls), getting 401 when exhausted.
     """
     global _categories_cache
+
+    verified_user, access_token = _require_verified_user(
+        authorization,
+        missing_detail="Please sign in to use AI Sandbox challenges.",
+    )
+    verified_uid = verified_user["id"]
+    actor_key = f"u:{verified_uid}"
 
     client_ip = _get_client_ip(request)
     _check_bucket_rate_limit(
@@ -1410,86 +1414,50 @@ def create_ai_problem(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 
-    parsed_excludes = _parse_exclude_ids(exclude_ids)
-    if payload and payload.exclude_ids:
-        for eid in payload.exclude_ids:
-            if isinstance(eid, int) and eid > 0:
-                parsed_excludes.add(eid)
+    # ── Authenticated user: atomic RPC claim -> fallback -> LLM on miss ──
+    claimed_prob, rpc_ok = claim_next_unseen_ai_problem_rpc(
+        user_id=verified_uid,
+        category=safe_cat,
+        difficulty=safe_diff,
+        language=safe_lang,
+    )
+    if claimed_prob:
+        if safe_cat:
+            claimed_prob["category"] = safe_cat
+        _cache_ai_problem(claimed_prob)
+        _record_solve_start(actor_key, claimed_prob["id"])
+        return {
+            **_sanitize_problem_for_client(claimed_prob),
+            "source": "ai_pool",
+            "pool_source": "pool",
+            "is_ai_problem": True,
+            "unranked": True,
+        }
 
-    verified_user, access_token = _get_optional_verified_user(authorization)
-    verified_uid = verified_user["id"] if verified_user else None
-    actor_key = f"u:{verified_uid}" if verified_uid else f"ip:{client_ip}"
-
-    # ── Path A: Authenticated user (atomic RPC claim -> fallback -> LLM on miss) ──
-    if verified_uid:
-        claimed_prob, rpc_ok = claim_next_unseen_ai_problem_rpc(
+    if not rpc_ok:
+        pooled_problem, unseen_remaining = fetch_unseen_ai_problem(
             user_id=verified_uid,
             category=safe_cat,
             difficulty=safe_diff,
-            language=safe_lang,
+            access_token=access_token,
         )
-        if claimed_prob:
+        if pooled_problem:
             if safe_cat:
-                claimed_prob["category"] = safe_cat
-            _cache_ai_problem(claimed_prob)
-            _record_solve_start(actor_key, claimed_prob["id"])
+                pooled_problem["category"] = safe_cat
+            _cache_ai_problem(pooled_problem)
+            _record_solve_start(actor_key, pooled_problem["id"])
+            background_tasks.add_task(_bg_mark_seen, verified_uid, int(pooled_problem["id"]), access_token)
+            if unseen_remaining < _AI_POOL_MIN_BUFFER:
+                background_tasks.add_task(_bg_refill_ai_pool, safe_cat, safe_diff or "Medium")
             return {
-                **_sanitize_problem_for_client(claimed_prob),
+                **_sanitize_problem_for_client(pooled_problem),
                 "source": "ai_pool",
                 "pool_source": "pool",
                 "is_ai_problem": True,
                 "unranked": True,
             }
 
-        if not rpc_ok:
-            pooled_problem, unseen_remaining = fetch_unseen_ai_problem(
-                user_id=verified_uid,
-                category=safe_cat,
-                difficulty=safe_diff,
-                exclude_ids=parsed_excludes,
-                access_token=access_token,
-            )
-            if pooled_problem:
-                if safe_cat:
-                    pooled_problem["category"] = safe_cat
-                _cache_ai_problem(pooled_problem)
-                _record_solve_start(actor_key, pooled_problem["id"])
-                background_tasks.add_task(_bg_mark_seen, verified_uid, int(pooled_problem["id"]), access_token)
-                if unseen_remaining < _AI_POOL_MIN_BUFFER:
-                    background_tasks.add_task(_bg_refill_ai_pool, safe_cat, safe_diff or "Medium")
-                return {
-                    **_sanitize_problem_for_client(pooled_problem),
-                    "source": "ai_pool",
-                    "pool_source": "pool",
-                    "is_ai_problem": True,
-                    "unranked": True,
-                }
-    else:
-        # ── Path B: Guest (stored pool only; NEVER trigger paid LLM synthesis) ──
-        guest_prob = fetch_guest_pool_ai_problem(
-            exclude_ids=parsed_excludes,
-            category=safe_cat,
-            difficulty=safe_diff,
-            language=safe_lang,
-        )
-        if guest_prob:
-            if safe_cat:
-                guest_prob["category"] = safe_cat
-            _cache_ai_problem(guest_prob)
-            _record_solve_start(actor_key, guest_prob["id"])
-            return {
-                **_sanitize_problem_for_client(guest_prob),
-                "source": "ai_pool",
-                "pool_source": "pool",
-                "is_ai_problem": True,
-                "unranked": True,
-            }
-        raise HTTPException(
-            status_code=401,
-            detail="You've solved all cached AI bugs for this filter! Sign in required to generate a fresh AI challenge.",
-        )
-
-    # ── Path C: Authenticated user exhausted pool -> Fresh LLM generation ──
+    # ── Pool exhausted -> Fresh LLM generation ──
     _check_bucket_rate_limit(
         lock=_AI_LIVE_USER_MIN_LOCK,
         buckets=_AI_LIVE_USER_MIN_BUCKETS,
@@ -1528,7 +1496,6 @@ def create_ai_problem(
         logger.warning("Gemini 429 during live AI generation; checking seeded AI pool fallback: %s", exc)
         fallback_prob, _ = fetch_unseen_ai_problem(
             user_id=verified_uid,
-            exclude_ids=parsed_excludes,
             access_token=access_token,
         )
         if fallback_prob:

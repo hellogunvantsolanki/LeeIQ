@@ -273,10 +273,16 @@ def test_generate_ai_problem_enforces_requested_category_and_default_difficulty(
 
     monkeypatch.setattr(main, "fetch_unseen_ai_problem", lambda **kwargs: (None, 0))
 
-    # Unauthenticated request hitting live synthesis must return 401
+    # Unauthenticated request (missing or fake token) must ALWAYS return 401 immediately
     unauth_resp = client.post("/generate-ai-problem?category=Algorithms")
     assert unauth_resp.status_code == 401
-    assert "Sign in required" in unauth_resp.json()["detail"]
+    assert "sign in" in unauth_resp.json()["detail"].lower()
+
+    fake_resp = client.post(
+        "/generate-ai-problem?category=Algorithms",
+        headers={"Authorization": "Bearer fake"},
+    )
+    assert fake_resp.status_code == 401
 
     with main._AI_RATE_LOCK:
         main._AI_RATE_BUCKETS.clear()
@@ -1420,7 +1426,6 @@ def test_shared_ai_pool_rpc_lifecycle(monkeypatch):
 
     monkeypatch.setattr(main, "claim_next_unseen_ai_problem_rpc", fake_rpc)
     monkeypatch.setattr(main, "save_ai_problem_to_pool", fake_save)
-    monkeypatch.setattr(main, "fetch_guest_pool_ai_problem", fake_guest)
     monkeypatch.setattr(main, "generate_ai_bug_challenge", fake_gen)
     monkeypatch.setattr(main, "_bg_refill_ai_pool", lambda *a, **kw: None)
 
@@ -1466,23 +1471,18 @@ def test_shared_ai_pool_rpc_lifecycle(monkeypatch):
     assert d3["id"] == 100002
     assert llm_calls["count"] == 2
 
-    # 4. Guest gets stored pool problem #100001, then #100002, then 401 when exhausted (0 LLM calls)
+    # 4. Guest requests (no header or fake token) are ALWAYS rejected with 401 (0 pool lookups, 0 LLM calls)
     g1 = client.post(
         "/generate-ai-problem?category=Algorithms&difficulty=Medium&language=python",
         headers={"X-Forwarded-For": "198.51.100.4"},
     )
-    assert g1.status_code == 200 and g1.json()["pool_source"] == "pool" and g1.json()["id"] == 100001
+    assert g1.status_code == 401
+    assert "sign in" in g1.json()["detail"].lower()
     g2 = client.post(
-        "/generate-ai-problem?category=Algorithms&difficulty=Medium&language=python&exclude_ids=100001",
-        headers={"X-Forwarded-For": "198.51.100.5"},
+        "/generate-ai-problem?category=Algorithms&difficulty=Medium&language=python",
+        headers={"Authorization": "Bearer fake", "X-Forwarded-For": "198.51.100.5"},
     )
-    assert g2.status_code == 200 and g2.json()["pool_source"] == "pool" and g2.json()["id"] == 100002
-    g3 = client.post(
-        "/generate-ai-problem?category=Algorithms&difficulty=Medium&language=python&exclude_ids=100001,100002",
-        headers={"X-Forwarded-For": "198.51.100.6"},
-    )
-    assert g3.status_code == 401
-    assert "Sign in required" in g3.json()["detail"]
+    assert g2.status_code == 401
     assert llm_calls["count"] == 2
 
     # 5. GET /get-problem never serves AI pool IDs (>= 100000)

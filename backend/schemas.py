@@ -62,4 +62,3 @@ class GenerateAIProblemRequest(BaseModel):
     category: Optional[str] = Field(None, max_length=64)
     difficulty: Optional[str] = Field(None, max_length=32)
     language: Optional[str] = Field(None, max_length=32)
-    exclude_ids: Optional[List[int]] = Field(None, max_length=500)

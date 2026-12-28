@@ -1134,57 +1134,6 @@ def save_ai_problem_to_pool(
     return saved
 
 
-def fetch_guest_pool_ai_problem(
-    exclude_ids: Optional[Set[int]] = None,
-    category: Optional[str] = None,
-    difficulty: Optional[str] = None,
-    language: Optional[str] = None,
-) -> Optional[Dict[str, Any]]:
-    """
-    Fetches 1 stored AI problem for guests matching filters whose id is not in exclude_ids,
-    ordered deterministically by id ASC (LIMIT 1). Never calls the LLM.
-    """
-    safe_cat = validate_category_filter(normalize_ai_wildcard(category))
-    safe_diff = validate_difficulty_filter(normalize_ai_wildcard(difficulty))
-    safe_lang = normalize_ai_language(language)
-    clean_excludes = sorted(
-        {int(i) for i in (exclude_ids or set()) if isinstance(i, int) or str(i).isdigit()}
-    )[:300]
-
-    try:
-        params: Dict[str, str] = {
-            "select": "id,title,description,difficulty,category,tags,language,buggy_code,test_cases,hint",
-            "order": "id.asc",
-            "limit": "1",
-        }
-        if safe_cat:
-            params["category"] = f"eq.{safe_cat}"
-        if safe_diff:
-            params["difficulty"] = f"eq.{safe_diff}"
-        if safe_lang:
-            params["language"] = f"eq.{safe_lang}"
-        if clean_excludes:
-            params["id"] = f"not.in.({','.join(str(i) for i in clean_excludes)})"
-
-        resp = _SUPABASE_HTTP.get(
-            "/rest/v1/ai_problems",
-            params=params,
-            headers=_supabase_headers(use_service_role=has_supabase_service_key()),
-        )
-        if resp.status_code == 404:
-            _warn_missing_ai_table_once(404)
-            return None
-        if resp.status_code != 200:
-            logger.warning("Supabase guest AI pool query returned HTTP %s", resp.status_code)
-            return None
-        rows = resp.json()
-        if isinstance(rows, list) and rows:
-            return _normalize_supabase_problem(rows[0])
-    except Exception as exc:
-        logger.warning("Supabase fetch_guest_pool_ai_problem failed: %s", exc)
-    return None
-
-
 def fetch_ai_problem_by_id(problem_id: int) -> Optional[Dict[str, Any]]:
     """Public helper to fetch a single durable AI problem row from Supabase by ID."""
     return _fetch_supabase_ai_problem_by_id(problem_id)
