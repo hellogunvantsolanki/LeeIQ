@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" class="dark">
+<html lang="en" class="lintiq-day">
 <head>
   <meta charset="UTF-8" />
   <script>window.location.replace("problem-directory.html" + window.location.search);</script>
@@ -32,8 +32,8 @@
   <link rel="stylesheet" href="style.css" />
   <script>
     try {
-      if (localStorage.getItem("lintiq_theme") !== "dark") {
-        document.documentElement.classList.add("lintiq-day");
+      if (localStorage.getItem("lintiq_theme_v2") === "dark") {
+        document.documentElement.classList.remove("lintiq-day");
       }
     } catch (_) {
       document.documentElement.classList.add("lintiq-day");
@@ -137,7 +137,7 @@
         const nextDay = !document.documentElement.classList.contains("lintiq-day");
         document.documentElement.classList.toggle("lintiq-day", nextDay);
         try {
-          localStorage.setItem("lintiq_theme", nextDay ? "day" : "dark");
+          localStorage.setItem("lintiq_theme_v2", nextDay ? "day" : "dark");
         } catch (_) {}
         syncModeThemeIcons();
       };

@@ -1,8 +1,15 @@
 <!DOCTYPE html>
-<html lang="en" class="dark">
+<html lang="en" class="lintiq-day">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <script>
+    try {
+      if (localStorage.getItem("lintiq_theme_v2") === "dark") {
+        document.documentElement.classList.remove("lintiq-day");
+      }
+    } catch (_) {}
+  </script>
   <title>LeeIQ Settings – Dashboard & Analytics</title>
   <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96x96.png" />
   <link rel="icon" href="/favicon.ico" sizes="any" />

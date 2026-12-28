@@ -485,7 +485,7 @@
       syncNavbarAuth(session || null);
     });
   }
-  function applyLintiqTheme(theme) {
+  function applyLintiqTheme(theme, persist = false) {
     const isDay = theme === "day";
     document.documentElement.classList.toggle("lintiq-day", isDay);
     const sun = document.getElementById("lintiq-theme-icon-sun");
@@ -497,20 +497,22 @@
     if (window.monaco && window.monaco.editor && typeof window.monaco.editor.setTheme === "function") {
       window.monaco.editor.setTheme(isDay ? "vs" : "vs-dark");
     }
-    try {
-      localStorage.setItem("lintiq_theme", isDay ? "day" : "dark");
-    } catch (_) {}
+    if (persist) {
+      try {
+        localStorage.setItem("lintiq_theme_v2", isDay ? "day" : "dark");
+      } catch (_) {}
+    }
   }
 
   window.applyLintiqTheme = applyLintiqTheme;
   window.toggleLintiqTheme = function () {
     const isDay = document.documentElement.classList.contains("lintiq-day");
-    applyLintiqTheme(isDay ? "dark" : "day");
+    applyLintiqTheme(isDay ? "dark" : "day", true);
   };
 
   try {
-    applyLintiqTheme(localStorage.getItem("lintiq_theme") === "dark" ? "dark" : "day");
+    applyLintiqTheme(localStorage.getItem("lintiq_theme_v2") === "dark" ? "dark" : "day", false);
   } catch (_) {
-    applyLintiqTheme("day");
+    applyLintiqTheme("day", false);
   }
 })();
