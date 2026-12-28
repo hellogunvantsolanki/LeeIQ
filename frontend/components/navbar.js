@@ -509,8 +509,8 @@
   };
 
   try {
-    applyLintiqTheme(localStorage.getItem("lintiq_theme") === "day" ? "day" : "dark");
+    applyLintiqTheme(localStorage.getItem("lintiq_theme") === "dark" ? "dark" : "day");
   } catch (_) {
-    applyLintiqTheme("dark");
+    applyLintiqTheme("day");
   }
 })();

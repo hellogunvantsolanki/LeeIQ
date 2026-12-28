@@ -32,10 +32,12 @@
   <link rel="stylesheet" href="style.css" />
   <script>
     try {
-      if (localStorage.getItem("lintiq_theme") === "day") {
+      if (localStorage.getItem("lintiq_theme") !== "dark") {
         document.documentElement.classList.add("lintiq-day");
       }
-    } catch (_) {}
+    } catch (_) {
+      document.documentElement.classList.add("lintiq-day");
+    }
   </script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>

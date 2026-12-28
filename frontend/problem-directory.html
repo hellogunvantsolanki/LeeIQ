@@ -1,8 +1,15 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en" class="lintiq-day">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script>
+      try {
+        if (localStorage.getItem("lintiq_theme") === "dark") {
+          document.documentElement.classList.remove("lintiq-day");
+        }
+      } catch (_) {}
+    </script>
     <title>Debugging Challenges &amp; Practice Problems – LeeIQ</title>
     <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96x96.png" />
     <link rel="icon" href="/favicon.ico" sizes="any" />
@@ -178,20 +185,24 @@
       }
       html.lintiq-day #dir-mode-switcher,
       html.lintiq-day #dir-mode-picker > a,
-      html.lintiq-day #dir-mode-picker > div > a,
-      html.lintiq-day #dir-level-card {
+      html.lintiq-day #dir-mode-picker > div > a {
         background-color: rgba(255, 255, 255, 0.92) !important;
         border-color: rgba(15, 23, 42, 0.1) !important;
       }
+      html.lintiq-day #dir-level-card {
+        border-top-color: rgba(15, 23, 42, 0.08) !important;
+      }
       html.lintiq-day .dir-level-btn {
         background-color: #f8fafc !important;
-        border-color: rgba(15, 23, 42, 0.1) !important;
+        border-color: rgba(15, 23, 42, 0.09) !important;
+      }
+      html.lintiq-day .dir-level-btn:hover {
+        background-color: #f1f5f9 !important;
       }
       html.lintiq-day .dir-level-btn.is-selected {
         background-color: rgba(16, 185, 129, 0.08) !important;
         border-color: rgba(16, 185, 129, 0.5) !important;
       }
-      html.lintiq-day .dir-level-pill,
       html.lintiq-day .dir-mode-meta-pill {
         background-color: rgba(15, 23, 42, 0.06) !important;
         border-color: rgba(15, 23, 42, 0.12) !important;
@@ -407,35 +418,36 @@
               </button>
             </nav>
 
-            <!-- DIFFICULTY LEVEL SELECTOR CARD -->
-            <div id="dir-level-card" class="hidden lg:block mt-5 rounded-xl bg-[#0E1216] border border-white/[0.08] p-3.5 space-y-3">
-              <div class="space-y-1.5 pb-2.5 border-b border-white/[0.07]">
-                <span class="inline-block px-2 py-0.5 rounded-full text-[9.5px] font-mono uppercase tracking-[0.08em] bg-white/[0.05] border border-white/[0.08] text-zinc-400">
+            <!-- DIFFICULTY LEVEL SELECTOR -->
+            <div id="dir-level-card" class="hidden lg:block mt-5 pt-4 border-t border-white/[0.07] space-y-3">
+              <div class="px-1 space-y-0.5">
+                <div class="text-[10px] font-semibold tracking-[0.12em] text-zinc-500 uppercase">
                   Difficulty Level
-                </span>
-                <div class="flex items-baseline gap-1.5 flex-wrap">
-                  <span class="text-sm font-bold text-white">Select Level</span>
-                  <span id="level-summary-meta" class="text-[11px] text-zinc-500 tabular-nums">(4 levels, -- bugs)</span>
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-xs font-semibold text-white">Select Level</span>
+                  <span id="level-summary-meta" class="text-[11px] text-zinc-500 tabular-nums">4 levels</span>
                 </div>
               </div>
 
-              <div class="space-y-2">
+              <div class="space-y-1.5">
                 <button
                   type="button"
                   id="dir-level-btn-Very Easy"
                   data-level="Very Easy"
                   onclick="selectDirDifficulty('Very Easy')"
-                  class="dir-level-btn w-full flex items-center justify-between gap-2.5 p-2.5 rounded-lg bg-[#141922] border border-white/[0.08] hover:border-emerald-500/40 transition text-left cursor-pointer"
+                  class="dir-level-btn w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-lg bg-[#141922] border border-white/[0.07] hover:border-emerald-500/40 transition text-left cursor-pointer"
                 >
                   <div class="flex items-center gap-2.5 min-w-0">
-                    <span class="w-8 h-8 rounded-lg bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
-                      <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" /></svg>
+                    <span class="w-7 h-7 rounded-lg bg-emerald-500/15 flex items-center justify-center text-emerald-400 shrink-0">
+                      <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" /></svg>
                     </span>
                     <div class="min-w-0">
-                      <div class="text-xs font-semibold text-white">Very Easy</div>
-                      <div class="flex items-center gap-1.5 mt-1">
-                        <span id="level-count-veryeasy" class="dir-level-pill px-1.5 py-0.5 rounded text-[10px] bg-white/[0.05] text-zinc-400 tabular-nums">-- problems</span>
-                        <span class="px-1.5 py-0.5 rounded text-[10px] bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 tabular-nums">10 XP</span>
+                      <div class="text-xs font-semibold text-white leading-tight">Very Easy</div>
+                      <div class="flex items-center gap-1.5 mt-0.5 text-[10.5px] tabular-nums">
+                        <span id="level-count-veryeasy" class="text-zinc-400">-- problems</span>
+                        <span class="text-zinc-600">·</span>
+                        <span class="text-emerald-400 font-medium">10 XP</span>
                       </div>
                     </div>
                   </div>
@@ -447,17 +459,18 @@
                   id="dir-level-btn-Easy"
                   data-level="Easy"
                   onclick="selectDirDifficulty('Easy')"
-                  class="dir-level-btn w-full flex items-center justify-between gap-2.5 p-2.5 rounded-lg bg-[#141922] border border-white/[0.08] hover:border-emerald-500/40 transition text-left cursor-pointer"
+                  class="dir-level-btn w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-lg bg-[#141922] border border-white/[0.07] hover:border-emerald-500/40 transition text-left cursor-pointer"
                 >
                   <div class="flex items-center gap-2.5 min-w-0">
-                    <span class="w-8 h-8 rounded-lg bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
-                      <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="3" /></svg>
+                    <span class="w-7 h-7 rounded-lg bg-emerald-500/15 flex items-center justify-center text-emerald-400 shrink-0">
+                      <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="3" /></svg>
                     </span>
                     <div class="min-w-0">
-                      <div class="text-xs font-semibold text-white">Easy</div>
-                      <div class="flex items-center gap-1.5 mt-1">
-                        <span id="level-count-easy" class="dir-level-pill px-1.5 py-0.5 rounded text-[10px] bg-white/[0.05] text-zinc-400 tabular-nums">-- problems</span>
-                        <span class="px-1.5 py-0.5 rounded text-[10px] bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 tabular-nums">25 XP</span>
+                      <div class="text-xs font-semibold text-white leading-tight">Easy</div>
+                      <div class="flex items-center gap-1.5 mt-0.5 text-[10.5px] tabular-nums">
+                        <span id="level-count-easy" class="text-zinc-400">-- problems</span>
+                        <span class="text-zinc-600">·</span>
+                        <span class="text-emerald-400 font-medium">25 XP</span>
                       </div>
                     </div>
                   </div>
@@ -469,17 +482,18 @@
                   id="dir-level-btn-Medium"
                   data-level="Medium"
                   onclick="selectDirDifficulty('Medium')"
-                  class="dir-level-btn w-full flex items-center justify-between gap-2.5 p-2.5 rounded-lg bg-[#141922] border border-white/[0.08] hover:border-amber-500/40 transition text-left cursor-pointer"
+                  class="dir-level-btn w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-lg bg-[#141922] border border-white/[0.07] hover:border-amber-500/40 transition text-left cursor-pointer"
                 >
                   <div class="flex items-center gap-2.5 min-w-0">
-                    <span class="w-8 h-8 rounded-lg bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0">
-                      <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8" /><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v4l2 2M9 3h6" /></svg>
+                    <span class="w-7 h-7 rounded-lg bg-amber-500/15 flex items-center justify-center text-amber-400 shrink-0">
+                      <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8" /><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v4l2 2M9 3h6" /></svg>
                     </span>
                     <div class="min-w-0">
-                      <div class="text-xs font-semibold text-white">Medium</div>
-                      <div class="flex items-center gap-1.5 mt-1">
-                        <span id="level-count-medium" class="dir-level-pill px-1.5 py-0.5 rounded text-[10px] bg-white/[0.05] text-zinc-400 tabular-nums">-- problems</span>
-                        <span class="px-1.5 py-0.5 rounded text-[10px] bg-amber-500/10 text-amber-400 border border-amber-500/20 tabular-nums">50 XP</span>
+                      <div class="text-xs font-semibold text-white leading-tight">Medium</div>
+                      <div class="flex items-center gap-1.5 mt-0.5 text-[10.5px] tabular-nums">
+                        <span id="level-count-medium" class="text-zinc-400">-- problems</span>
+                        <span class="text-zinc-600">·</span>
+                        <span class="text-amber-400 font-medium">50 XP</span>
                       </div>
                     </div>
                   </div>
@@ -491,17 +505,18 @@
                   id="dir-level-btn-Hard"
                   data-level="Hard"
                   onclick="selectDirDifficulty('Hard')"
-                  class="dir-level-btn w-full flex items-center justify-between gap-2.5 p-2.5 rounded-lg bg-[#141922] border border-white/[0.08] hover:border-rose-500/40 transition text-left cursor-pointer"
+                  class="dir-level-btn w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-lg bg-[#141922] border border-white/[0.07] hover:border-rose-500/40 transition text-left cursor-pointer"
                 >
                   <div class="flex items-center gap-2.5 min-w-0">
-                    <span class="w-8 h-8 rounded-lg bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400 shrink-0">
-                      <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3c.5 3.5 3.5 5 3.5 8.5a3.5 3.5 0 11-7 0c0-1.6.7-3 1.5-4-.2 1.2.5 2 1.5 2 .5-2 1.5-4 2.5-6.5z" /></svg>
+                    <span class="w-7 h-7 rounded-lg bg-rose-500/15 flex items-center justify-center text-rose-400 shrink-0">
+                      <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3c.5 3.5 3.5 5 3.5 8.5a3.5 3.5 0 11-7 0c0-1.6.7-3 1.5-4-.2 1.2.5 2 1.5 2 .5-2 1.5-4 2.5-6.5z" /></svg>
                     </span>
                     <div class="min-w-0">
-                      <div class="text-xs font-semibold text-white">Hard</div>
-                      <div class="flex items-center gap-1.5 mt-1">
-                        <span id="level-count-hard" class="dir-level-pill px-1.5 py-0.5 rounded text-[10px] bg-white/[0.05] text-zinc-400 tabular-nums">-- problems</span>
-                        <span class="px-1.5 py-0.5 rounded text-[10px] bg-rose-500/10 text-rose-400 border border-rose-500/20 tabular-nums">100 XP</span>
+                      <div class="text-xs font-semibold text-white leading-tight">Hard</div>
+                      <div class="flex items-center gap-1.5 mt-0.5 text-[10.5px] tabular-nums">
+                        <span id="level-count-hard" class="text-zinc-400">-- problems</span>
+                        <span class="text-zinc-600">·</span>
+                        <span class="text-rose-400 font-medium">100 XP</span>
                       </div>
                     </div>
                   </div>
@@ -509,7 +524,7 @@
                 </button>
               </div>
 
-              <div class="pt-2 border-t border-white/[0.07] space-y-1.5">
+              <div class="px-1 pt-1 space-y-1.5">
                 <div id="level-solved-summary" class="text-[11px] text-zinc-400 tabular-nums">
                   All levels unlocked · 0 solved
                 </div>
@@ -609,17 +624,6 @@
                 Very Easy to Hard challenges with surgical patch grading and daily 2x XP hunts.
               </p>
 
-              <!-- Progress Bar -->
-              <div class="mb-3.5">
-                <div class="flex items-center justify-between text-[11px] mb-1.5">
-                  <span id="track-preview-solved" class="font-semibold text-zinc-200 font-mono">1,240 / 1,650 Solved</span>
-                  <span id="track-preview-pct" class="text-zinc-400 font-mono">75.2% Complete</span>
-                </div>
-                <div class="h-1.5 w-full rounded-full bg-zinc-800/90 overflow-hidden">
-                  <div id="track-preview-bar" class="h-full rounded-full bg-emerald-500 transition-all duration-500" style="width: 75.2%"></div>
-                </div>
-              </div>
-
               <!-- Code Diff Preview Window -->
               <div class="dir-code-preview rounded-lg bg-[#0A0D10] border border-zinc-800/80 overflow-hidden mb-4">
                 <div class="dir-code-preview-bar px-3 py-1.5 bg-zinc-900/60 border-b border-zinc-800/80 flex items-center justify-between">
@@ -667,7 +671,7 @@
                   High-signal technical screening rounds enforced by authoritative backend timers.
                 </p>
                 <p class="text-[11px] font-mono text-zinc-500 mb-4">
-                  Average Score: <span class="text-zinc-300">88%</span> · 12 Active Tracks
+                  Server-Enforced Timer · 8 Core Tracks
                 </p>
               </div>
               <div class="relative w-fit inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/30">
@@ -697,7 +701,7 @@
                   Multi-function incidents across Fintech, SaaS security, E-Commerce, and Healthcare.
                 </p>
                 <p class="text-[11px] font-mono text-zinc-500 mb-4">
-                  Active Incidents: <span class="text-zinc-300">42</span> · Incidents Solved: 118
+                  31 Production Incidents · Root-Cause Debriefs
                 </p>
               </div>
               <div class="relative w-fit inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-sky-500/10 text-sky-400 border border-sky-500/30">

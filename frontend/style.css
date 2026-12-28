@@ -186,7 +186,10 @@ html.lintiq-day #workspace-editor-card .bg-surface-card {
 
 html.lintiq-day .text-white,
 html.lintiq-day .text-zinc-100,
-html.lintiq-day .text-gray-100 {
+html.lintiq-day .text-gray-100,
+html.lintiq-day .hover\:text-white:hover,
+html.lintiq-day .hover\:text-zinc-100:hover,
+html.lintiq-day .hover\:text-zinc-200:hover {
   color: #111827 !important;
 }
 
