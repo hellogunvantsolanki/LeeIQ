@@ -237,3 +237,33 @@ def test_sandbox_aborts_retries_when_8s_budget_exceeded(monkeypatch):
     }
     assert len(post_calls) == 1, "Retries must abort immediately once 8.0s budget is exceeded"
     assert sleep_calls == []
+
+
+def test_production_never_allows_local_sandbox_even_with_docker_flag(monkeypatch):
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("DOCKER_MULTI_RUNTIME", "true")
+    monkeypatch.setenv("ALLOW_LOCAL_SANDBOX", "true")
+    assert runner._allow_local_sandbox() is False
+
+    # Without remote sandbox config in production, execution must fail closed (never spawn subprocess)
+    monkeypatch.setattr(runner, "_has_remote_sandbox_config", lambda: False)
+    with main._RUN_RATE_LOCK:
+        main._RUN_RATE_BUCKETS.clear()
+
+    resp = client.post(
+        "/api/run",
+        json={"user_code": "print('should_not_run')", "stdin": "", "language": "python"},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["ok"] is False
+    assert body["error_type"] == "sandbox"
+    assert "unavailable" in body["stderr"].lower()
+
+    # Non-production local dev/tests still honor ALLOW_LOCAL_SANDBOX / DOCKER_MULTI_RUNTIME
+    monkeypatch.delenv("ENVIRONMENT", raising=False)
+    assert runner._allow_local_sandbox() is True
+    monkeypatch.delenv("ALLOW_LOCAL_SANDBOX", raising=False)
+    assert runner._allow_local_sandbox() is True
+    monkeypatch.delenv("DOCKER_MULTI_RUNTIME", raising=False)
+    assert runner._allow_local_sandbox() is False

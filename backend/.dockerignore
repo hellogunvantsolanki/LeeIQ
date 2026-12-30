@@ -1,11 +1,16 @@
 .env
+.env.*
 *.env
+*.pem
+*.key
 __pycache__/
 *.pyc
 *.pyo
 .pytest_cache/
 tests/
+scripts/
 venv/
+.venv/
 .git/
 *.bak
 *.bak*
@@ -24,3 +29,4 @@ test*.db*
 !interview_problems.db
 !real_world_problems.db
 !language_variants.db
+!.env.example

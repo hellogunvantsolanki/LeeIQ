@@ -1,0 +1,27 @@
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: leeiq-backend
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    env_file:
+      - ./backend/.env
+    environment:
+      ENVIRONMENT: production
+      APP_ENV: production
+      PORT: "8080"
+      DATA_DIR: /app/data
+      ALLOW_LOCAL_SANDBOX: "false"
+      DOCKER_MULTI_RUNTIME: "false"
+    volumes:
+      - ./data:/app/data
+    mem_limit: 2g
+    pids_limit: 256
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"

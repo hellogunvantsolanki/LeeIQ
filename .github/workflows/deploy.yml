@@ -1,0 +1,45 @@
+name: Deploy LeeIQ Backend to EC2
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "backend/**"
+      - "docker-compose.yml"
+      - "Caddyfile"
+      - ".github/workflows/deploy.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-ec2
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy over SSH
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          script: |
+            set -euo pipefail
+            cd ~/LeeIQ
+            git fetch origin main && git reset --hard origin/main
+            mkdir -p data
+            docker compose up -d --build --remove-orphans
+            for i in $(seq 1 20); do
+              if curl -fsS http://127.0.0.1:8080/health; then
+                echo ""
+                echo "Health check passed on attempt ${i}."
+                docker image prune -f
+                exit 0
+              fi
+              sleep 2
+            done
+            echo "Health check failed after 20 attempts."
+            docker compose logs --tail=60
+            exit 1

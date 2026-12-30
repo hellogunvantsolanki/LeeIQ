@@ -918,6 +918,22 @@ class UTF8JSONResponse(JSONResponse):
     media_type = "application/json; charset=utf-8"
 
 
+def _get_app_env() -> str:
+    return (os.getenv("APP_ENV") or os.getenv("ENVIRONMENT") or "").strip().lower()
+
+
+def _is_local_dev_env() -> bool:
+    env = _get_app_env()
+    if env in ("development", "local"):
+        return True
+    if env == "production" or os.getenv("RENDER"):
+        return False
+    return True
+
+
+IS_PRODUCTION = not _is_local_dev_env()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Initializes runtime SQLite DB & indexes at startup (never on bare module import)."""
@@ -931,12 +947,15 @@ app = FastAPI(
     version="1.6.2",
     default_response_class=UTF8JSONResponse,
     lifespan=lifespan,
+    docs_url=None if IS_PRODUCTION else "/docs",
+    redoc_url=None if IS_PRODUCTION else "/redoc",
+    openapi_url=None if IS_PRODUCTION else "/openapi.json",
 )
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
-# Local dev / Render CORS configuration:
-# - Production (default when APP_ENV / ENVIRONMENT is unset or "production"):
+# Local dev / Render / EC2 CORS configuration:
+# - Production (when APP_ENV / ENVIRONMENT is "production" or RENDER is set):
 #   allows only https://leeiq.com and https://www.leeiq.com (plus explicit CORS_ORIGINS).
 # - Local development (e.g. VS Code Live Server at http://127.0.0.1:5500):
 #   set APP_ENV=development (or ENVIRONMENT=development) and optionally
@@ -949,19 +968,6 @@ _DEV_CORS_ORIGINS = (
     "http://127.0.0.1:5500",
     "http://localhost:5500",
 )
-
-
-def _get_app_env() -> str:
-    return (os.getenv("APP_ENV") or os.getenv("ENVIRONMENT") or "").strip().lower()
-
-
-def _is_local_dev_env() -> bool:
-    env = _get_app_env()
-    if env in ("development", "local"):
-        return True
-    if env == "production" or os.getenv("RENDER"):
-        return False
-    return True
 
 
 def _build_allowed_origins() -> List[str]:
@@ -984,7 +990,6 @@ def _build_allowed_origins() -> List[str]:
     return origins
 
 
-IS_PRODUCTION = not _is_local_dev_env()
 ALLOWED_ORIGINS = _build_allowed_origins()
 _DEV_ORIGIN_REGEX = r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$" if not IS_PRODUCTION else None
 
@@ -1052,8 +1057,8 @@ def root():
 
 
 @app.api_route("/health", methods=["GET", "HEAD"])
-def health_check(request: Request):
-    """Lightweight unauthenticated health probe for Render and uptime monitors (<10ms, zero DB calls)."""
+async def health_check(request: Request):
+    """Lightweight unauthenticated async health probe (<10ms, zero DB calls, never waits on threadpool)."""
     if request.method == "HEAD":
         return Response(status_code=200)
     return {"status": "OK"}

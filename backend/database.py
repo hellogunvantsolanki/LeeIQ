@@ -7,6 +7,7 @@ import uuid
 import base64
 import atexit
 import random
+import shutil
 import hashlib
 import logging
 import sqlite3
@@ -24,12 +25,17 @@ from problems_data import CURATED_PROBLEMS
 logger = logging.getLogger(__name__)
 
 _BACKEND_DIR = Path(__file__).resolve().parent
+_RAW_DATA_DIR = os.getenv("DATA_DIR", "").strip()
+DATA_DIR = Path(_RAW_DATA_DIR).expanduser() if _RAW_DATA_DIR else _BACKEND_DIR
+if _RAW_DATA_DIR:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
 DB_PATH = _BACKEND_DIR / "problems.db"
 INTERVIEW_DB_PATH = _BACKEND_DIR / "interview_problems.db"
 REAL_WORLD_DB_PATH = _BACKEND_DIR / "real_world_problems.db"
 VALID_MODES = ("practice", "interview", "real_world")
-LANGUAGE_VARIANTS_DB_PATH = _BACKEND_DIR / "language_variants.db"
-RUNTIME_DB_PATH = _BACKEND_DIR / "runtime_state.db"
+_SEED_LANGUAGE_VARIANTS_DB_PATH = _BACKEND_DIR / "language_variants.db"
+LANGUAGE_VARIANTS_DB_PATH = DATA_DIR / "language_variants.db"
+RUNTIME_DB_PATH = DATA_DIR / "runtime_state.db"
 AI_PROBLEM_ID_THRESHOLD = 100000
 _LANG_VARIANTS_INIT_LOCK = threading.Lock()
 _LANG_VARIANTS_WAL_INITIALIZED_PATHS: Set[str] = set()
@@ -4670,7 +4676,19 @@ def get_language_variants_connection() -> sqlite3.Connection:
 def ensure_language_variants_db() -> None:
     """Initializes the local SQLite translation cache table in WAL mode if missing."""
     with _LANG_VARIANTS_INIT_LOCK:
-        conn = sqlite3.connect(LANGUAGE_VARIANTS_DB_PATH, timeout=10.0)
+        target_path = Path(LANGUAGE_VARIANTS_DB_PATH)
+        target_path.parent.mkdir(parents=True, exist_ok=True)
+        # On first boot with a separate writable DATA_DIR, seed from the bundled catalog cache.
+        if (
+            _RAW_DATA_DIR
+            and not target_path.exists()
+            and target_path == (DATA_DIR / "language_variants.db")
+            and _SEED_LANGUAGE_VARIANTS_DB_PATH.exists()
+            and target_path.resolve() != _SEED_LANGUAGE_VARIANTS_DB_PATH.resolve()
+        ):
+            shutil.copy2(_SEED_LANGUAGE_VARIANTS_DB_PATH, target_path)
+            logger.info("Seeded %s from %s", target_path, _SEED_LANGUAGE_VARIANTS_DB_PATH)
+        conn = sqlite3.connect(target_path, timeout=10.0)
         try:
             conn.execute("PRAGMA busy_timeout=10000;")
             conn.execute("PRAGMA journal_mode=WAL;")
@@ -4688,7 +4706,7 @@ def ensure_language_variants_db() -> None:
                 """
             )
             conn.commit()
-            _LANG_VARIANTS_WAL_INITIALIZED_PATHS.add(str(Path(LANGUAGE_VARIANTS_DB_PATH).resolve()))
+            _LANG_VARIANTS_WAL_INITIALIZED_PATHS.add(str(target_path.resolve()))
         finally:
             conn.close()
 

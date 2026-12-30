@@ -578,14 +578,14 @@ def _is_production() -> bool:
 
 def _allow_local_sandbox() -> bool:
     """
-    Fail-closed guard (Bug #1A): local host execution is DISABLED by default even if
-    ENVIRONMENT=production is forgotten. Must explicitly set ALLOW_LOCAL_SANDBOX=true
-    or run inside the hardened multi-runtime Docker container (DOCKER_MULTI_RUNTIME=true).
+    Fail-closed guard (Bug #1A): local subprocess execution is ALWAYS disabled in production,
+    even if DOCKER_MULTI_RUNTIME or ALLOW_LOCAL_SANDBOX is set. In non-production dev/tests,
+    opt in explicitly via ALLOW_LOCAL_SANDBOX=true or DOCKER_MULTI_RUNTIME=true.
     """
-    if os.getenv("DOCKER_MULTI_RUNTIME", "").strip().lower() in ("1", "true", "yes"):
-        return True
     if _is_production():
         return False
+    if os.getenv("DOCKER_MULTI_RUNTIME", "").strip().lower() in ("1", "true", "yes"):
+        return True
     return os.getenv("ALLOW_LOCAL_SANDBOX", "").strip().lower() in ("1", "true", "yes")
 
 
