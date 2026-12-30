@@ -3,6 +3,7 @@ from datetime import timedelta
 import logging
 import time
 
+import anyio
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
@@ -17,6 +18,7 @@ from core.config import (
     _PUBLIC_PROFILE_MAX_PER_MIN,
     _get_ai_daily_global_cap,
     _get_ai_daily_user_cap,
+    _get_anyio_thread_limit,
     init_sentry,
 )
 from core.problems import _strip_python_comments, ensure_db_indexes
@@ -50,7 +52,7 @@ from core.state import (
     _solve_start_times,
 )
 from ai_generator import GeminiQuotaExhaustedError
-from database import init_db
+from database import init_db, validate_production_supabase_env
 from routers import ai_sandbox, catalog, execution, health, profiles
 from runner import SandboxUnavailableError
 
@@ -60,7 +62,9 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Initializes runtime SQLite DB & indexes at startup (never on bare module import)."""
+    """Configures threadpool & validates prod env, then initializes runtime SQLite DB & indexes."""
+    anyio.to_thread.current_default_thread_limiter().total_tokens = _get_anyio_thread_limit()
+    validate_production_supabase_env()
     init_db()
     ensure_db_indexes()
     yield

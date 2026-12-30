@@ -128,12 +128,16 @@ def contains_leaked_reasoning(text: Any) -> bool:
 
 
 def _load_env_key() -> str:
-    """Reads GEMINI_API_KEY or GOOGLE_API_KEY from environment or local .env file."""
+    """Reads GEMINI_API_KEY or GOOGLE_API_KEY from environment (or local .env in non-production only)."""
     key_candidates = ("GEMINI_API_KEY", "GOOGLE_API_KEY", "VITE_GEMINI_API_KEY", "API_KEY")
     for key_name in key_candidates:
         val = os.getenv(key_name, "").strip()
         if val:
             return val
+
+    runtime_env = (os.getenv("ENVIRONMENT") or os.getenv("APP_ENV") or "").strip().lower()
+    if runtime_env in ("production", "prod"):
+        return ""
 
     env_path = os.path.join(os.path.dirname(__file__), ".env")
     if os.path.exists(env_path):

@@ -166,8 +166,8 @@ _UUID_RE = re.compile(
 # Short-lived thread-safe LRU cache for Supabase Auth JWT verification (stores SHA-256 hashes only)
 _TOKEN_CACHE_LOCK = threading.Lock()
 _TOKEN_CACHE: "OrderedDict[str, Tuple[float, Dict[str, Any]]]" = OrderedDict()
-_TOKEN_CACHE_TTL_SEC = 60.0
-_TOKEN_CACHE_MAX_SIZE = 1000
+_TOKEN_CACHE_TTL_SEC = 180.0
+_TOKEN_CACHE_MAX_SIZE = 10000
 
 # In-memory snapshot cache for static read-only problem catalogs (practice, interview, real_world)
 _CATALOG_CACHE_LOCK = threading.Lock()
@@ -204,20 +204,50 @@ def _load_env_file() -> None:
             logger.warning("Could not parse .env file %s: %s", env_path, exc)
 
 
+def _is_production_env() -> bool:
+    env = (os.getenv("ENVIRONMENT") or os.getenv("APP_ENV") or "").strip().lower()
+    return env in ("production", "prod")
+
+
 _load_env_file()
 
-SUPABASE_URL = os.getenv("SUPABASE_URL", "https://rqkymtiatlkrndsqmoys.supabase.co").rstrip("/")
-SUPABASE_KEY = os.getenv("SUPABASE_KEY", "sb_publishable_Re4QdRQd83O7RAAAAJBx4g_jc6l23_P")
+if _is_production_env():
+    SUPABASE_URL = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
+    SUPABASE_KEY = os.getenv("SUPABASE_KEY", "").strip()
+else:
+    SUPABASE_URL = os.getenv("SUPABASE_URL", "https://rqkymtiatlkrndsqmoys.supabase.co").rstrip("/")
+    SUPABASE_KEY = os.getenv("SUPABASE_KEY", "sb_publishable_Re4QdRQd83O7RAAAAJBx4g_jc6l23_P")
 SUPABASE_SERVICE_ROLE_KEY = (
     os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
     or os.getenv("SUPABASE_SECRET_KEY", "").strip()
 )
 
+
+def validate_production_supabase_env() -> None:
+    """Fails fast during startup in production if required Supabase env vars are missing."""
+    if not _is_production_env():
+        return
+    missing = []
+    if not os.getenv("SUPABASE_URL", "").strip():
+        missing.append("SUPABASE_URL")
+    if not os.getenv("SUPABASE_KEY", "").strip():
+        missing.append("SUPABASE_KEY")
+    if not (
+        os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+        or os.getenv("SUPABASE_SECRET_KEY", "").strip()
+    ):
+        missing.append("SUPABASE_SERVICE_ROLE_KEY")
+    if missing:
+        raise RuntimeError(
+            f"Missing required Supabase environment variable(s) in production: {', '.join(missing)}"
+        )
+
+
 # Persistent HTTP keep-alive connection pool for Supabase REST & Auth APIs
 _SUPABASE_HTTP = httpx.Client(
     base_url=SUPABASE_URL,
     timeout=httpx.Timeout(connect=3.0, read=5.0, write=4.0, pool=5.0),
-    limits=httpx.Limits(max_connections=40, max_keepalive_connections=20, keepalive_expiry=30.0),
+    limits=httpx.Limits(max_connections=80, max_keepalive_connections=40, keepalive_expiry=30.0),
 )
 atexit.register(_SUPABASE_HTTP.close)
 

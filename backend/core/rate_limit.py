@@ -11,6 +11,7 @@ from core.config import (
     _AI_LIVE_WINDOW_SEC,
     _get_ai_daily_global_cap,
     _get_ai_daily_user_cap,
+    _trust_cf_headers,
 )
 from core.state import (
     _AI_LIVE_DAILY_BUCKETS,
@@ -69,10 +70,11 @@ def _get_client_ip(request: Request) -> str:
     3. X-Forwarded-For (right-to-left first valid non-internal IP, else last valid IP)
     4. request.client.host
     """
-    for header_name in ("cf-connecting-ip", "true-client-ip"):
-        parsed = _parse_valid_ip(request.headers.get(header_name))
-        if parsed is not None:
-            return str(parsed)
+    if _trust_cf_headers():
+        for header_name in ("cf-connecting-ip", "true-client-ip"):
+            parsed = _parse_valid_ip(request.headers.get(header_name))
+            if parsed is not None:
+                return str(parsed)
 
     forwarded = request.headers.get("x-forwarded-for")
     if forwarded:

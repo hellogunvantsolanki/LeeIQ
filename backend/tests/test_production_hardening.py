@@ -714,3 +714,85 @@ def test_interview_mode_locked_until_session_starts(tmp_path, monkeypatch):
     unlocked_hint = client.post("/get-hint", headers=headers, json={"problem_id": 1, "mode": "interview"})
     assert unlocked_hint.status_code == 200
     assert unlocked_hint.json()["hint"]
+
+
+def test_trust_cf_headers_toggle_and_ip_resolution(monkeypatch):
+    from starlette.requests import Request
+    from core.rate_limit import _get_client_ip
+
+    def _make_req(headers, client_ip="127.0.0.1"):
+        scope = {
+            "type": "http",
+            "method": "GET",
+            "path": "/",
+            "headers": [(k.lower().encode("latin-1"), v.encode("latin-1")) for k, v in headers.items()],
+            "client": (client_ip, 12345),
+        }
+        return Request(scope)
+
+    req = _make_req(
+        {
+            "CF-Connecting-IP": "198.51.100.10",
+            "True-Client-IP": "198.51.100.20",
+            "X-Forwarded-For": "203.0.113.55",
+        }
+    )
+
+    monkeypatch.setenv("TRUST_CF_HEADERS", "true")
+    assert _get_client_ip(req) == "198.51.100.10"
+
+    monkeypatch.setenv("TRUST_CF_HEADERS", "false")
+    assert _get_client_ip(req) == "203.0.113.55"
+
+    req_no_xff = _make_req(
+        {"CF-Connecting-IP": "198.51.100.10", "True-Client-IP": "198.51.100.20"},
+        client_ip="192.0.2.99",
+    )
+    assert _get_client_ip(req_no_xff) == "192.0.2.99"
+
+
+def test_lifespan_sets_anyio_thread_limiter(monkeypatch):
+    import asyncio
+    import anyio
+    import core.config
+
+    async def _enter_lifespan():
+        async with main.lifespan(main.app):
+            return anyio.to_thread.current_default_thread_limiter().total_tokens
+
+    monkeypatch.setenv("ANYIO_THREAD_LIMIT", "137")
+    monkeypatch.delenv("ENVIRONMENT", raising=False)
+    monkeypatch.delenv("APP_ENV", raising=False)
+    assert asyncio.run(_enter_lifespan()) == 137
+
+    monkeypatch.setenv("ANYIO_THREAD_LIMIT", "10")
+    assert core.config._get_anyio_thread_limit() == 40
+
+    monkeypatch.setenv("ANYIO_THREAD_LIMIT", "999")
+    assert core.config._get_anyio_thread_limit() == 200
+
+
+def test_production_env_guards_and_cache_limits(monkeypatch):
+    import pytest
+    import ai_generator
+
+    assert database._TOKEN_CACHE_MAX_SIZE == 10000
+    assert database._TOKEN_CACHE_TTL_SEC == 180.0
+
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.delenv("SUPABASE_URL", raising=False)
+    monkeypatch.delenv("SUPABASE_KEY", raising=False)
+    monkeypatch.delenv("SUPABASE_SERVICE_ROLE_KEY", raising=False)
+    monkeypatch.delenv("SUPABASE_SECRET_KEY", raising=False)
+    with pytest.raises(RuntimeError, match="SUPABASE_URL"):
+        database.validate_production_supabase_env()
+
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setenv("SUPABASE_KEY", "test-key")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "test-service-key")
+    database.validate_production_supabase_env()
+
+    # In production, _load_env_key must not fall back to scanning backend/.env for AIza... keys
+    for k in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "VITE_GEMINI_API_KEY", "API_KEY"):
+        monkeypatch.delenv(k, raising=False)
+    assert ai_generator._load_env_key() == ""

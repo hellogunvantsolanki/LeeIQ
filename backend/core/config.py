@@ -153,6 +153,23 @@ def _get_ai_daily_global_cap() -> int:
     return _AI_LIVE_GLOBAL_DAILY_LIMIT
 
 
+def _get_anyio_thread_limit() -> int:
+    """Returns ANYIO_THREAD_LIMIT clamped to [40, 200] (default 100)."""
+    raw = (os.getenv("ANYIO_THREAD_LIMIT") or "").strip()
+    if raw:
+        try:
+            return min(200, max(40, int(raw)))
+        except ValueError:
+            pass
+    return 100
+
+
+def _trust_cf_headers() -> bool:
+    """Returns True when CF-Connecting-IP / True-Client-IP should be trusted (default true)."""
+    raw = (os.getenv("TRUST_CF_HEADERS") or "true").strip().lower()
+    return raw not in ("0", "false", "no", "off")
+
+
 def _build_allowed_origins() -> List[str]:
     """Builds the explicit CORS origin allowlist without wildcards."""
     is_dev = _is_local_dev_env()
