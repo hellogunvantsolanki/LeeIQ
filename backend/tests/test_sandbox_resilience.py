@@ -14,6 +14,7 @@ if str(BACKEND_DIR) not in sys.path:
 import main  # noqa: E402
 import routers.execution  # noqa: E402
 import runner  # noqa: E402
+import sandbox.judge  # noqa: E402
 
 client = TestClient(main.app, raise_server_exceptions=False)
 
@@ -247,7 +248,7 @@ def test_production_never_allows_local_sandbox_even_with_docker_flag(monkeypatch
     assert runner._allow_local_sandbox() is False
 
     # Without remote sandbox config in production, execution must fail closed (never spawn subprocess)
-    monkeypatch.setattr(runner, "_has_remote_sandbox_config", lambda: False)
+    monkeypatch.setattr(sandbox.judge, "_has_remote_sandbox_config", lambda: False)
     with main._RUN_RATE_LOCK:
         main._RUN_RATE_BUCKETS.clear()
 

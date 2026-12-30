@@ -493,10 +493,11 @@ def test_generate_ai_live_daily_quota(monkeypatch):
 
 def test_guest_run_code_allowed_with_rate_limit(monkeypatch):
     import runner
+    import sandbox.judge
 
     monkeypatch.setenv("ALLOW_LOCAL_SANDBOX", "true")
     monkeypatch.delenv("ENVIRONMENT", raising=False)
-    monkeypatch.setattr(runner, "_has_remote_sandbox_config", lambda: False)
+    monkeypatch.setattr(sandbox.judge, "_has_remote_sandbox_config", lambda: False)
 
     with main._RUN_RATE_LOCK:
         main._RUN_RATE_BUCKETS.clear()
@@ -849,6 +850,7 @@ def test_api_users_public_profile_privacy_and_404(monkeypatch):
 
 def test_sandbox_blocks_getattr_reflection_null_bytes_and_env_secrets(monkeypatch):
     import runner
+    import sandbox.judge
 
     # 1. Reflection / getattr / dunder bypass attempts must be blocked by AST sandbox
     for evil_code in (
@@ -961,10 +963,11 @@ def test_public_profile_rate_limit_and_xss_payload_safety(monkeypatch):
 
 def test_local_sandbox_caps_output(monkeypatch):
     import runner
+    import sandbox.judge
 
     monkeypatch.setenv("ALLOW_LOCAL_SANDBOX", "true")
     monkeypatch.delenv("ENVIRONMENT", raising=False)
-    monkeypatch.setattr(runner, "_has_remote_sandbox_config", lambda: False)
+    monkeypatch.setattr(sandbox.judge, "_has_remote_sandbox_config", lambda: False)
 
     flood_res = runner.run_custom_code(
         user_code="print('A' * 50000)",
@@ -1043,10 +1046,11 @@ def test_review_patch_per_user_rate_limit_and_prompt_injection_sanitizer(monkeyp
 
 def test_python_harness_blocks_spoofing_and_cross_test_tampering(monkeypatch):
     import runner
+    import sandbox.judge
 
     monkeypatch.setenv("ALLOW_LOCAL_SANDBOX", "true")
     monkeypatch.delenv("ENVIRONMENT", raising=False)
-    monkeypatch.setattr(runner, "_has_remote_sandbox_config", lambda: False)
+    monkeypatch.setattr(sandbox.judge, "_has_remote_sandbox_config", lambda: False)
 
     two_tests = [
         {"input": "2\n", "expected_output": "4"},
