@@ -10,6 +10,8 @@ if str(BACKEND_DIR) not in sys.path:
 
 import database  # noqa: E402
 import main  # noqa: E402
+import core.auth  # noqa: E402
+import routers.execution  # noqa: E402
 import runner  # noqa: E402
 import translator  # noqa: E402
 
@@ -287,9 +289,9 @@ def test_api_run_and_submit_aliases_with_translated_baseline(tmp_path, monkeypat
     assert "patch_warning" not in run_resp.json()
 
     # Mock authenticated submit baseline check against translated JS starter
-    monkeypatch.setattr(main, "verify_supabase_token", lambda tok: {"id": "11111111-1111-1111-1111-111111111111", "username": "Tester"})
-    monkeypatch.setattr(main, "record_user_solve", lambda **kw: {"id": kw["user_id"], "username": "Tester", "score": 100, "streak": 1, "solves": 1})
-    monkeypatch.setattr(main, "_has_solved_daily_today", lambda **kw: False)
+    monkeypatch.setattr(core.auth, "verify_supabase_token", lambda tok: {"id": "11111111-1111-1111-1111-111111111111", "username": "Tester"})
+    monkeypatch.setattr(routers.execution, "record_user_solve", lambda **kw: {"id": kw["user_id"], "username": "Tester", "score": 100, "streak": 1, "solves": 1})
+    monkeypatch.setattr(routers.execution, "_has_solved_daily_today", lambda **kw: False)
 
     headers = {"Authorization": "Bearer fake-token"}
     submit_ok = client.post(

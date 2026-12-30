@@ -12,6 +12,8 @@ os.chdir(BACKEND_DIR)
 
 import database  # noqa: E402
 import main  # noqa: E402
+import core.auth  # noqa: E402
+import routers.execution  # noqa: E402
 
 
 def _setup_isolated_runtime(tmp_path, monkeypatch):
@@ -37,13 +39,11 @@ def test_reconciles_drifted_zero_score_across_all_endpoints_and_solves(tmp_path,
 
     uid = "91919191-1111-4111-8111-919191919191"
     monkeypatch.setattr(
-        main,
-        "verify_supabase_token",
+        core.auth, "verify_supabase_token",
         lambda tok: {"id": uid, "username": "DriftedHunter"},
     )
     monkeypatch.setattr(
-        main,
-        "evaluate_patch",
+        routers.execution, "evaluate_patch",
         lambda **kwargs: {
             "passed": True,
             "message": "All Passed",
@@ -160,8 +160,7 @@ def test_supabase_cloud_drifted_zero_score_reconciles_on_profile_and_leaderboard
 
     uid = "92929292-2222-4222-8222-929292929292"
     monkeypatch.setattr(
-        main,
-        "verify_supabase_token",
+        core.auth, "verify_supabase_token",
         lambda tok: {"id": uid, "username": "CloudDrifted"},
     )
 
@@ -284,8 +283,7 @@ def test_leaderboard_tiebreakers_streak_parity_and_dummy_cleanup(tmp_path, monke
     database.invalidate_leaderboard_cache()
 
     monkeypatch.setattr(
-        main,
-        "verify_supabase_token",
+        core.auth, "verify_supabase_token",
         lambda tok: {"id": uid_real_4_solves, "username": "RealSolver"},
     )
     headers = {"Authorization": "Bearer valid"}
@@ -323,13 +321,11 @@ def test_stale_solve_timer_capped_and_active_seconds_anti_cheat(tmp_path, monkey
 
     uid = "97979797-1111-4111-8111-979797979797"
     monkeypatch.setattr(
-        main,
-        "verify_supabase_token",
+        core.auth, "verify_supabase_token",
         lambda tok: {"id": uid, "username": "TimerCapTester"},
     )
     monkeypatch.setattr(
-        main,
-        "evaluate_patch",
+        routers.execution, "evaluate_patch",
         lambda **kwargs: {
             "passed": True,
             "message": "All Passed",
@@ -409,10 +405,9 @@ def test_username_uniqueness_persistence_and_cross_view_sync(tmp_path, monkeypat
             return {"id": uid_legacy, "username": "Legacy Dev", "email": "legacy@example.com"}
         return None
 
-    monkeypatch.setattr(main, "verify_supabase_token", fake_verify)
+    monkeypatch.setattr(core.auth, "verify_supabase_token", fake_verify)
     monkeypatch.setattr(
-        main,
-        "evaluate_patch",
+        routers.execution, "evaluate_patch",
         lambda **kwargs: {
             "passed": True,
             "message": "All Passed",

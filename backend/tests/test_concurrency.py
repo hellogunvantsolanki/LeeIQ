@@ -14,6 +14,8 @@ os.chdir(BACKEND_DIR)
 
 import database  # noqa: E402
 import main  # noqa: E402
+import core.auth  # noqa: E402
+import routers.execution  # noqa: E402
 
 
 def test_slow_supabase_does_not_block_health_on_sync_and_async_routes(tmp_path, monkeypatch):
@@ -27,16 +29,18 @@ def test_slow_supabase_does_not_block_health_on_sync_and_async_routes(tmp_path, 
     monkeypatch.setattr(database, "_RUNTIME_WAL_INITIALIZED_PATHS", set())
     database.ensure_runtime_db()
 
-    def slow_leaderboard(limit=50, offset=0):
+    import routers.profiles  # noqa: E402
+
+    def slow_leaderboard(limit=50, offset=0, mode=None):
         time.sleep(0.35)
-        return {"total": 0, "limit": limit, "offset": offset, "leaderboard": []}
+        return ({"total": 0, "limit": limit, "offset": offset, "leaderboard": []}, "MISS")
 
     def slow_verify(access_token):
         time.sleep(0.35)
         return {"id": "11111111-1111-4111-8111-111111111111", "username": "ConcurrentDev"}
 
-    monkeypatch.setattr(main, "fetch_leaderboard_page", slow_leaderboard)
-    monkeypatch.setattr(main, "verify_supabase_token", slow_verify)
+    monkeypatch.setattr(routers.profiles, "fetch_leaderboard_page_with_cache_status", slow_leaderboard)
+    monkeypatch.setattr(core.auth, "verify_supabase_token", slow_verify)
 
     async def _run_concurrent_probes():
         transport = httpx.ASGITransport(app=main.app)
@@ -75,10 +79,9 @@ def test_slow_supabase_does_not_block_health_on_sync_and_async_routes(tmp_path, 
                 time.sleep(0.35)
                 return {"score": 150, "streak": 1, "max_streak": 1, "solves": 1, "points_earned": 150}
 
-            monkeypatch.setattr(main, "record_user_solve", slow_solve_persist)
+            monkeypatch.setattr(routers.execution, "record_user_solve", slow_solve_persist)
             monkeypatch.setattr(
-                main,
-                "evaluate_patch",
+                routers.execution, "evaluate_patch",
                 lambda **kwargs: {"passed": True, "message": "All Passed", "patch_metrics": {"grade": "Surgical", "multiplier": 1.0}},
             )
             p1_starter = prob_res.json()["buggy_code"]

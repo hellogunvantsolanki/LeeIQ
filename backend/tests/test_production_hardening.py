@@ -13,6 +13,8 @@ os.chdir(BACKEND_DIR)
 
 import database  # noqa: E402
 import main  # noqa: E402
+import core.auth  # noqa: E402
+import routers.execution  # noqa: E402
 
 
 def _setup_isolated_runtime(tmp_path, monkeypatch):
@@ -45,13 +47,11 @@ def test_unauthenticated_endpoints_and_forged_user_id_ignored(tmp_path, monkeypa
     forged_uid = "22222222-2222-4222-8222-222222222222"
 
     monkeypatch.setattr(
-        main,
-        "verify_supabase_token",
+        core.auth, "verify_supabase_token",
         lambda tok: {"id": real_uid, "username": "RealUser"} if tok == "real-tok" else None,
     )
     monkeypatch.setattr(
-        main,
-        "evaluate_patch",
+        routers.execution, "evaluate_patch",
         lambda **kwargs: {"passed": True, "message": "All Passed", "patch_metrics": {"grade": "Surgical", "multiplier": 1.5, "runtime_ms": 12}},
     )
 
@@ -87,13 +87,11 @@ def test_idempotent_xp_prevents_duplicate_rewards(tmp_path, monkeypatch):
 
     uid = "33333333-3333-4333-8333-333333333333"
     monkeypatch.setattr(
-        main,
-        "verify_supabase_token",
+        core.auth, "verify_supabase_token",
         lambda tok: {"id": uid, "username": "IdempotentDev"},
     )
     monkeypatch.setattr(
-        main,
-        "evaluate_patch",
+        routers.execution, "evaluate_patch",
         lambda **kwargs: {"passed": True, "message": "All Passed", "patch_metrics": {"grade": "Surgical", "multiplier": 1.25, "runtime_ms": 10}},
     )
 
@@ -143,13 +141,11 @@ def test_interview_server_timer_validation_and_refresh_resume(tmp_path, monkeypa
 
     uid = "44444444-4444-4444-8444-444444444444"
     monkeypatch.setattr(
-        main,
-        "verify_supabase_token",
+        core.auth, "verify_supabase_token",
         lambda tok: {"id": uid, "username": "TimedCandidate"},
     )
     monkeypatch.setattr(
-        main,
-        "evaluate_patch",
+        routers.execution, "evaluate_patch",
         lambda **kwargs: {"passed": True, "message": "All Passed", "patch_metrics": {"grade": "Surgical", "multiplier": 1.0, "runtime_ms": 15}},
     )
 
@@ -248,8 +244,7 @@ def test_live_leaderboard_and_profile_me_empty_and_populated(tmp_path, monkeypat
 
     uid = "55555555-5555-4555-8555-555555555555"
     monkeypatch.setattr(
-        main,
-        "verify_supabase_token",
+        core.auth, "verify_supabase_token",
         lambda tok: {"id": uid, "username": "FreshDev"},
     )
     headers = {"Authorization": "Bearer valid"}
@@ -264,8 +259,7 @@ def test_live_leaderboard_and_profile_me_empty_and_populated(tmp_path, monkeypat
 
     # Populate real solve in Practice Very Easy (#1643)
     monkeypatch.setattr(
-        main,
-        "evaluate_patch",
+        routers.execution, "evaluate_patch",
         lambda **kwargs: {"passed": True, "message": "All Passed", "patch_metrics": {"grade": "Surgical", "multiplier": 1.0, "runtime_ms": 8}},
     )
     ve = client.get("/problems/1643?mode=practice").json()
@@ -623,12 +617,11 @@ def test_concurrent_double_submit_awards_xp_only_once(tmp_path, monkeypatch):
     _setup_isolated_runtime(tmp_path, monkeypatch)
     uid = "88888888-8888-4888-8888-888888888888"
     monkeypatch.setattr(
-        main,
-        "verify_supabase_token",
+        core.auth, "verify_supabase_token",
         lambda tok: {"id": uid, "username": "RaceSprinter"},
     )
     # Bypass IP rate-limit bucket so all concurrent requests race cleanly into submit finalization
-    monkeypatch.setattr(main, "_check_bucket_rate_limit", lambda **kwargs: None)
+    monkeypatch.setattr(routers.execution, "_check_bucket_rate_limit", lambda **kwargs: None)
 
     barrier = threading.Barrier(4)
 
@@ -641,7 +634,7 @@ def test_concurrent_double_submit_awards_xp_only_once(tmp_path, monkeypatch):
             "patch_metrics": {"grade": "Surgical", "multiplier": 1.25, "runtime_ms": 12},
         }
 
-    monkeypatch.setattr(main, "evaluate_patch", slow_pass_eval)
+    monkeypatch.setattr(routers.execution, "evaluate_patch", slow_pass_eval)
 
     client = TestClient(main.app)
     p1 = client.get("/problems/1?mode=practice").json()
@@ -678,8 +671,7 @@ def test_interview_mode_locked_until_session_starts(tmp_path, monkeypatch):
 
     uid = "99999999-9999-4999-8999-999999999999"
     monkeypatch.setattr(
-        main,
-        "verify_supabase_token",
+        core.auth, "verify_supabase_token",
         lambda tok: {"id": uid, "username": "LockTester"},
     )
     headers = {"Authorization": "Bearer lock-token"}

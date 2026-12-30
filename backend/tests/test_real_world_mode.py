@@ -14,6 +14,7 @@ os.chdir(BACKEND_DIR)
 
 import database  # noqa: E402
 import main  # noqa: E402
+import core.auth  # noqa: E402
 import prewarm_cache  # noqa: E402
 import runner  # noqa: E402
 import translator  # noqa: E402
@@ -246,8 +247,7 @@ def test_real_world_runner_submit_reveals_root_cause_and_tracks_stats(tmp_path, 
 
     uid = "77777777-7777-4777-8777-777777777777"
     monkeypatch.setattr(
-        main,
-        "verify_supabase_token",
+        core.auth, "verify_supabase_token",
         lambda tok: {"id": uid, "username": "IncidentResponder"},
     )
     headers = {"Authorization": "Bearer valid"}

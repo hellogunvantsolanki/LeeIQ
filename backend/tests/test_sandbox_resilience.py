@@ -12,6 +12,7 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 import main  # noqa: E402
+import routers.execution  # noqa: E402
 import runner  # noqa: E402
 
 client = TestClient(main.app, raise_server_exceptions=False)
@@ -169,7 +170,7 @@ def test_api_run_does_not_block_event_loop_for_health(monkeypatch):
             "execution_mode": "remote",
         }
 
-    monkeypatch.setattr(main, "run_custom_code", slow_run_custom_code)
+    monkeypatch.setattr(routers.execution, "run_custom_code", slow_run_custom_code)
     with main._RUN_RATE_LOCK:
         main._RUN_RATE_BUCKETS.clear()
 

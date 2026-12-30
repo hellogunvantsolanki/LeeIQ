@@ -10,6 +10,12 @@ if BACKEND_DIR not in sys.path:
 os.chdir(BACKEND_DIR)
 
 import main  # noqa: E402
+import core.auth  # noqa: E402
+import core.problems  # noqa: E402
+import routers.ai_sandbox  # noqa: E402
+import routers.catalog  # noqa: E402
+import routers.execution  # noqa: E402
+import routers.profiles  # noqa: E402
 
 client = TestClient(main.app)
 
@@ -39,16 +45,14 @@ def test_profile_rejects_unauthenticated():
 def test_profile_activity_zero_and_populated(monkeypatch):
     uid = "00000000-0000-0000-0000-000000000002"
     monkeypatch.setattr(
-        main,
-        "verify_supabase_token",
+        core.auth, "verify_supabase_token",
         lambda token: {"id": uid, "username": "ActivityTester"},
     )
     monkeypatch.setattr(
-        main,
-        "fetch_user_profile",
+        routers.profiles, "fetch_user_profile",
         lambda user_id, access_token=None: {"id": uid, "username": "ActivityTester", "score": 0, "streak": 0, "solves": 0, "tier": "free"},
     )
-    monkeypatch.setattr(main, "fetch_user_solve_history", lambda user_id, access_token=None: [])
+    monkeypatch.setattr(routers.profiles, "fetch_user_solve_history", lambda user_id, access_token=None: [])
 
     empty_resp = client.get(f"/profile/{uid}", headers={"Authorization": "Bearer valid"})
     assert empty_resp.status_code == 200
@@ -60,8 +64,7 @@ def test_profile_activity_zero_and_populated(monkeypatch):
     assert empty_data["recent_solves"] == []
 
     monkeypatch.setattr(
-        main,
-        "fetch_user_solve_history",
+        routers.profiles, "fetch_user_solve_history",
         lambda user_id, access_token=None: [
             {"problem_id": 1, "best_points": 140, "best_grade": "Surgical", "solved_at": "2026-11-24T19:45:00Z"},
             {"problem_id": 2, "best_points": 130, "best_grade": "Refactor", "solved_at": "2026-11-23T15:10:00Z"},
@@ -99,13 +102,11 @@ def test_submit_patch_rejects_unauthenticated_and_rate_limits(monkeypatch):
         main._SUBMIT_RATE_BUCKETS.clear()
 
     monkeypatch.setattr(
-        main,
-        "verify_supabase_token",
+        core.auth, "verify_supabase_token",
         lambda token: {"id": "00000000-0000-0000-0000-000000000001", "username": "Tester"},
     )
     monkeypatch.setattr(
-        main,
-        "evaluate_patch",
+        routers.execution, "evaluate_patch",
         lambda **kwargs: {"passed": False, "message": "Stubbed evaluation"},
     )
 
@@ -143,8 +144,7 @@ def test_public_profile_no_pii_and_404(monkeypatch):
     }
 
     monkeypatch.setattr(
-        main,
-        "fetch_public_profile_by_username",
+        routers.profiles, "fetch_public_profile_by_username",
         lambda u: sample_public if u == "gunvant" else None,
     )
 
@@ -163,8 +163,7 @@ def test_public_profile_no_pii_and_404(monkeypatch):
 
 def test_badge_svg_headers_and_xml_escaping(monkeypatch):
     monkeypatch.setattr(
-        main,
-        "fetch_public_profile_by_username",
+        routers.profiles, "fetch_public_profile_by_username",
         lambda u: {
             "username": u,
             "tier": "Bug Hunter II",
@@ -190,8 +189,7 @@ def test_badge_svg_headers_and_xml_escaping(monkeypatch):
     # Metallic tier progression (Silver >=10, Gold >=25, Emerald Diamond >=50)
     for solves, expected_hex in [(15, "#e2e8f0"), (33, "#eab308"), (55, "#10b981")]:
         monkeypatch.setattr(
-            main,
-            "fetch_public_profile_by_username",
+            routers.profiles, "fetch_public_profile_by_username",
             lambda u, s=solves: {"username": u, "tier": "Principal Auditor", "score": 5000, "solves": s, "streak": 2},
         )
         tier_resp = client.get("/badge/gunvant.svg")
@@ -205,7 +203,7 @@ def test_badge_svg_headers_and_xml_escaping(monkeypatch):
     assert "Principal Auditor" in pill_resp.text
 
     # Not-found fallback + XML escaping on username
-    monkeypatch.setattr(main, "fetch_public_profile_by_username", lambda u: None)
+    monkeypatch.setattr(routers.profiles, "fetch_public_profile_by_username", lambda u: None)
     xss_resp = client.get("/badge/<script>alert(1).svg")
     assert xss_resp.status_code == 200
     assert xss_resp.headers.get("content-type", "").startswith("image/svg+xml")
@@ -216,8 +214,7 @@ def test_badge_svg_headers_and_xml_escaping(monkeypatch):
 
     # Also verify tier escaping when profile exists with malicious characters
     monkeypatch.setattr(
-        main,
-        "fetch_public_profile_by_username",
+        routers.profiles, "fetch_public_profile_by_username",
         lambda u: {"username": u, "tier": "<script>evil</script>", "score": 100, "solves": 1, "streak": 1},
     )
     tier_xss = client.get("/badge/gunvant.svg")
@@ -239,18 +236,15 @@ def test_track_counts_consistent_across_categories_and_problems():
 def test_profile_unified_streak(monkeypatch):
     uid = "00000000-0000-0000-0000-000000000003"
     monkeypatch.setattr(
-        main,
-        "verify_supabase_token",
+        core.auth, "verify_supabase_token",
         lambda token: {"id": uid, "username": "ConsistencyTester"},
     )
     monkeypatch.setattr(
-        main,
-        "fetch_user_profile",
+        routers.profiles, "fetch_user_profile",
         lambda user_id, access_token=None: {"id": uid, "username": "ConsistencyTester", "score": 200, "streak": 2, "solves": 3, "tier": "free"},
     )
     monkeypatch.setattr(
-        main,
-        "fetch_user_solve_history",
+        routers.profiles, "fetch_user_solve_history",
         lambda user_id, access_token=None: [
             {"problem_id": 1, "best_points": 120, "best_grade": "Refactor", "solved_at": "2026-11-24T10:00:00Z"},
             {"problem_id": 2, "best_points": 120, "best_grade": "Refactor", "solved_at": "2026-11-23T10:00:00Z"},
@@ -271,7 +265,7 @@ def test_generate_ai_problem_enforces_requested_category_and_default_difficulty(
         main._AI_LIVE_DAILY_BUCKETS.clear()
         main._AI_LIVE_GLOBAL_BUCKET.clear()
 
-    monkeypatch.setattr(main, "fetch_unseen_ai_problem", lambda **kwargs: (None, 0))
+    monkeypatch.setattr(routers.ai_sandbox, "fetch_unseen_ai_problem", lambda **kwargs: (None, 0))
 
     # Unauthenticated request (missing or fake token) must ALWAYS return 401 immediately
     unauth_resp = client.post("/generate-ai-problem?category=Algorithms")
@@ -288,8 +282,7 @@ def test_generate_ai_problem_enforces_requested_category_and_default_difficulty(
         main._AI_RATE_BUCKETS.clear()
 
     monkeypatch.setattr(
-        main,
-        "verify_supabase_token",
+        core.auth, "verify_supabase_token",
         lambda token: {"id": "00000000-0000-0000-0000-000000000011", "username": "AiUser"},
     )
     captured = {}
@@ -310,7 +303,7 @@ def test_generate_ai_problem_enforces_requested_category_and_default_difficulty(
             "tags": ["algo"],
         }
 
-    monkeypatch.setattr(main, "generate_ai_bug_challenge", fake_gen)
+    monkeypatch.setattr(routers.ai_sandbox, "generate_ai_bug_challenge", fake_gen)
     resp = client.post(
         "/generate-ai-problem?category=Algorithms",
         headers={"Authorization": "Bearer valid-ai-token"},
@@ -357,8 +350,7 @@ def test_unsupported_language_returns_400_and_payload_caps_return_422(monkeypatc
     assert "Unsupported language" in bad_run.json()["detail"]
 
     monkeypatch.setattr(
-        main,
-        "verify_supabase_token",
+        core.auth, "verify_supabase_token",
         lambda token: {"id": "00000000-0000-0000-0000-000000000001", "username": "Tester"},
     )
     bad_submit = client.post(
@@ -386,10 +378,9 @@ def test_generate_ai_live_daily_quota(monkeypatch):
         main._AI_LIVE_DAILY_BUCKETS.clear()
         main._AI_LIVE_GLOBAL_BUCKET.clear()
 
-    monkeypatch.setattr(main, "fetch_unseen_ai_problem", lambda **kwargs: (None, 0))
+    monkeypatch.setattr(routers.ai_sandbox, "fetch_unseen_ai_problem", lambda **kwargs: (None, 0))
     monkeypatch.setattr(
-        main,
-        "generate_ai_bug_challenge",
+        routers.ai_sandbox, "generate_ai_bug_challenge",
         lambda category=None, difficulty=None: {
             "id": 100888,
             "title": "Quota Test Bug",
@@ -415,7 +406,7 @@ def test_generate_ai_live_daily_quota(monkeypatch):
         "tok-user-a": {"id": "00000000-0000-0000-0000-000000000010", "username": "QuotaUserA"},
         "tok-user-b": {"id": "00000000-0000-0000-0000-000000000020", "username": "QuotaUserB"},
     }
-    monkeypatch.setattr(main, "verify_supabase_token", lambda token: token_user_map.get(token))
+    monkeypatch.setattr(core.auth, "verify_supabase_token", lambda token: token_user_map.get(token))
 
     assert main._get_ai_daily_user_cap() == 10
     assert main._get_ai_daily_global_cap() == 0
@@ -456,7 +447,7 @@ def test_generate_ai_live_daily_quota(monkeypatch):
     def raise_gemini_429(category=None, difficulty=None):
         raise main.GeminiQuotaExhaustedError("429 RESOURCE_EXHAUSTED")
 
-    monkeypatch.setattr(main, "generate_ai_bug_challenge", raise_gemini_429)
+    monkeypatch.setattr(routers.ai_sandbox, "generate_ai_bug_challenge", raise_gemini_429)
     with main._AI_RATE_LOCK:
         main._AI_RATE_BUCKETS.clear()
     gemini_429_resp = client.post(
@@ -489,7 +480,7 @@ def test_generate_ai_live_daily_quota(monkeypatch):
             3,
         )
 
-    monkeypatch.setattr(main, "fetch_unseen_ai_problem", fallback_on_second_lookup)
+    monkeypatch.setattr(routers.ai_sandbox, "fetch_unseen_ai_problem", fallback_on_second_lookup)
     with main._AI_RATE_LOCK:
         main._AI_RATE_BUCKETS.clear()
     fallback_resp = client.post(
@@ -530,13 +521,11 @@ def test_guest_run_code_allowed_with_rate_limit(monkeypatch):
 def test_problems_syncs_solved_ids_from_supabase(monkeypatch):
     uid = "00000000-0000-0000-0000-000000000009"
     monkeypatch.setattr(
-        main,
-        "verify_supabase_token",
+        core.auth, "verify_supabase_token",
         lambda token: {"id": uid, "username": "SupabaseSyncUser"},
     )
     monkeypatch.setattr(
-        main,
-        "fetch_user_solve_history",
+        routers.catalog, "fetch_user_solve_history",
         lambda user_id, access_token=None, limit=2000: [{"problem_id": 1, "best_points": 100}],
     )
     resp = client.get("/problems?limit=5&sort=id", headers={"Authorization": "Bearer valid-token"})
@@ -550,8 +539,7 @@ def test_review_patch_endpoint_validation_rate_limit_and_404(monkeypatch):
         main._REVIEW_RATE_BUCKETS.clear()
 
     monkeypatch.setattr(
-        main,
-        "review_user_patch",
+        routers.ai_sandbox, "review_user_patch",
         lambda **kwargs: {
             "root_cause": "Missing edge bound check.",
             "patch_quality": "Clean linear-time fix.",
@@ -568,8 +556,7 @@ def test_review_patch_endpoint_validation_rate_limit_and_404(monkeypatch):
     assert "Sign in required" in unauth_resp.json()["detail"]
 
     monkeypatch.setattr(
-        main,
-        "verify_supabase_token",
+        core.auth, "verify_supabase_token",
         lambda token: {"id": "00000000-0000-0000-0000-000000000012", "username": "Reviewer"},
     )
     auth_headers = {"Authorization": "Bearer valid-review-token", "X-Forwarded-For": "198.51.100.88"}
@@ -631,8 +618,7 @@ def test_daily_challenge_deterministic_and_2x_xp_bonus(monkeypatch):
     # Verify authenticated completion detection in IST (even when UTC timestamp is late-evening previous day) & 2x XP bonus
     uid = "00000000-0000-0000-0000-000000000010"
     monkeypatch.setattr(
-        main,
-        "verify_supabase_token",
+        core.auth, "verify_supabase_token",
         lambda token: {"id": uid, "username": "DailyHunter"},
     )
     from datetime import datetime, timezone as _tz
@@ -640,8 +626,7 @@ def test_daily_challenge_deterministic_and_2x_xp_bonus(monkeypatch):
     # 1 hour after today's IST midnight = 19:30Z on previous UTC day
     early_morning_ist_in_utc = (ist_midnight_utc.replace(day=ist_midnight_utc.day) - main.timedelta(hours=23)).isoformat().replace("+00:00", "Z")
     monkeypatch.setattr(
-        main,
-        "fetch_user_solve_history",
+        core.problems, "fetch_user_solve_history",
         lambda user_id, access_token=None, limit=500: [
             {"problem_id": daily_id, "best_points": 200, "solved_at": early_morning_ist_in_utc}
         ],
@@ -653,10 +638,9 @@ def test_daily_challenge_deterministic_and_2x_xp_bonus(monkeypatch):
     # Reset solve history to empty & test 2x XP passed to record_user_solve
     with main._SUBMIT_RATE_LOCK:
         main._SUBMIT_RATE_BUCKETS.clear()
-    monkeypatch.setattr(main, "fetch_user_solve_history", lambda user_id, access_token=None, limit=500: [])
+    monkeypatch.setattr(core.problems, "fetch_user_solve_history", lambda user_id, access_token=None, limit=500: [])
     monkeypatch.setattr(
-        main,
-        "evaluate_patch",
+        routers.execution, "evaluate_patch",
         lambda **kwargs: {"passed": True, "message": "Passed!", "patch_metrics": {"grade": "Clean", "multiplier": 1.25}},
     )
     captured = {}
@@ -665,7 +649,7 @@ def test_daily_challenge_deterministic_and_2x_xp_bonus(monkeypatch):
         captured.update(kwargs)
         return {"id": uid, "streak": 1, "score": 250, "solves": 1, "points_earned": 250}
 
-    monkeypatch.setattr(main, "record_user_solve", fake_record)
+    monkeypatch.setattr(routers.execution, "record_user_solve", fake_record)
 
     daily_starter = client.get(f"/problems/{daily_id}").json().get("buggy_code") or "print('fixed')"
     sub_resp = client.post(
@@ -747,13 +731,11 @@ def test_daily_streak_once_per_day_consecutive_and_missed_reset(monkeypatch):
 
     # 3. Missing a day (last_streak_date older than yesterday): GET /profile returns 0, next solve restarts at 1 while preserving max_streak
     monkeypatch.setattr(
-        main,
-        "verify_supabase_token",
+        core.auth, "verify_supabase_token",
         lambda token: {"id": uid, "username": "StreakTester"},
     )
     monkeypatch.setattr(
-        main,
-        "fetch_user_profile",
+        routers.profiles, "fetch_user_profile",
         lambda user_id, access_token=None: {
             "id": uid,
             "username": "StreakTester",
@@ -766,8 +748,7 @@ def test_daily_streak_once_per_day_consecutive_and_missed_reset(monkeypatch):
         },
     )
     monkeypatch.setattr(
-        main,
-        "fetch_user_solve_history",
+        routers.profiles, "fetch_user_solve_history",
         lambda user_id, access_token=None: [
             {"problem_id": 1, "best_points": 120, "best_grade": "Refactor", "solved_at": f"{two_days_ago_ist}T10:00:00Z"}
         ],
@@ -937,8 +918,7 @@ def test_sqli_oversized_payloads_and_error_redaction(monkeypatch):
     # 3. Global exception handler redacts raw tracebacks and secret strings
     no_raise_client = TestClient(main.app, raise_server_exceptions=False)
     monkeypatch.setattr(
-        main,
-        "fetch_public_profile_dossier",
+        routers.profiles, "fetch_public_profile_dossier",
         lambda uid: (_ for _ in ()).throw(RuntimeError("C:\\secret\\path GEMINI_API_KEY=AIzaSecretLeak")),
     )
     err_resp = no_raise_client.get("/api/users/00000000-0000-0000-0000-000000000099/public-profile")
@@ -957,8 +937,7 @@ def test_public_profile_rate_limit_and_xss_payload_safety(monkeypatch):
     # XSS in username/tier must never execute or leak unescaped in SVG badge
     xss_name = "<img src=x onerror=alert(1)>"
     monkeypatch.setattr(
-        main,
-        "fetch_public_profile_by_username",
+        routers.profiles, "fetch_public_profile_by_username",
         lambda u: {"username": u, "tier": xss_name, "score": 100, "solves": 1, "streak": 1},
     )
     svg_resp = client.get("/badge/<img src=x onerror=alert(1)>.svg")
@@ -1032,13 +1011,11 @@ def test_review_patch_per_user_rate_limit_and_prompt_injection_sanitizer(monkeyp
 
     # 2. Per-user rate limit blocks rapid requests from same user even across different CF-Connecting-IP headers
     monkeypatch.setattr(
-        main,
-        "verify_supabase_token",
+        core.auth, "verify_supabase_token",
         lambda token: {"id": "00000000-0000-0000-0000-000000000055", "username": "RateUser"},
     )
     monkeypatch.setattr(
-        main,
-        "review_user_patch",
+        routers.ai_sandbox, "review_user_patch",
         lambda **kwargs: {
             "root_cause": "Fixed bound.",
             "patch_quality": "Clean.",
@@ -1335,10 +1312,9 @@ def test_atomic_solve_dedup_prevents_xp_and_streak_farming(tmp_path, monkeypatch
     assert dup["streak"] == 1
 
     # Verify top-level already_solved & points_awarded on /submit-patch
-    monkeypatch.setattr(main, "verify_supabase_token", lambda tok: {"id": uid, "username": "AtomicDev"})
+    monkeypatch.setattr(core.auth, "verify_supabase_token", lambda tok: {"id": uid, "username": "AtomicDev"})
     monkeypatch.setattr(
-        main,
-        "evaluate_patch",
+        routers.execution, "evaluate_patch",
         lambda **kw: {"passed": True, "message": "ok", "patch_metrics": {"grade": "Surgical", "multiplier": 1.25, "runtime_ms": 5}},
     )
     with main._SUBMIT_RATE_LOCK:
@@ -1371,7 +1347,7 @@ def test_shared_ai_pool_rpc_lifecycle(monkeypatch):
         "tok-user-a-1234567890": {"id": user_a, "username": "UserA"},
         "tok-user-b-1234567890": {"id": user_b, "username": "UserB"},
     }
-    monkeypatch.setattr(main, "verify_supabase_token", lambda tok: tok_map.get(tok))
+    monkeypatch.setattr(core.auth, "verify_supabase_token", lambda tok: tok_map.get(tok))
 
     def fake_rpc(user_id, category=None, difficulty=None, language=None):
         for r in sorted(pool_rows, key=lambda x: x["id"]):
@@ -1424,10 +1400,10 @@ def test_shared_ai_pool_rpc_lifecycle(monkeypatch):
             "tags": ["algo"],
         }
 
-    monkeypatch.setattr(main, "claim_next_unseen_ai_problem_rpc", fake_rpc)
-    monkeypatch.setattr(main, "save_ai_problem_to_pool", fake_save)
-    monkeypatch.setattr(main, "generate_ai_bug_challenge", fake_gen)
-    monkeypatch.setattr(main, "_bg_refill_ai_pool", lambda *a, **kw: None)
+    monkeypatch.setattr(routers.ai_sandbox, "claim_next_unseen_ai_problem_rpc", fake_rpc)
+    monkeypatch.setattr(routers.ai_sandbox, "save_ai_problem_to_pool", fake_save)
+    monkeypatch.setattr(routers.ai_sandbox, "generate_ai_bug_challenge", fake_gen)
+    monkeypatch.setattr(routers.ai_sandbox, "_bg_refill_ai_pool", lambda *a, **kw: None)
 
     with main._AI_RATE_LOCK:
         main._AI_RATE_BUCKETS.clear()
@@ -1493,7 +1469,7 @@ def test_shared_ai_pool_rpc_lifecycle(monkeypatch):
     # 6. Cache miss recovery: /get-hint falls back to durable Supabase fetch and warms bounded LRU
     with main._AI_CACHE_LOCK:
         main._ai_problems_cache.clear()
-    monkeypatch.setattr(main, "fetch_ai_problem_by_id", lambda pid: dict(pool_rows[0]) if pid == 100001 else None)
+    monkeypatch.setattr(routers.ai_sandbox, "fetch_ai_problem_by_id", lambda pid: dict(pool_rows[0]) if pid == 100001 else None)
     with main._HINT_RATE_LOCK:
         main._HINT_RATE_BUCKETS.clear()
     hr = client.post("/get-hint", json={"problem_id": 100001, "mode": "practice"})
@@ -1515,7 +1491,7 @@ def test_unranked_ai_mode_scoring_streak_and_heatmap(tmp_path, monkeypatch):
 
     uid = "77777777-7777-7777-7777-777777777777"
     tok = "tok-unranked-ai-1234567890"
-    monkeypatch.setattr(main, "verify_supabase_token", lambda t: {"id": uid, "username": "AiHunter"} if t == tok else None)
+    monkeypatch.setattr(core.auth, "verify_supabase_token", lambda t: {"id": uid, "username": "AiHunter"} if t == tok else None)
 
     ai_prob = {
         "id": 100123,
@@ -1529,10 +1505,9 @@ def test_unranked_ai_mode_scoring_streak_and_heatmap(tmp_path, monkeypatch):
         "hint": "Print 1",
         "tags": ["ai"],
     }
-    monkeypatch.setattr(main, "fetch_ai_problem_by_id", lambda pid: dict(ai_prob) if pid == 100123 else None)
+    monkeypatch.setattr(routers.execution, "fetch_ai_problem_by_id", lambda pid: dict(ai_prob) if pid == 100123 else None)
     monkeypatch.setattr(
-        main,
-        "evaluate_patch",
+        routers.execution, "evaluate_patch",
         lambda **kw: {"passed": True, "message": "All passed", "patch_metrics": {"grade": "Surgical", "multiplier": 1.25, "runtime_ms": 8}},
     )
     main._cache_ai_problem(ai_prob)

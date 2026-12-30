@@ -10,6 +10,8 @@ if BACKEND_DIR not in sys.path:
 os.chdir(BACKEND_DIR)
 
 import main  # noqa: E402
+import core.auth  # noqa: E402
+import routers.execution  # noqa: E402
 
 client = TestClient(main.app)
 
@@ -75,13 +77,11 @@ def test_submit_patch_rate_limit_429(monkeypatch):
         main._SUBMIT_RATE_BUCKETS.clear()
 
     monkeypatch.setattr(
-        main,
-        "verify_supabase_token",
+        core.auth, "verify_supabase_token",
         lambda token: {"id": "00000000-0000-0000-0000-000000000001", "username": "Tester"},
     )
     monkeypatch.setattr(
-        main,
-        "evaluate_patch",
+        routers.execution, "evaluate_patch",
         lambda **kwargs: {"passed": False, "message": "Stubbed evaluation"},
     )
 
@@ -327,8 +327,7 @@ def test_submit_patch_rejects_full_rewrite_even_with_correct_output(monkeypatch)
         main._SUBMIT_RATE_BUCKETS.clear()
 
     monkeypatch.setattr(
-        main,
-        "verify_supabase_token",
+        core.auth, "verify_supabase_token",
         lambda token: {"id": "00000000-0000-0000-0000-000000000077", "username": "RewriteTester"},
     )
     eval_called = {"count": 0}
@@ -337,8 +336,8 @@ def test_submit_patch_rejects_full_rewrite_even_with_correct_output(monkeypatch)
         eval_called["count"] += 1
         return {"passed": True, "message": "All Passed"}
 
-    monkeypatch.setattr(main, "evaluate_patch", _stub_eval)
-    monkeypatch.setattr(main, "record_user_solve", lambda **kwargs: {"score": 999, "points_earned": 100})
+    monkeypatch.setattr(routers.execution, "evaluate_patch", _stub_eval)
+    monkeypatch.setattr(routers.execution, "record_user_solve", lambda **kwargs: {"score": 999, "points_earned": 100})
 
     # Complete rewrite producing exact output for problem 1
     rewritten_solution = "n = int(input().strip())\nprint(n * (n + 1) // 2)\n"
@@ -423,8 +422,7 @@ def test_practice_and_interview_dual_catalogs(monkeypatch):
     with main._SUBMIT_RATE_LOCK:
         main._SUBMIT_RATE_BUCKETS.clear()
     monkeypatch.setattr(
-        main,
-        "verify_supabase_token",
+        core.auth, "verify_supabase_token",
         lambda token: {"id": "00000000-0000-0000-0000-000000000088", "username": "InterviewTester"},
     )
     auth_headers = {"Authorization": "Bearer valid-mock-token"}
@@ -449,11 +447,10 @@ def test_practice_and_interview_dual_catalogs(monkeypatch):
 
     eval_calls = {"count": 0}
     monkeypatch.setattr(
-        main,
-        "evaluate_patch",
+        routers.execution, "evaluate_patch",
         lambda **kwargs: eval_calls.__setitem__("count", eval_calls["count"] + 1) or {"passed": True, "message": "All Passed"},
     )
-    monkeypatch.setattr(main, "record_user_solve", lambda **kwargs: {"score": 100, "points_earned": 100})
+    monkeypatch.setattr(routers.execution, "record_user_solve", lambda **kwargs: {"score": 100, "points_earned": 100})
 
     # Submitting Practice #1 code against Interview #1 must be rejected as rewrite_detected
     wrong_catalog = client.post(
@@ -545,8 +542,7 @@ def test_profile_me_update_validation_and_email_lock(monkeypatch, tmp_path):
     uid = "00000000-0000-0000-0000-000000000123"
     verified_email = "google.user@gmail.com"
     monkeypatch.setattr(
-        main,
-        "verify_supabase_token",
+        core.auth, "verify_supabase_token",
         lambda token: {"id": uid, "username": "Google User", "email": verified_email},
     )
     auth_headers = {"Authorization": "Bearer valid-google-token"}
