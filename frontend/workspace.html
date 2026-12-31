@@ -366,13 +366,13 @@
           </div>
 
           <div class="flex flex-col items-center justify-center py-0">
-            <div class="relative w-32 h-32 sm:w-36 sm:h-36 flex items-center justify-center">
+            <div class="relative w-[172px] h-[172px] sm:w-[180px] sm:h-[180px] flex items-center justify-center">
               <div
                 id="complexity-circle-glow"
                 class="absolute inset-3 rounded-full blur-xl opacity-35 transition-colors duration-500 bg-emerald-500"
               ></div>
               <svg
-                class="w-32 h-32 sm:w-36 sm:h-36 -rotate-90 relative z-10"
+                class="w-[172px] h-[172px] sm:w-[180px] sm:h-[180px] -rotate-90 relative z-10"
                 viewBox="0 0 180 180"
               >
                 <defs>
@@ -429,22 +429,22 @@
                 />
               </svg>
               <div
-                class="absolute inset-0 z-20 flex flex-col items-center justify-center text-center px-3"
+                class="absolute inset-0 z-20 flex flex-col items-center justify-center gap-1.5 text-center p-[18px]"
               >
                 <span
-                  class="text-[8.5px] font-mono uppercase tracking-[0.14em] text-zinc-400"
+                  class="text-[9px] font-mono uppercase tracking-[0.09em] text-zinc-400 leading-none whitespace-nowrap"
                 >
                   Time Complexity
                 </span>
                 <span
                   id="complexity-big-o"
-                  class="complexity-badge-pop text-xl sm:text-[22px] font-bold font-mono text-white tracking-tight mt-0.5"
+                  class="complexity-badge-pop complexity-big-o-text font-bold font-mono text-white tracking-tight leading-tight whitespace-nowrap"
                 >
                   O(N)
                 </span>
                 <span
                   id="complexity-rating-pill"
-                  class="mt-0.5 px-2 py-0.5 rounded-full text-[9.5px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
+                  class="px-2.5 py-0.5 rounded-full text-[9.5px] font-semibold leading-none whitespace-nowrap bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
                 >
                   Linear · Fast
                 </span>

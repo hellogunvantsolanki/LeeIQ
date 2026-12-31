@@ -1157,12 +1157,18 @@ function showSolveComplexityPop(payload) {
   }
 
   const bigOEl = document.getElementById("complexity-big-o");
-  if (bigOEl) bigOEl.textContent = analysis.bigO;
+  if (bigOEl) {
+    bigOEl.textContent = analysis.bigO;
+    bigOEl.classList.toggle(
+      "complexity-big-o-compact",
+      String(analysis.bigO || "").trim().length > 6,
+    );
+  }
 
   const ratingEl = document.getElementById("complexity-rating-pill");
   if (ratingEl) {
     ratingEl.textContent = analysis.rating;
-    ratingEl.className = `mt-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${analysis.pillClass}`;
+    ratingEl.className = `px-2.5 py-0.5 rounded-full text-[9.5px] font-semibold leading-none whitespace-nowrap border ${analysis.pillClass}`;
   }
 
   const expEl = document.getElementById("complexity-explanation");

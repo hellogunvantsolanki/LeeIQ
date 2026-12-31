@@ -534,6 +534,24 @@ html.lintiq-day #solve-complexity-pop svg text {
   fill: #475569 !important;
 }
 
+html.lintiq-day #complexity-ring-track {
+  fill: rgba(248, 250, 252, 0.96) !important;
+  stroke: rgba(15, 23, 42, 0.12) !important;
+}
+
+html.lintiq-day .complexity-ring-orbit {
+  stroke: rgba(15, 23, 42, 0.14) !important;
+}
+
+#complexity-big-o.complexity-big-o-text {
+  font-size: clamp(1.05rem, 1.4vw, 1.3rem);
+  white-space: nowrap;
+}
+
+#complexity-big-o.complexity-big-o-compact {
+  font-size: clamp(0.88rem, 1.1vw, 1.05rem);
+}
+
 html.lintiq-day .bg-zinc-800,
 html.lintiq-day .bg-zinc-900,
 html.lintiq-day #btn-copy-diff-card {
