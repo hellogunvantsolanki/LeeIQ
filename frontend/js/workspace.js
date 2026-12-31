@@ -4083,6 +4083,11 @@ async function submitPatch() {
         result.is_ai_problem ||
         Number(currentProblem.id) >= 100000,
       );
+      const grade = pm ? pm.grade : "Refactor";
+      const runtimeMs = pm?.runtime_ms ?? result.runtime_ms ?? 0;
+      const pointsEarned = Number(
+        result.xp_awarded ?? result.profile?.points_earned ?? 0,
+      );
 
       if (isAiUnrankedPass) {
         if (result.profile) {
@@ -4121,17 +4126,12 @@ async function submitPatch() {
           renderDrawerRows(getFilteredDrawerList());
           renderProblemSequence();
         }
-        const grade = pm ? pm.grade : "Refactor";
-        const runtimeMs = pm ? pm.runtime_ms : result.runtime_ms || null;
 
         const solvedMap = getSolvedMap();
         const pidKey = String(currentProblem.id);
         const prevRecord = solvedMap[pidKey];
 
-        let pointsEarned = Number(
-          result.xp_awarded ?? result.profile?.points_earned ?? 0,
-        );
-        let solveNote =
+        const solveNote =
           result.already_solved || result.profile?.already_solved
             ? " (Already solved — 0 duplicate XP)"
             : "";
