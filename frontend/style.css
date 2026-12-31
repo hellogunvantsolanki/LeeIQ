@@ -184,6 +184,91 @@ html.lintiq-day #workspace-editor-card .bg-surface-card {
   background-color: rgba(15, 23, 42, 0.05) !important;
 }
 
+/* Comprehensive Light Mode overrides for remaining hardcoded dark surfaces */
+html.lintiq-day .bg-\[\#090b0f\],
+html.lintiq-day .bg-\[\#0d1117\],
+html.lintiq-day .bg-\[\#0d1118\],
+html.lintiq-day .bg-\[\#0a0d14\],
+html.lintiq-day .bg-\[\#0b0e16\],
+html.lintiq-day .bg-\[\#10131a\],
+html.lintiq-day .bg-\[\#141822\] {
+  background-color: #f8fafc !important;
+  color: #0f172a !important;
+}
+
+html.lintiq-day .bg-\[\#07090d\] {
+  background-color: #f8fafc !important;
+  border-color: rgba(15, 23, 42, 0.1) !important;
+}
+
+html.lintiq-day #interview-lock-overlay {
+  background-color: rgba(248, 250, 252, 0.92) !important;
+}
+
+html.lintiq-day #interview-lock-overlay > div,
+html.lintiq-day .bg-\[\#111622\]\/95 {
+  background-color: #ffffff !important;
+  border-color: rgba(217, 119, 6, 0.32) !important;
+  box-shadow: 0 20px 50px -15px rgba(15, 23, 42, 0.18) !important;
+}
+
+html.lintiq-day #auth-modal .bg-\[\#0d121b\]\/75,
+html.lintiq-day #settings-modal .bg-\[\#0d121b\]\/75,
+html.lintiq-day #problem-list-drawer aside {
+  background-color: rgba(255, 255, 255, 0.94) !important;
+  border-color: rgba(15, 23, 42, 0.14) !important;
+}
+
+html.lintiq-day input.bg-\[\#090b0f\],
+html.lintiq-day textarea.bg-\[\#090b0f\],
+html.lintiq-day select.bg-\[\#090b0f\],
+html.lintiq-day input.bg-surface,
+html.lintiq-day select.bg-surface,
+html.lintiq-day textarea.bg-surface {
+  background-color: #ffffff !important;
+  border-color: rgba(15, 23, 42, 0.18) !important;
+  color: #0f172a !important;
+}
+
+html.lintiq-day select option {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+}
+
+html.lintiq-day .border-zinc-800,
+html.lintiq-day .border-zinc-800\/60,
+html.lintiq-day .border-zinc-800\/80,
+html.lintiq-day .border-zinc-800\/90,
+html.lintiq-day .border-zinc-700,
+html.lintiq-day .border-zinc-700\/70,
+html.lintiq-day .border-zinc-700\/80 {
+  border-color: rgba(15, 23, 42, 0.12) !important;
+}
+
+html.lintiq-day #status-tag {
+  border: 1px solid rgba(15, 23, 42, 0.12);
+}
+
+html.lintiq-day #share-patch-btn {
+  border: 1px solid rgba(15, 23, 42, 0.14) !important;
+  color: #334155 !important;
+}
+
+html.lintiq-day #share-patch-btn:not(:disabled) {
+  background-color: #ecfdf5 !important;
+  border-color: rgba(5, 150, 105, 0.35) !important;
+  color: #065f46 !important;
+}
+
+html.lintiq-day #share-patch-btn:not(:disabled):hover {
+  background-color: #d1fae5 !important;
+}
+
+html.lintiq-day #problem-examples-list > div {
+  background-color: #f8fafc !important;
+  border-color: rgba(15, 23, 42, 0.12) !important;
+}
+
 html.lintiq-day .text-white,
 html.lintiq-day .text-zinc-100,
 html.lintiq-day .text-gray-100,
@@ -566,13 +651,10 @@ kbd,
 
 #editor-container {
   height: 420px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 0.75rem;
+  border: none;
+  border-radius: 0;
   overflow: hidden;
-  background-color: rgba(16, 19, 26, 0.78);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  box-shadow: 0 12px 40px -12px rgba(0, 0, 0, 0.65);
+  background-color: #0a0d14;
 }
 
 .no-scrollbar::-webkit-scrollbar {

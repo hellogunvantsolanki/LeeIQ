@@ -1947,11 +1947,29 @@ function toggleCustomInput(forceOpen = null) {
   if (caret) caret.textContent = shouldOpen ? "▾" : "▸";
 }
 
+function clearStaleEmptyTestcaseMessage() {
+  const consoleEl = document.getElementById("console-output");
+  const statusTag = document.getElementById("status-tag");
+  if (
+    consoleEl &&
+    (consoleEl.textContent || "").includes("Testcase is empty.")
+  ) {
+    consoleEl.textContent = "Sample input loaded. Click Test Run to execute.";
+    if (statusTag && statusTag.textContent === "Empty Testcase") {
+      setSandboxStatusTag(
+        "Ready",
+        "text-[10px] font-mono bg-zinc-700/60 text-zinc-300 px-1.5 py-0.2 rounded",
+      );
+    }
+  }
+}
+
 function fillSampleInput() {
   const inputEl = document.getElementById("custom-stdin");
   if (!inputEl) return;
   inputEl.value = getSampleInput();
   updateStdinBadge();
+  clearStaleEmptyTestcaseMessage();
   toggleCustomInput(true);
 }
 
@@ -3412,6 +3430,7 @@ window.useExampleTestCase = function (idx) {
   if (stdinEl) {
     stdinEl.value = String(tc.input ?? "");
     updateStdinBadge();
+    clearStaleEmptyTestcaseMessage();
   }
   if (typeof switchTrayTab === "function") switchTrayTab("testcase");
 };
@@ -3776,6 +3795,9 @@ async function runTestCode() {
     "Testing...",
     "text-[10px] font-mono bg-sky-500/15 text-sky-400 px-1.5 py-0.2 rounded",
   );
+  if (consoleEl) {
+    consoleEl.textContent = "Running test case...";
+  }
 
   const slowRunTimer = scheduleSandboxSlowNotice(consoleEl);
 
@@ -3952,6 +3974,9 @@ async function submitPatch() {
     "Running...",
     "text-[10px] font-mono bg-amber-500/15 text-amber-400 px-1.5 py-0.2 rounded",
   );
+  if (consoleEl) {
+    consoleEl.textContent = "Grading submission...";
+  }
 
   const slowSubmitTimer = scheduleSandboxSlowNotice(consoleEl);
 
