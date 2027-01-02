@@ -80,10 +80,10 @@ def test_submit_patch_rate_limit_429(monkeypatch):
         core.auth, "verify_supabase_token",
         lambda token: {"id": "00000000-0000-0000-0000-000000000001", "username": "Tester"},
     )
-    monkeypatch.setattr(
-        routers.execution, "evaluate_patch",
-        lambda **kwargs: {"passed": False, "message": "Stubbed evaluation"},
-    )
+    async def _stub_fail(**kwargs):
+        return {"passed": False, "message": "Stubbed evaluation"}
+
+    monkeypatch.setattr(routers.execution, "evaluate_patch_async", _stub_fail)
 
     headers = {"Authorization": "Bearer test-token"}
     payload = {
@@ -332,11 +332,11 @@ def test_submit_patch_rejects_full_rewrite_even_with_correct_output(monkeypatch)
     )
     eval_called = {"count": 0}
 
-    def _stub_eval(**kwargs):
+    async def _stub_eval(**kwargs):
         eval_called["count"] += 1
         return {"passed": True, "message": "All Passed"}
 
-    monkeypatch.setattr(routers.execution, "evaluate_patch", _stub_eval)
+    monkeypatch.setattr(routers.execution, "evaluate_patch_async", _stub_eval)
     monkeypatch.setattr(routers.execution, "record_user_solve", lambda **kwargs: {"score": 999, "points_earned": 100})
 
     # Complete rewrite producing exact output for problem 1
@@ -446,10 +446,11 @@ def test_practice_and_interview_dual_catalogs(monkeypatch):
         assert tok.type != tokenize.COMMENT, f"Interview problem #1 leaked comment: {tok.string}"
 
     eval_calls = {"count": 0}
-    monkeypatch.setattr(
-        routers.execution, "evaluate_patch",
-        lambda **kwargs: eval_calls.__setitem__("count", eval_calls["count"] + 1) or {"passed": True, "message": "All Passed"},
-    )
+    async def _stub_count_pass(**kwargs):
+        eval_calls["count"] += 1
+        return {"passed": True, "message": "All Passed"}
+
+    monkeypatch.setattr(routers.execution, "evaluate_patch_async", _stub_count_pass)
     monkeypatch.setattr(routers.execution, "record_user_solve", lambda **kwargs: {"score": 100, "points_earned": 100})
 
     # Submitting Practice #1 code against Interview #1 must be rejected as rewrite_detected

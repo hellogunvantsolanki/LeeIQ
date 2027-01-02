@@ -54,7 +54,7 @@ from core.state import (
 from ai_generator import GeminiQuotaExhaustedError
 from database import init_db, validate_production_supabase_env
 from routers import ai_sandbox, catalog, execution, health, profiles
-from runner import SandboxUnavailableError
+from runner import SandboxUnavailableError, close_async_sandbox_client
 
 init_sentry()
 logger = logging.getLogger(__name__)
@@ -67,7 +67,10 @@ async def lifespan(app: FastAPI):
     validate_production_supabase_env()
     init_db()
     ensure_db_indexes()
-    yield
+    try:
+        yield
+    finally:
+        await close_async_sandbox_client()
 
 
 app = FastAPI(
@@ -88,6 +91,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "Accept", "Origin", "X-Requested-With"],
+    expose_headers=["Retry-After"],
 )
 
 

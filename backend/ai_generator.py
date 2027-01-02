@@ -183,8 +183,13 @@ def _strip_spoiler_comments(code: str) -> str:
 
 def _save_to_sqlite_fallback(problem: Dict[str, Any]) -> int:
     """Local dev fallback if SUPABASE_SERVICE_ROLE_KEY is not configured yet."""
+    conn: Optional[sqlite3.Connection] = None
     try:
-        conn = sqlite3.connect(DB_PATH, timeout=10.0)
+        conn = sqlite3.connect(DB_PATH, timeout=5.0)
+        conn.execute("PRAGMA busy_timeout=5000;")
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA synchronous=NORMAL;")
+        conn.execute("PRAGMA cache_size=-16000;")
         cur = conn.cursor()
         cur.execute("""
             INSERT INTO problems (title, description, difficulty, category, tags, language, buggy_code, test_cases, hint)
@@ -202,11 +207,13 @@ def _save_to_sqlite_fallback(problem: Dict[str, Any]) -> int:
         ))
         row_id = int(cur.lastrowid)
         conn.commit()
-        conn.close()
         return row_id
     except Exception as exc:
         logger.warning("SQLite fallback insert failed: %s", exc)
         return random.randint(50000, 99999)
+    finally:
+        if conn is not None:
+            conn.close()
 
 
 def _call_gemini_api(

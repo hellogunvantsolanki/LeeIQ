@@ -80,10 +80,10 @@ def test_slow_supabase_does_not_block_health_on_sync_and_async_routes(tmp_path, 
                 return {"score": 150, "streak": 1, "max_streak": 1, "solves": 1, "points_earned": 150}
 
             monkeypatch.setattr(routers.execution, "record_user_solve", slow_solve_persist)
-            monkeypatch.setattr(
-                routers.execution, "evaluate_patch",
-                lambda **kwargs: {"passed": True, "message": "All Passed", "patch_metrics": {"grade": "Surgical", "multiplier": 1.0}},
-            )
+            async def _stub_conc_pass(**kwargs):
+                return {"passed": True, "message": "All Passed", "patch_metrics": {"grade": "Surgical", "multiplier": 1.0}}
+
+            monkeypatch.setattr(routers.execution, "evaluate_patch_async", _stub_conc_pass)
             p1_starter = prob_res.json()["buggy_code"]
             edited = p1_starter.replace("\n", " \n", 1) if "\n" in p1_starter else p1_starter + " "
 

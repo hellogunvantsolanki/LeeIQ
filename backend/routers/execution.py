@@ -5,12 +5,12 @@ from typing import Any, Dict, List, Optional, Tuple
 from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 
-from core.auth import _require_verified_user
+from core.auth import _get_optional_verified_user, _require_verified_user
 from core.config import (
     _RUN_MAX_PER_MIN,
-    _RUN_MIN_INTERVAL_SEC,
     _SUBMIT_MAX_PER_MIN,
-    _SUBMIT_MIN_INTERVAL_SEC,
+    _get_run_cooldown_sec,
+    _get_submit_cooldown_sec,
 )
 from core.problems import _get_daily_window_ist, _has_solved_daily_today
 from core.rate_limit import _check_bucket_rate_limit, _get_client_ip
@@ -43,6 +43,7 @@ from runner import (
     _resolve_language_config,
     capture_service_exception,
     evaluate_patch,
+    evaluate_patch_async,
     normalize_language_key,
     run_custom_code,
     strip_language_comments,
@@ -84,16 +85,28 @@ def _resolve_problem_starter_and_cache(
 @router.post("/run-code")
 @router.post("/run")
 @router.post("/api/run")
-async def run_code(payload: RunCodeRequest, request: Request):
+async def run_code(
+    payload: RunCodeRequest,
+    request: Request,
+    authorization: Optional[str] = Header(None, alias="Authorization"),
+):
     """
     Safe Test Run sandbox: executes user code with custom stdin inside the multi-runtime sandbox.
+    Rate-limited per authenticated user ID (or client IP for guests) via RUN_COOLDOWN_SEC.
     Never modifies streaks or writes to Supabase.
     """
+    client_ip = _get_client_ip(request)
+    actor_key = f"ip:{client_ip}"
+    if authorization:
+        verified_user, _ = await run_in_threadpool(_get_optional_verified_user, authorization)
+        if verified_user and verified_user.get("id"):
+            actor_key = f"u:{verified_user['id']}"
+
     _check_bucket_rate_limit(
         lock=_RUN_RATE_LOCK,
         buckets=_RUN_RATE_BUCKETS,
-        client_ip=_get_client_ip(request),
-        min_interval=_RUN_MIN_INTERVAL_SEC,
+        client_ip=actor_key,
+        min_interval=_get_run_cooldown_sec(),
         max_per_min=_RUN_MAX_PER_MIN,
         wait_msg="Please wait a moment before running another test.",
         cap_msg="Test Run rate limit reached (25/min). Wait a few seconds and try again.",
@@ -139,16 +152,11 @@ async def run_code(payload: RunCodeRequest, request: Request):
 
 
 def _prepare_submit_context(
-    authorization: Optional[str],
     problem_id: int,
     submit_mode: str,
     canonical_lang: str,
-) -> Tuple[str, str, str, Any, Optional[str], Optional[str]]:
-    """Verifies JWT and resolves problem tests/starter/cached translation in a worker thread."""
-    verified_user, verified_token = _require_verified_user(authorization)
-    verified_uid = verified_user["id"]
-    verified_name = verified_user.get("username") or "Engineer"
-
+) -> Tuple[Any, Optional[str], Optional[str]]:
+    """Resolves problem tests/starter/cached translation in a worker thread."""
     starter_code, test_cases, translated_starter = _resolve_problem_starter_and_cache(
         problem_id=problem_id,
         mode=submit_mode,
@@ -157,7 +165,7 @@ def _prepare_submit_context(
     if not test_cases:
         raise HTTPException(status_code=404, detail="Problem test cases not found on server.")
 
-    return verified_uid, verified_name, verified_token, test_cases, starter_code, translated_starter
+    return test_cases, starter_code, translated_starter
 
 
 def _safe_record_submission_log(**kwargs: Any) -> None:
@@ -469,20 +477,54 @@ async def submit_patch(
 ):
     """
     Hardened patch judge:
-    - Rate-limited per IP (2.0s min interval, 15/min cap).
+    - Rate-limited per authenticated user ID (fallback: client IP) via SUBMIT_COOLDOWN_SEC (4.0s default, 15/min cap).
     - Never trusts client-supplied user_id, test_cases, elapsed_seconds, time_taken, or passed flags.
     - Enforces server-side timed sessions for Interview mode and idempotent XP per (user_id, mode, problem_id).
     """
     client_ip = _get_client_ip(request)
+    submit_cooldown = _get_submit_cooldown_sec()
+    submit_wait_msg = "Please wait a moment before submitting again."
+    submit_cap_msg = "Submission rate limit reached (15/min). Wait a moment and try again."
+
+    # Resolve verified caller first (fast in-memory cache hit for active users) so NAT peers
+    # have independent cooldowns; fall back to client IP when unauthenticated or token invalid.
+    verified_user: Optional[Dict[str, Any]] = None
+    verified_token: Optional[str] = None
+    if authorization:
+        try:
+            verified_user, verified_token = await run_in_threadpool(
+                _require_verified_user,
+                authorization,
+            )
+        except HTTPException as exc:
+            if exc.status_code == 401:
+                _check_bucket_rate_limit(
+                    lock=_SUBMIT_RATE_LOCK,
+                    buckets=_SUBMIT_RATE_BUCKETS,
+                    client_ip=f"ip:{client_ip}",
+                    min_interval=submit_cooldown,
+                    max_per_min=_SUBMIT_MAX_PER_MIN,
+                    wait_msg=submit_wait_msg,
+                    cap_msg=submit_cap_msg,
+                )
+            raise
+
+    actor_key = f"u:{verified_user['id']}" if (verified_user and verified_user.get("id")) else f"ip:{client_ip}"
     _check_bucket_rate_limit(
         lock=_SUBMIT_RATE_LOCK,
         buckets=_SUBMIT_RATE_BUCKETS,
-        client_ip=client_ip,
-        min_interval=_SUBMIT_MIN_INTERVAL_SEC,
+        client_ip=actor_key,
+        min_interval=submit_cooldown,
         max_per_min=_SUBMIT_MAX_PER_MIN,
-        wait_msg="Please wait a couple seconds before submitting another patch.",
-        cap_msg="Submission rate limit reached (15/min). Wait a moment and try again.",
+        wait_msg=submit_wait_msg,
+        cap_msg=submit_cap_msg,
     )
+
+    if not verified_user or not verified_token:
+        raise HTTPException(status_code=401, detail="Missing access token.")
+
+    verified_uid = verified_user["id"]
+    verified_name = verified_user.get("username") or "Engineer"
 
     if not payload.problem_id:
         raise HTTPException(status_code=400, detail="Missing problem_id.")
@@ -495,15 +537,11 @@ async def submit_patch(
         raise HTTPException(status_code=400, detail=str(exc))
 
     (
-        verified_uid,
-        verified_name,
-        verified_token,
         test_cases,
         starter_code,
         translated_starter,
     ) = await run_in_threadpool(
         _prepare_submit_context,
-        authorization,
         payload.problem_id,
         submit_mode,
         canonical_lang,
@@ -554,8 +592,7 @@ async def submit_patch(
     cleaned_starter = strip_language_comments(starter_code, canonical_lang) if isinstance(starter_code, str) else starter_code
 
     try:
-        result = await run_in_threadpool(
-            evaluate_patch,
+        result = await evaluate_patch_async(
             user_code=payload.user_code,
             test_cases=test_cases,
             language=canonical_lang,

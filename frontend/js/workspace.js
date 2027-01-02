@@ -3710,6 +3710,40 @@ function showSandboxBusyMessage(
   }
 }
 
+async function readRateLimitError(res, fallbackMsg) {
+  if (!res || res.status !== 429) return null;
+  let payload = null;
+  try {
+    payload = await res.clone().json();
+  } catch (_) {
+    payload = null;
+  }
+  const rawRetry = res.headers?.get("Retry-After");
+  const parsedRetry = rawRetry ? Number.parseFloat(rawRetry) : NaN;
+  const retryAfterSec =
+    Number.isFinite(parsedRetry) && parsedRetry > 0
+      ? Math.min(60, Math.ceil(parsedRetry))
+      : null;
+  return {
+    message:
+      payload?.detail ||
+      payload?.message ||
+      fallbackMsg ||
+      "Please wait a moment before trying again.",
+    retryAfterSec,
+  };
+}
+
+function showRateLimitNotice(consoleEl, message) {
+  setSandboxStatusTag(
+    "Cooldown",
+    "text-[10px] font-mono bg-amber-500/15 text-amber-400 px-1.5 py-0.2 rounded",
+  );
+  if (consoleEl) {
+    consoleEl.textContent = `⏳ ${message}`;
+  }
+}
+
 function isTransientNetworkError(err) {
   if (!err) return false;
   if (err.name === "TypeError" || err.name === "AbortError") return true;
@@ -3810,9 +3844,13 @@ async function runTestCode() {
   }
 
   try {
+    const runHeaders = { "Content-Type": "application/json" };
+    if (currentSession?.access_token) {
+      runHeaders["Authorization"] = `Bearer ${currentSession.access_token}`;
+    }
     const res = await fetch(`${API}/run-code`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: runHeaders,
       body: JSON.stringify({
         problem_id: currentProblem.id,
         user_code: userCode,
@@ -3821,6 +3859,21 @@ async function runTestCode() {
         mode: getWorkspaceMode(),
       }),
     });
+
+    const rateLimitPayload = await readRateLimitError(
+      res,
+      "Please wait a moment before running another test.",
+    );
+    if (rateLimitPayload) {
+      if (rateLimitPayload.retryAfterSec) {
+        testRunCooldownUntil = Math.max(
+          testRunCooldownUntil,
+          Date.now() + rateLimitPayload.retryAfterSec * 1000,
+        );
+      }
+      showRateLimitNotice(consoleEl, rateLimitPayload.message);
+      return;
+    }
 
     const busyPayload = await readSandboxBusyError(res);
     if (busyPayload) {
@@ -3966,8 +4019,10 @@ async function submitPatch() {
   hideCopyDiffButton();
   document.getElementById("console-action-bar")?.classList.add("hidden");
   document.getElementById("btn-console-signin")?.classList.add("hidden");
-  submitBtn.disabled = true;
-  submitBtn.textContent = "Judging...";
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.textContent = "Judging...";
+  }
   if (testBtn) testBtn.disabled = true;
 
   setSandboxStatusTag(
@@ -4033,6 +4088,15 @@ async function submitPatch() {
     }
 
     clearPendingRestoreDraft();
+
+    const rateLimitPayload = await readRateLimitError(
+      res,
+      "Please wait a moment before submitting again.",
+    );
+    if (rateLimitPayload) {
+      showRateLimitNotice(consoleEl, rateLimitPayload.message);
+      return;
+    }
 
     const busyPayload = await readSandboxBusyError(res);
     if (busyPayload) {
@@ -4319,8 +4383,10 @@ async function submitPatch() {
     clearTimeout(slowSubmitTimer);
     isSubmitting = false;
     isExecutionBusy = false;
-    submitBtn.disabled = false;
-    submitBtn.textContent = "Submit Patch";
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.textContent = "Submit Patch";
+    }
     if (testBtn) testBtn.disabled = false;
   }
 }

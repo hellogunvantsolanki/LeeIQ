@@ -42,14 +42,14 @@ def test_reconciles_drifted_zero_score_across_all_endpoints_and_solves(tmp_path,
         core.auth, "verify_supabase_token",
         lambda tok: {"id": uid, "username": "DriftedHunter"},
     )
-    monkeypatch.setattr(
-        routers.execution, "evaluate_patch",
-        lambda **kwargs: {
+    async def _stub_xp1(**kwargs):
+        return {
             "passed": True,
             "message": "All Passed",
             "patch_metrics": {"grade": "Surgical", "multiplier": 1.2, "runtime_ms": 9},
-        },
-    )
+        }
+
+    monkeypatch.setattr(routers.execution, "evaluate_patch_async", _stub_xp1)
 
     # Seed drifted state: user_profiles.score=0 while 4 distinct solves exist
     # (3 with best_points in user_solves + 1 legacy solve with best_points=0 & +132 xp in user_submissions + duplicate pass log)
@@ -324,14 +324,14 @@ def test_stale_solve_timer_capped_and_active_seconds_anti_cheat(tmp_path, monkey
         core.auth, "verify_supabase_token",
         lambda tok: {"id": uid, "username": "TimerCapTester"},
     )
-    monkeypatch.setattr(
-        routers.execution, "evaluate_patch",
-        lambda **kwargs: {
+    async def _stub_xp2(**kwargs):
+        return {
             "passed": True,
             "message": "All Passed",
             "patch_metrics": {"grade": "Refactor", "multiplier": 1.0, "runtime_ms": 8},
-        },
-    )
+        }
+
+    monkeypatch.setattr(routers.execution, "evaluate_patch_async", _stub_xp2)
 
     prob1 = client.get("/problems/1?mode=practice").json()
     fixed = prob1["buggy_code"].replace("range(1, n)", "range(1, n + 1)")
@@ -406,14 +406,14 @@ def test_username_uniqueness_persistence_and_cross_view_sync(tmp_path, monkeypat
         return None
 
     monkeypatch.setattr(core.auth, "verify_supabase_token", fake_verify)
-    monkeypatch.setattr(
-        routers.execution, "evaluate_patch",
-        lambda **kwargs: {
+    async def _stub_xp3(**kwargs):
+        return {
             "passed": True,
             "message": "All Passed",
             "patch_metrics": {"grade": "Clean", "multiplier": 1.0, "runtime_ms": 5},
-        },
-    )
+        }
+
+    monkeypatch.setattr(routers.execution, "evaluate_patch_async", _stub_xp3)
 
     headers_a = {"Authorization": "Bearer tok-a"}
     headers_b = {"Authorization": "Bearer tok-b"}

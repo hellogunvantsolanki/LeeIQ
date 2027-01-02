@@ -1,6 +1,7 @@
 from collections import deque
 from datetime import datetime, timezone
 import ipaddress
+import math
 import threading
 import time
 from typing import Deque, Dict, Optional, Tuple
@@ -96,6 +97,11 @@ def _get_client_ip(request: Request) -> str:
     return (client_host or "unknown").strip()[:64] or "unknown"
 
 
+_BUCKET_PRUNE_INTERVAL_SEC = 60.0
+_BUCKET_PRUNE_SOFT_LIMIT = 1000
+_BUCKET_LAST_PRUNED: Dict[int, float] = {}
+
+
 def _check_bucket_rate_limit(
     lock: threading.Lock,
     buckets: Dict[str, Deque[float]],
@@ -105,22 +111,41 @@ def _check_bucket_rate_limit(
     wait_msg: str,
     cap_msg: str,
 ) -> None:
+    """
+    Enforces a sliding-window per-minute cap and minimum cooldown interval per actor key
+    (authenticated `u:<user_id>` or fallback `ip:<client_ip>`).
+    Periodically prunes expired entries so memory stays bounded under sustained traffic.
+    """
     now = time.monotonic()
+    bucket_id = id(buckets)
+    stale_after = max(120.0, min_interval * 2.0)
     with lock:
-        if len(buckets) > 5000:
-            stale = [ip for ip, dq in buckets.items() if not dq or (now - dq[-1]) > 120]
-            for ip in stale:
-                buckets.pop(ip, None)
+        last_pruned = _BUCKET_LAST_PRUNED.get(bucket_id, 0.0)
+        if len(buckets) > _BUCKET_PRUNE_SOFT_LIMIT or (now - last_pruned) >= _BUCKET_PRUNE_INTERVAL_SEC:
+            stale = [key for key, dq in buckets.items() if not dq or (now - dq[-1]) > stale_after]
+            for key in stale:
+                buckets.pop(key, None)
+            _BUCKET_LAST_PRUNED[bucket_id] = now
 
         bucket = buckets.setdefault(client_ip, deque())
         while bucket and (now - bucket[0]) > 60.0:
             bucket.popleft()
 
-        if bucket and (now - bucket[-1]) < min_interval:
-            raise HTTPException(status_code=429, detail=wait_msg)
+        if bucket and min_interval > 0 and (now - bucket[-1]) < min_interval:
+            retry_after = max(1, math.ceil(min_interval - (now - bucket[-1])))
+            raise HTTPException(
+                status_code=429,
+                detail=wait_msg,
+                headers={"Retry-After": str(retry_after)},
+            )
 
         if len(bucket) >= max_per_min:
-            raise HTTPException(status_code=429, detail=cap_msg)
+            retry_after = max(1, math.ceil(60.0 - (now - bucket[0])))
+            raise HTTPException(
+                status_code=429,
+                detail=cap_msg,
+                headers={"Retry-After": str(retry_after)},
+            )
 
         bucket.append(now)
 

@@ -41,6 +41,8 @@ _LANG_VARIANTS_INIT_LOCK = threading.Lock()
 _LANG_VARIANTS_WAL_INITIALIZED_PATHS: Set[str] = set()
 _RUNTIME_INIT_LOCK = threading.Lock()
 _RUNTIME_WAL_INITIALIZED_PATHS: Set[str] = set()
+_CATALOG_PRAGMA_LOCK = threading.Lock()
+_CATALOG_WAL_INITIALIZED_PATHS: Set[str] = set()
 _SUPABASE_TRANSLATIONS_DISABLED = False
 _SUPABASE_SUBMISSIONS_DISABLED = False
 _SUPABASE_SESSIONS_DISABLED = False
@@ -440,8 +442,14 @@ def get_runtime_connection() -> sqlite3.Connection:
     resolved_key = str(db_path.resolve())
     if resolved_key not in _RUNTIME_WAL_INITIALIZED_PATHS:
         ensure_runtime_db()
-    conn = sqlite3.connect(db_path, timeout=10.0)
-    conn.execute("PRAGMA busy_timeout=10000;")
+    conn = sqlite3.connect(db_path, timeout=5.0)
+    try:
+        conn.execute("PRAGMA busy_timeout=5000;")
+        conn.execute("PRAGMA synchronous=NORMAL;")
+        conn.execute("PRAGMA cache_size=-16000;")
+    except Exception:
+        conn.close()
+        raise
     return conn
 
 
@@ -452,11 +460,12 @@ def ensure_runtime_db() -> None:
     with _RUNTIME_INIT_LOCK:
         if resolved_key in _RUNTIME_WAL_INITIALIZED_PATHS:
             return
-        conn = sqlite3.connect(db_path, timeout=10.0)
+        conn = sqlite3.connect(db_path, timeout=5.0)
         try:
-            conn.execute("PRAGMA busy_timeout=10000;")
+            conn.execute("PRAGMA busy_timeout=5000;")
             conn.execute("PRAGMA journal_mode=WAL;")
             conn.execute("PRAGMA synchronous=NORMAL;")
+            conn.execute("PRAGMA cache_size=-16000;")
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS user_profiles (
                     id TEXT PRIMARY KEY,
@@ -723,12 +732,57 @@ def ensure_runtime_db() -> None:
             conn.close()
 
 
+def _apply_catalog_wal_if_writable(db_path: Path) -> None:
+    """Enables WAL mode and concurrency PRAGMAs on a catalog DB when it is writable.
+
+    In locked-down production containers where catalog DBs are mounted/chmodded read-only
+    (e.g., 444 root:root), WAL mode cannot be toggled at runtime and is skipped cleanly.
+    """
+    resolved_key = str(db_path.resolve())
+    if resolved_key in _CATALOG_WAL_INITIALIZED_PATHS or not db_path.exists():
+        return
+    with _CATALOG_PRAGMA_LOCK:
+        if resolved_key in _CATALOG_WAL_INITIALIZED_PATHS:
+            return
+        if not (os.access(db_path, os.W_OK) and os.access(db_path.parent, os.W_OK)):
+            _CATALOG_WAL_INITIALIZED_PATHS.add(resolved_key)
+            return
+        conn: Optional[sqlite3.Connection] = None
+        try:
+            conn = sqlite3.connect(db_path, timeout=5.0)
+            conn.execute("PRAGMA busy_timeout=5000;")
+            conn.execute("PRAGMA journal_mode=WAL;")
+            conn.execute("PRAGMA synchronous=NORMAL;")
+            conn.execute("PRAGMA cache_size=-16000;")
+        except sqlite3.OperationalError as exc:
+            logger.info("Skipping WAL pragma on read-only catalog %s: %s", db_path.name, exc)
+        finally:
+            if conn is not None:
+                conn.close()
+            _CATALOG_WAL_INITIALIZED_PATHS.add(resolved_key)
+
+
+def ensure_catalog_concurrency_pragmas() -> None:
+    """Configures WAL, busy_timeout, synchronous=NORMAL, and 16 MB cache on catalog DBs at startup."""
+    for catalog_mode in VALID_MODES:
+        _apply_catalog_wal_if_writable(get_problem_db_path(catalog_mode))
+
+
 def get_catalog_connection(mode: Optional[str] = None) -> sqlite3.Connection:
-    """Opens the selected problem catalog SQLite database strictly read-only."""
+    """Opens the selected problem catalog SQLite database strictly read-only with tuned PRAGMAs."""
     db_path = get_problem_db_path(mode)
     if not db_path.exists():
         raise FileNotFoundError(f"Catalog database not found: {db_path}")
-    return sqlite3.connect(f"file:{db_path.resolve().as_posix()}?mode=ro", uri=True, timeout=10.0)
+    _apply_catalog_wal_if_writable(db_path)
+    conn = sqlite3.connect(f"file:{db_path.resolve().as_posix()}?mode=ro", uri=True, timeout=5.0)
+    try:
+        conn.execute("PRAGMA busy_timeout=5000;")
+        conn.execute("PRAGMA synchronous=NORMAL;")
+        conn.execute("PRAGMA cache_size=-16000;")
+    except Exception:
+        conn.close()
+        raise
+    return conn
 
 
 def _supabase_headers(
@@ -4689,17 +4743,23 @@ def finalize_interview_session(
 
 
 def get_language_variants_connection() -> sqlite3.Connection:
-    """Opens language_variants.db with busy_timeout=10000 and WAL mode enabled."""
+    """Opens language_variants.db with busy_timeout=5000, WAL mode, and 16 MB read cache."""
     db_path = Path(LANGUAGE_VARIANTS_DB_PATH)
     resolved_key = str(db_path.resolve())
-    conn = sqlite3.connect(db_path, timeout=10.0)
-    conn.execute("PRAGMA busy_timeout=10000;")
-    if resolved_key not in _LANG_VARIANTS_WAL_INITIALIZED_PATHS:
-        with _LANG_VARIANTS_INIT_LOCK:
-            if resolved_key not in _LANG_VARIANTS_WAL_INITIALIZED_PATHS:
-                conn.execute("PRAGMA journal_mode=WAL;")
-                conn.execute("PRAGMA synchronous=NORMAL;")
-                _LANG_VARIANTS_WAL_INITIALIZED_PATHS.add(resolved_key)
+    conn = sqlite3.connect(db_path, timeout=5.0)
+    try:
+        conn.execute("PRAGMA busy_timeout=5000;")
+        conn.execute("PRAGMA synchronous=NORMAL;")
+        conn.execute("PRAGMA cache_size=-16000;")
+        if resolved_key not in _LANG_VARIANTS_WAL_INITIALIZED_PATHS:
+            with _LANG_VARIANTS_INIT_LOCK:
+                if resolved_key not in _LANG_VARIANTS_WAL_INITIALIZED_PATHS:
+                    conn.execute("PRAGMA journal_mode=WAL;")
+                    conn.execute("PRAGMA synchronous=NORMAL;")
+                    _LANG_VARIANTS_WAL_INITIALIZED_PATHS.add(resolved_key)
+    except Exception:
+        conn.close()
+        raise
     return conn
 
 
@@ -4718,11 +4778,12 @@ def ensure_language_variants_db() -> None:
         ):
             shutil.copy2(_SEED_LANGUAGE_VARIANTS_DB_PATH, target_path)
             logger.info("Seeded %s from %s", target_path, _SEED_LANGUAGE_VARIANTS_DB_PATH)
-        conn = sqlite3.connect(target_path, timeout=10.0)
+        conn = sqlite3.connect(target_path, timeout=5.0)
         try:
-            conn.execute("PRAGMA busy_timeout=10000;")
+            conn.execute("PRAGMA busy_timeout=5000;")
             conn.execute("PRAGMA journal_mode=WAL;")
             conn.execute("PRAGMA synchronous=NORMAL;")
+            conn.execute("PRAGMA cache_size=-16000;")
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS problem_translations (
