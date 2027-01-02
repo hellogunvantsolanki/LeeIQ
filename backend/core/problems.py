@@ -11,6 +11,7 @@ from fastapi import HTTPException
 
 from database import (
     VALID_MODES,
+    ensure_catalog_concurrency_pragmas,
     fetch_user_solve_history,
     get_cached_catalog_snapshot,
     get_interview_time_limit_seconds,
@@ -319,7 +320,8 @@ def _has_solved_daily_today(
 
 
 def ensure_db_indexes() -> None:
-    """Pre-warms read-only catalog caches strictly in memory at startup."""
+    """Configures catalog SQLite concurrency PRAGMAs and pre-warms read-only caches in memory."""
+    ensure_catalog_concurrency_pragmas()
     for catalog_mode in VALID_MODES:
         try:
             get_cached_catalog_snapshot(catalog_mode)

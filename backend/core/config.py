@@ -26,8 +26,8 @@ DB_PATH = "problems.db"
 _IGNORED_SENTRY_HTTP_STATUSES = frozenset((400, 401, 403, 404, 422))
 _SENSITIVE_HEADER_KEYS = frozenset(("authorization", "cookie", "x-api-key", "x-goog-api-key"))
 
-# Rate-limit & quota constants
-_RUN_MIN_INTERVAL_SEC = 1.2
+# Rate-limit & quota constants (defaults; live execution cooldowns also honor .env overrides)
+_RUN_MIN_INTERVAL_SEC = 2.0
 _RUN_MAX_PER_MIN = 25
 
 _AI_MIN_INTERVAL_SEC = 4.0
@@ -44,7 +44,7 @@ _HINT_MAX_PER_MIN = 20
 _REVIEW_MIN_INTERVAL_SEC = 2.0
 _REVIEW_MAX_PER_MIN = 15
 
-_SUBMIT_MIN_INTERVAL_SEC = 2.0
+_SUBMIT_MIN_INTERVAL_SEC = 4.0
 _SUBMIT_MAX_PER_MIN = 15
 
 _PUBLIC_PROFILE_MIN_INTERVAL_SEC = 0.0
@@ -162,6 +162,28 @@ def _get_anyio_thread_limit() -> int:
         except ValueError:
             pass
     return 100
+
+
+def _get_submit_cooldown_sec() -> float:
+    """Returns per-user /submit-patch cooldown in seconds from SUBMIT_COOLDOWN_SEC (default 4.0)."""
+    raw = (os.getenv("SUBMIT_COOLDOWN_SEC") or "").strip()
+    if raw:
+        try:
+            return max(0.0, float(raw))
+        except ValueError:
+            pass
+    return _SUBMIT_MIN_INTERVAL_SEC
+
+
+def _get_run_cooldown_sec() -> float:
+    """Returns per-user /run cooldown in seconds from RUN_COOLDOWN_SEC (default 2.0)."""
+    raw = (os.getenv("RUN_COOLDOWN_SEC") or "").strip()
+    if raw:
+        try:
+            return max(0.0, float(raw))
+        except ValueError:
+            pass
+    return _RUN_MIN_INTERVAL_SEC
 
 
 def _trust_cf_headers() -> bool:

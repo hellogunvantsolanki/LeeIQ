@@ -105,10 +105,10 @@ def test_submit_patch_rejects_unauthenticated_and_rate_limits(monkeypatch):
         core.auth, "verify_supabase_token",
         lambda token: {"id": "00000000-0000-0000-0000-000000000001", "username": "Tester"},
     )
-    monkeypatch.setattr(
-        routers.execution, "evaluate_patch",
-        lambda **kwargs: {"passed": False, "message": "Stubbed evaluation"},
-    )
+    async def _stub_eval(**kwargs):
+        return {"passed": False, "message": "Stubbed evaluation"}
+
+    monkeypatch.setattr(routers.execution, "evaluate_patch_async", _stub_eval)
 
     ok_resp = client.post(
         "/submit-patch",
@@ -640,10 +640,10 @@ def test_daily_challenge_deterministic_and_2x_xp_bonus(monkeypatch):
     with main._SUBMIT_RATE_LOCK:
         main._SUBMIT_RATE_BUCKETS.clear()
     monkeypatch.setattr(core.problems, "fetch_user_solve_history", lambda user_id, access_token=None, limit=500: [])
-    monkeypatch.setattr(
-        routers.execution, "evaluate_patch",
-        lambda **kwargs: {"passed": True, "message": "Passed!", "patch_metrics": {"grade": "Clean", "multiplier": 1.25}},
-    )
+    async def _stub_daily_pass(**kwargs):
+        return {"passed": True, "message": "Passed!", "patch_metrics": {"grade": "Clean", "multiplier": 1.25}}
+
+    monkeypatch.setattr(routers.execution, "evaluate_patch_async", _stub_daily_pass)
     captured = {}
 
     def fake_record(**kwargs):
@@ -1317,10 +1317,10 @@ def test_atomic_solve_dedup_prevents_xp_and_streak_farming(tmp_path, monkeypatch
 
     # Verify top-level already_solved & points_awarded on /submit-patch
     monkeypatch.setattr(core.auth, "verify_supabase_token", lambda tok: {"id": uid, "username": "AtomicDev"})
-    monkeypatch.setattr(
-        routers.execution, "evaluate_patch",
-        lambda **kw: {"passed": True, "message": "ok", "patch_metrics": {"grade": "Surgical", "multiplier": 1.25, "runtime_ms": 5}},
-    )
+    async def _stub_ok_eval(**kw):
+        return {"passed": True, "message": "ok", "patch_metrics": {"grade": "Surgical", "multiplier": 1.25, "runtime_ms": 5}}
+
+    monkeypatch.setattr(routers.execution, "evaluate_patch_async", _stub_ok_eval)
     with main._SUBMIT_RATE_LOCK:
         main._SUBMIT_RATE_BUCKETS.clear()
     client = TestClient(main.app)
@@ -1510,10 +1510,10 @@ def test_unranked_ai_mode_scoring_streak_and_heatmap(tmp_path, monkeypatch):
         "tags": ["ai"],
     }
     monkeypatch.setattr(routers.execution, "fetch_ai_problem_by_id", lambda pid: dict(ai_prob) if pid == 100123 else None)
-    monkeypatch.setattr(
-        routers.execution, "evaluate_patch",
-        lambda **kw: {"passed": True, "message": "All passed", "patch_metrics": {"grade": "Surgical", "multiplier": 1.25, "runtime_ms": 8}},
-    )
+    async def _stub_ai_pass(**kw):
+        return {"passed": True, "message": "All passed", "patch_metrics": {"grade": "Surgical", "multiplier": 1.25, "runtime_ms": 8}}
+
+    monkeypatch.setattr(routers.execution, "evaluate_patch_async", _stub_ai_pass)
     main._cache_ai_problem(ai_prob)
     with main._SUBMIT_RATE_LOCK:
         main._SUBMIT_RATE_BUCKETS.clear()

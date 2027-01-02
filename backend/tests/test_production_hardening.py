@@ -50,10 +50,10 @@ def test_unauthenticated_endpoints_and_forged_user_id_ignored(tmp_path, monkeypa
         core.auth, "verify_supabase_token",
         lambda tok: {"id": real_uid, "username": "RealUser"} if tok == "real-tok" else None,
     )
-    monkeypatch.setattr(
-        routers.execution, "evaluate_patch",
-        lambda **kwargs: {"passed": True, "message": "All Passed", "patch_metrics": {"grade": "Surgical", "multiplier": 1.5, "runtime_ms": 12}},
-    )
+    async def _stub_p1(**kwargs):
+        return {"passed": True, "message": "All Passed", "patch_metrics": {"grade": "Surgical", "multiplier": 1.5, "runtime_ms": 12}}
+
+    monkeypatch.setattr(routers.execution, "evaluate_patch_async", _stub_p1)
 
     prob1 = client.get("/problems/1?mode=practice").json()
     fixed = prob1["buggy_code"].replace("range(1, n)", "range(1, n + 1)")
@@ -90,10 +90,10 @@ def test_idempotent_xp_prevents_duplicate_rewards(tmp_path, monkeypatch):
         core.auth, "verify_supabase_token",
         lambda tok: {"id": uid, "username": "IdempotentDev"},
     )
-    monkeypatch.setattr(
-        routers.execution, "evaluate_patch",
-        lambda **kwargs: {"passed": True, "message": "All Passed", "patch_metrics": {"grade": "Surgical", "multiplier": 1.25, "runtime_ms": 10}},
-    )
+    async def _stub_p2(**kwargs):
+        return {"passed": True, "message": "All Passed", "patch_metrics": {"grade": "Surgical", "multiplier": 1.25, "runtime_ms": 10}}
+
+    monkeypatch.setattr(routers.execution, "evaluate_patch_async", _stub_p2)
 
     prob1 = client.get("/problems/1?mode=practice").json()
     fixed = prob1["buggy_code"].replace("range(1, n)", "range(1, n + 1)")
@@ -144,10 +144,10 @@ def test_interview_server_timer_validation_and_refresh_resume(tmp_path, monkeypa
         core.auth, "verify_supabase_token",
         lambda tok: {"id": uid, "username": "TimedCandidate"},
     )
-    monkeypatch.setattr(
-        routers.execution, "evaluate_patch",
-        lambda **kwargs: {"passed": True, "message": "All Passed", "patch_metrics": {"grade": "Surgical", "multiplier": 1.0, "runtime_ms": 15}},
-    )
+    async def _stub_p3(**kwargs):
+        return {"passed": True, "message": "All Passed", "patch_metrics": {"grade": "Surgical", "multiplier": 1.0, "runtime_ms": 15}}
+
+    monkeypatch.setattr(routers.execution, "evaluate_patch_async", _stub_p3)
 
     headers = {"Authorization": "Bearer valid"}
     # Calling /api/sessions/start twice must resume exact existing session (no clock reset on refresh)
@@ -258,10 +258,10 @@ def test_live_leaderboard_and_profile_me_empty_and_populated(tmp_path, monkeypat
     assert set(empty_me["difficulty_breakdown"].keys()) == {"Very Easy", "Easy", "Medium", "Hard"}
 
     # Populate real solve in Practice Very Easy (#1643)
-    monkeypatch.setattr(
-        routers.execution, "evaluate_patch",
-        lambda **kwargs: {"passed": True, "message": "All Passed", "patch_metrics": {"grade": "Surgical", "multiplier": 1.0, "runtime_ms": 8}},
-    )
+    async def _stub_p4(**kwargs):
+        return {"passed": True, "message": "All Passed", "patch_metrics": {"grade": "Surgical", "multiplier": 1.0, "runtime_ms": 8}}
+
+    monkeypatch.setattr(routers.execution, "evaluate_patch_async", _stub_p4)
     ve = client.get("/problems/1643?mode=practice").json()
     client.post(
         "/submit-patch",
@@ -634,7 +634,12 @@ def test_concurrent_double_submit_awards_xp_only_once(tmp_path, monkeypatch):
             "patch_metrics": {"grade": "Surgical", "multiplier": 1.25, "runtime_ms": 12},
         }
 
-    monkeypatch.setattr(routers.execution, "evaluate_patch", slow_pass_eval)
+    from fastapi.concurrency import run_in_threadpool
+
+    async def slow_pass_eval_async(**kwargs):
+        return await run_in_threadpool(slow_pass_eval, **kwargs)
+
+    monkeypatch.setattr(routers.execution, "evaluate_patch_async", slow_pass_eval_async)
 
     client = TestClient(main.app)
     p1 = client.get("/problems/1?mode=practice").json()
@@ -796,3 +801,121 @@ def test_production_env_guards_and_cache_limits(monkeypatch):
     for k in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "VITE_GEMINI_API_KEY", "API_KEY"):
         monkeypatch.delenv(k, raising=False)
     assert ai_generator._load_env_key() == ""
+
+
+def test_per_user_submit_and_run_cooldown_with_retry_after_and_pruning(monkeypatch):
+    import threading
+    import time as _time
+    from collections import deque
+    import core.rate_limit
+
+    with main._SUBMIT_RATE_LOCK:
+        main._SUBMIT_RATE_BUCKETS.clear()
+    with main._RUN_RATE_LOCK:
+        main._RUN_RATE_BUCKETS.clear()
+
+    monkeypatch.setenv("SUBMIT_COOLDOWN_SEC", "4.0")
+    monkeypatch.setenv("RUN_COOLDOWN_SEC", "2.0")
+
+    tokens = {
+        "tok-a": {"id": "aaaa0000-0000-0000-0000-000000000001", "username": "UserA"},
+        "tok-b": {"id": "bbbb0000-0000-0000-0000-000000000002", "username": "UserB"},
+    }
+    monkeypatch.setattr(core.auth, "verify_supabase_token", lambda tok: tokens.get(tok))
+
+    eval_calls = {"count": 0}
+    run_calls = {"count": 0}
+
+    async def _stub_eval(**kwargs):
+        eval_calls["count"] += 1
+        return {"passed": False, "message": "Stubbed eval"}
+
+    def _stub_run(**kwargs):
+        run_calls["count"] += 1
+        return {"ok": True, "stdout": "hi\n", "stderr": "", "runtime_ms": 1}
+
+    monkeypatch.setattr(routers.execution, "evaluate_patch_async", _stub_eval)
+    monkeypatch.setattr(routers.execution, "run_custom_code", _stub_run)
+    monkeypatch.setattr(routers.execution, "validate_minimal_patch", lambda *a, **kw: {"valid": True})
+
+    client = TestClient(main.app)
+    shared_ip_headers = {"CF-Connecting-IP": "198.51.100.77"}
+    submit_payload = {"problem_id": 1, "user_code": "print('x')", "language": "python"}
+
+    # User A first submit -> 200 (1 eval call)
+    r1 = client.post("/submit-patch", json=submit_payload, headers={**shared_ip_headers, "Authorization": "Bearer tok-a"})
+    assert r1.status_code == 200
+    assert eval_calls["count"] == 1
+
+    # User A immediate second submit -> 429 with Retry-After BEFORE touching sandbox
+    r2 = client.post("/submit-patch", json=submit_payload, headers={**shared_ip_headers, "Authorization": "Bearer tok-a"})
+    assert r2.status_code == 429
+    assert int(r2.headers.get("Retry-After", "0")) >= 1
+    assert "wait a moment" in r2.json()["detail"].lower()
+    assert eval_calls["count"] == 1
+
+    # User B behind the exact same CF-Connecting-IP is independent -> 200
+    r3 = client.post("/submit-patch", json=submit_payload, headers={**shared_ip_headers, "Authorization": "Bearer tok-b"})
+    assert r3.status_code == 200
+    assert eval_calls["count"] == 2
+
+    # /run honors per-user cooldown + Retry-After before touching sandbox
+    run_payload = {"user_code": "print('hi')", "stdin": "", "language": "python"}
+    ru1 = client.post("/run", json=run_payload, headers={**shared_ip_headers, "Authorization": "Bearer tok-a"})
+    assert ru1.status_code == 200
+    assert run_calls["count"] == 1
+    ru2 = client.post("/run", json=run_payload, headers={**shared_ip_headers, "Authorization": "Bearer tok-a"})
+    assert ru2.status_code == 429
+    assert int(ru2.headers.get("Retry-After", "0")) >= 1
+    assert run_calls["count"] == 1
+    # Guest sharing the same IP gets separate IP-keyed bucket, then 429 on rapid repeat
+    rg1 = client.post("/run", json=run_payload, headers=shared_ip_headers)
+    assert rg1.status_code == 200
+    rg2 = client.post("/run", json=run_payload, headers=shared_ip_headers)
+    assert rg2.status_code == 429
+    assert run_calls["count"] == 2
+
+    # Periodic pruning evicts stale entries without needing >5000 keys
+    test_lock = threading.Lock()
+    test_buckets = {"stale-key": deque([_time.monotonic() - 300.0])}
+    core.rate_limit._BUCKET_LAST_PRUNED[id(test_buckets)] = 0.0
+    core.rate_limit._check_bucket_rate_limit(
+        lock=test_lock,
+        buckets=test_buckets,
+        client_ip="fresh-key",
+        min_interval=1.0,
+        max_per_min=10,
+        wait_msg="wait",
+        cap_msg="cap",
+    )
+    assert "stale-key" not in test_buckets
+    assert "fresh-key" in test_buckets
+
+
+def test_sqlite_catalog_concurrency_pragmas(tmp_path, monkeypatch):
+    import sqlite3
+
+    temp_db = tmp_path / "catalog.db"
+    init_conn = sqlite3.connect(temp_db)
+    try:
+        init_conn.execute("CREATE TABLE problems (id INTEGER PRIMARY KEY, title TEXT)")
+        init_conn.commit()
+    finally:
+        init_conn.close()
+
+    monkeypatch.setattr(database, "get_problem_db_path", lambda mode=None: temp_db)
+    database._CATALOG_WAL_INITIALIZED_PATHS.discard(str(temp_db.resolve()))
+
+    database.ensure_catalog_concurrency_pragmas()
+
+    conn = database.get_catalog_connection("practice")
+    try:
+        journal_mode = conn.execute("PRAGMA journal_mode;").fetchone()[0]
+        busy_timeout = conn.execute("PRAGMA busy_timeout;").fetchone()[0]
+        cache_size = conn.execute("PRAGMA cache_size;").fetchone()[0]
+    finally:
+        conn.close()
+
+    assert str(journal_mode).lower() == "wal"
+    assert int(busy_timeout) == 5000
+    assert int(cache_size) == -16000
