@@ -3662,14 +3662,14 @@ function scheduleSandboxSlowNotice(consoleEl) {
   return setTimeout(() => {
     if (isExecutionBusy) {
       setSandboxStatusTag(
-        "Retrying...",
+        "Running...",
         "text-[10px] font-mono bg-amber-500/15 text-amber-400 px-1.5 py-0.2 rounded",
       );
       if (consoleEl) {
-        consoleEl.textContent = "⏳ Sandbox busy — retrying...";
+        consoleEl.textContent = "⏳ Compiling & running on remote sandbox...";
       }
     }
-  }, 3000);
+  }, 5000);
 }
 
 async function readSandboxBusyError(res) {

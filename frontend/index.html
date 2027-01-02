@@ -1228,12 +1228,15 @@
               Real-world debugging practice and verified engineering signal.
             </p>
             <div class="space-y-2 pt-1">
-              <a
-                href="mailto:support@leeiq.com"
-                class="block font-mono text-xs text-zinc-300 hover:text-white transition"
+              <button
+                type="button"
+                id="footer-copy-email-btn"
+                class="inline-flex items-center gap-2 font-mono text-xs text-zinc-300 hover:text-white transition cursor-pointer"
+                title="Copy support@leeiq.com"
               >
-                support@leeiq.com
-              </a>
+                <span>support@leeiq.com</span>
+                <span id="footer-copy-email-status" class="text-[11px] font-sans text-emerald-400 hidden">Copied!</span>
+              </button>
               <div class="flex items-center gap-2 text-xs text-zinc-400">
                 <span class="w-1.5 h-1.5 rounded-full bg-accent inline-block"></span>
                 <span>All systems operational</span>
@@ -1277,7 +1280,7 @@
             <ul class="space-y-2.5 text-xs text-zinc-400">
               <li><a href="#workflow" class="hover:text-white transition">How Patch Grading Works</a></li>
               <li><a href="settings-profile.html" class="hover:text-white transition">Settings</a></li>
-              <li><a href="mailto:support@leeiq.com?subject=LeeIQ%20Bug%20Report" class="hover:text-white transition">Report a Bug / Feedback</a></li>
+              <li><a href="contact.html?topic=bug" class="hover:text-white transition">Report a Bug / Feedback</a></li>
             </ul>
           </div>
 
@@ -1289,7 +1292,7 @@
             <ul class="space-y-2.5 text-xs text-zinc-400">
               <li><a href="privacy.html" class="hover:text-white transition">Privacy Policy</a></li>
               <li><a href="terms.html" class="hover:text-white transition">Terms of Service</a></li>
-              <li><a href="mailto:support@leeiq.com" class="hover:text-white transition">Contact</a></li>
+              <li><a href="contact.html" class="hover:text-white transition">Contact</a></li>
             </ul>
           </div>
         </div>
@@ -1305,6 +1308,32 @@
     <script src="components/navbar.js"></script>
     <script src="components/auth-modal.js"></script>
     <script>
+      (function () {
+        const copyBtn = document.getElementById("footer-copy-email-btn");
+        const statusEl = document.getElementById("footer-copy-email-status");
+        if (!copyBtn) return;
+        let resetTimer = null;
+        copyBtn.addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText("support@leeiq.com");
+          } catch (_) {
+            const ta = document.createElement("textarea");
+            ta.value = "support@leeiq.com";
+            ta.style.position = "fixed";
+            ta.style.opacity = "0";
+            document.body.appendChild(ta);
+            ta.select();
+            try { document.execCommand("copy"); } catch (__) {}
+            ta.remove();
+          }
+          if (statusEl) {
+            statusEl.classList.remove("hidden");
+            clearTimeout(resetTimer);
+            resetTimer = setTimeout(() => statusEl.classList.add("hidden"), 2000);
+          }
+        });
+      })();
+
       const PATCH_DEMOS = {
         python: {
           file: "webhook_ledger.py",
